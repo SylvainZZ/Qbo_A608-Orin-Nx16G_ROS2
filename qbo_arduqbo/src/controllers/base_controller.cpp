@@ -1,14 +1,12 @@
 // base_controller_ros2.cpp
 #include "qbo_arduqbo/controllers/base_controller.hpp"
+#include <stdexcept>
 
 BaseController::BaseController(std::shared_ptr<QboDuinoDriver> driver, const rclcpp::NodeOptions & options)
   : Node("base_ctrl", "qbo_arduqbo", options),
     driver_(driver),
     broadcast_tf_(true),
-    base_stop_(false),
-    v_linear_(0.0),
-    v_angular_(0.0),
-    x_(0.0), y_(0.0), th_(0.0), v_dirty_(true),
+    x_(0.0), y_(0.0), th_(0.0),
     updater_(
         this->get_node_base_interface(),
         this->get_node_clock_interface(),
@@ -28,6 +26,13 @@ BaseController::BaseController(std::shared_ptr<QboDuinoDriver> driver, const rcl
     get_parameter("topic", cmd_topic_);
     get_parameter("odom_topic", odom_topic_);
     get_parameter("tf_odom_broadcast", broadcast_tf_);
+    if (!has_parameter("cmd_vel_timeout")) {
+        declare_parameter<double>("cmd_vel_timeout", 0.5);
+    }
+    get_parameter("cmd_vel_timeout", cmd_vel_timeout_);
+    if (!std::isfinite(cmd_vel_timeout_) || cmd_vel_timeout_ <= 0.0 || cmd_vel_timeout_ > 1.0) {
+        throw std::invalid_argument("cmd_vel_timeout must be in (0, 1] seconds");
+    }
 
     twist_sub_ = create_subscription<geometry_msgs::msg::Twist>(
       cmd_topic_, 10, std::bind(&BaseController::twistCallback, this, std::placeholders::_1));
@@ -113,12 +118,35 @@ BaseController::BaseController(std::shared_ptr<QboDuinoDriver> driver, const rcl
 }
 
 void BaseController::twistCallback(const geometry_msgs::msg::Twist::SharedPtr msg) {
-    v_linear_ = (float)msg->linear.x;
-    v_angular_ = (float)msg->angular.z;
-    v_dirty_ = true;
+    const float linear = static_cast<float>(msg->linear.x);
+    const float angular = static_cast<float>(msg->angular.z);
+    // Allow an explicit zero even when odometry is unavailable.
+    if (!last_odometry_ok_ && (linear != 0.0f || angular != 0.0f)) {
+        command_guard_.requestStop();
+        return;
+    }
+    if (!command_guard_.submit(linear, angular, BaseCommandGuard::Clock::now())) {
+        RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000,
+            "Velocity rejected: invalid values or stop awaiting acknowledgement");
+    }
+}
+
+bool BaseController::dispatchMotorCommand() {
+    const bool ok = command_guard_.dispatch(
+        BaseCommandGuard::Clock::now(), cmd_vel_timeout_,
+        [this](float linear, float angular) { return driver_->setSpeed(linear, angular); });
+    if (!ok) {
+        RCLCPP_ERROR_THROTTLE(get_logger(), *get_clock(), 2000,
+            "Motor command failed; stop pending, will retry zero");
+    }
+    return ok;
 }
 
 void BaseController::timerCallback() {
+    // Process a requested stop and the monotonic watchdog before reading odometry.
+    if (!dispatchMotorCommand()) {
+        return;
+    }
     rclcpp::Time now = this->now();
     double elapsed = (now - last_time_).seconds();
     if (elapsed <= 0.0) {
@@ -128,9 +156,13 @@ void BaseController::timerCallback() {
 
     float x, y, th;
     int code = driver_->getOdometry(x, y, th);
-    if (code < 0) {
+    if (code < 0 || !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(th)) {
         last_odometry_ok_ = false;
-        RCLCPP_ERROR(get_logger(), "Unable to get odometry from the base controller board, code: %d", code);
+        RCLCPP_ERROR(get_logger(), "Unable to get valid odometry from the base controller board, code: %d", code);
+        if (command_guard_.motionRequested()) {
+            command_guard_.requestStop();
+            dispatchMotorCommand();
+        }
         return;
     }
 
@@ -181,16 +213,6 @@ void BaseController::timerCallback() {
         tf.transform.translation.z = 0.0;
         tf.transform.rotation = q;
         tf_broadcaster_->sendTransform(tf);
-    }
-
-    if (v_dirty_) {
-        if (base_stop_) {
-            driver_->setSpeed(0, 0);
-            base_stop_ = false;
-        } else {
-            driver_->setSpeed(v_linear_, v_angular_);
-        }
-        v_dirty_ = false;
     }
 
     last_estimated_motor_power_ = estimateMotorsPowerFromOdometry(dx_signed, dth);
@@ -248,6 +270,15 @@ void BaseController::diagnosticCallback(diagnostic_updater::DiagnosticStatusWrap
     if (!left_motor_ok || !right_motor_ok) {
         status.summary(diagnostic_msgs::msg::DiagnosticStatus::ERROR,
                       ok ? "Motor error detected" : "Motor communication error");
+    } else if (command_guard_.writeFailed()) {
+        status.summary(diagnostic_msgs::msg::DiagnosticStatus::ERROR,
+                      "Motor command communication error; stop pending");
+    } else if (command_guard_.stopPending()) {
+        status.summary(diagnostic_msgs::msg::DiagnosticStatus::WARN,
+                      "Stop awaiting acknowledgement");
+    } else if (command_guard_.timedOut()) {
+        status.summary(diagnostic_msgs::msg::DiagnosticStatus::WARN,
+                      "Velocity command timeout; stop sent");
     } else if (!last_odometry_ok_) {
         status.summary(diagnostic_msgs::msg::DiagnosticStatus::WARN,
                       "Odometry read failed");
@@ -259,6 +290,10 @@ void BaseController::diagnosticCallback(diagnostic_updater::DiagnosticStatusWrap
     // 🟢 Etat dynamique
     status.add("Left Motor OK", left_motor_ok ? "yes" : "no");
     status.add("Right Motor OK", right_motor_ok ? "yes" : "no");
+    status.add("Command watchdog (s)", cmd_vel_timeout_);
+    status.add("Command timed out", command_guard_.timedOut() ? "yes" : "no");
+    status.add("Stop pending", command_guard_.stopPending() ? "yes" : "no");
+    status.add("Last motor command failed", command_guard_.writeFailed() ? "yes" : "no");
 
     // 🟣 Infos techniques statiques
     status.add("Motor Model", "EMG30");
@@ -298,8 +333,13 @@ bool BaseController::resetStallService(
 
 bool BaseController::stopBaseService(const std::shared_ptr<std_srvs::srv::Empty::Request>,
                               std::shared_ptr<std_srvs::srv::Empty::Response>) {
-    base_stop_ = true;
-    RCLCPP_INFO(this->get_logger(), "Base stop service called — base_stop_ flag set to true");
+    command_guard_.requestStop();
+    // Empty has no success field. A service response alone is not a stop acknowledgement.
+    if (dispatchMotorCommand()) {
+        RCLCPP_INFO(get_logger(), "Base stop command acknowledged by board");
+    } else {
+        RCLCPP_ERROR(get_logger(), "Base stop not acknowledged; zero remains pending");
+    }
     return true;
 }
 
