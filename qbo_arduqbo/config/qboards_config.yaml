@@ -34,6 +34,7 @@ qbo_arduqbo:
     topic: "base_ctrl/cmd_vel"
     odom_topic: "base_ctrl/odom"
     tf_odom_broadcast: true
+    cmd_vel_timeout: 0.5 # seconds, monotonic clock
 
 /qbo_arduqbo/imu_ctrl:
   ros__parameters:
