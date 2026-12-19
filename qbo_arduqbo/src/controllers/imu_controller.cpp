@@ -1,8 +1,9 @@
 // imu_controller_ros2.cpp
 #include "qbo_arduqbo/controllers/imu_controller.hpp"
 
-static constexpr double GYRO_MEASUREMENT_SCALE = 250.0 * M_PI / (180.0 * 32768.0);
-static constexpr double ACC_MEASUREMENT_SCALE = 9.81 / 16384.0;
+// QBoard1 V3 transmits physical values multiplied by 1000 (deg/s and g).
+static constexpr double GYRO_MEASUREMENT_SCALE = M_PI / (180.0 * 1000.0);
+static constexpr double ACC_MEASUREMENT_SCALE = 9.81 / 1000.0;
 
 ImuController::ImuController(std::shared_ptr<QboDuinoDriver> driver, const rclcpp::NodeOptions & options)
 : Node("imu_ctrl", "qbo_arduqbo", options),

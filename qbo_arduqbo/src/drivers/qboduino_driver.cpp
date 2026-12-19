@@ -532,12 +532,16 @@ int QboDuinoDriver::getIMU(int16_t &gyroX, int16_t &gyroY, int16_t &gyroZ, int16
     int code = lockAndSendComand("base", comand, data, sent);
     if (code < 0)
         return code;
-    gyroX = (int16_t)data[0].h;
-    gyroY = (int16_t)data[1].h;
-    gyroZ = (int16_t)data[2].h;
-    accelerometerX = (int16_t)data[3].b;
-    accelerometerY = (int16_t)data[4].b;
-    accelerometerZ = (int16_t)data[5].b;
+    // GET_IMU returns six signed 16-bit values (hhhhhh).
+    if (data.size() != 6)
+        return -1;
+
+    gyroX = static_cast<int16_t>(data[0].h);
+    gyroY = static_cast<int16_t>(data[1].h);
+    gyroZ = static_cast<int16_t>(data[2].h);
+    accelerometerX = static_cast<int16_t>(data[3].h);
+    accelerometerY = static_cast<int16_t>(data[4].h);
+    accelerometerZ = static_cast<int16_t>(data[5].h);
     return code;
 }
 
