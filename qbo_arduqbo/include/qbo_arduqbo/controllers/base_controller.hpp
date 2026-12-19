@@ -19,6 +19,7 @@
 #include <diagnostic_updater/diagnostic_updater.hpp>
 
 #include "qbo_arduqbo/drivers/qboduino_driver.h"
+#include "qbo_arduqbo/controllers/base_command_guard.hpp"
 
 class BaseController : public rclcpp::Node {
 public:
@@ -27,6 +28,7 @@ public:
 private:
   void twistCallback(const geometry_msgs::msg::Twist::SharedPtr msg);
   void timerCallback();
+  bool dispatchMotorCommand();
   void publishStaticTF();
   void diagnosticCallback(diagnostic_updater::DiagnosticStatusWrapper &status);
 
@@ -45,11 +47,12 @@ private:
   // Paramètres utilisateur
   std::string cmd_topic_, odom_topic_;
   double rate_;
-  bool broadcast_tf_, base_stop_;
+  bool broadcast_tf_;
+  double cmd_vel_timeout_ = 0.5;
+  BaseCommandGuard command_guard_;
 
   // État interne du robot
-  float v_linear_, v_angular_, x_, y_, th_;
-  bool v_dirty_;
+  float x_, y_, th_;
   double last_estimated_motor_power_ = 0.0;
   bool last_odometry_ok_ = false;
 
