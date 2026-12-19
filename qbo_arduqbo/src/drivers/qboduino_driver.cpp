@@ -404,8 +404,17 @@ int QboDuinoDriver::getBattery(float &level, uint8_t &stat)
     int code = lockAndSendComand("base", comand, data, sent);
     if (code < 0)
         return code;
-    level = ((float)data[0].b);
-    stat = ((uint8_t)data[1].b);
+    // Reject malformed responses before accessing the payload.
+    if (data.size() != 2)
+        return -1;
+
+    // QBoard1 reports a QBoard3 communication failure with FF FF.
+    if (static_cast<uint8_t>(data[0].b) == 0xFF &&
+        static_cast<uint8_t>(data[1].b) == 0xFF)
+        return -1;
+
+    level = static_cast<float>(data[0].b);
+    stat = static_cast<uint8_t>(data[1].b);
     return code;
 }
 
