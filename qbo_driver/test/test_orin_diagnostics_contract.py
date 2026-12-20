@@ -149,28 +149,54 @@ class ContractTests(unittest.TestCase):
 
     def test_real_humble_diagnostic_message_when_available(self):
         try:
-            from diagnostic_updater import DiagnosticStatusWrapper
-            from diagnostic_msgs.msg import DiagnosticArray
+            from diagnostic_updater import DiagnosticStatusWrapper, Updater
+            from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus
+            from builtin_interfaces.msg import Time
             from rclpy.serialization import serialize_message
         except ModuleNotFoundError as exc:
             self.skipTest(f"ROS 2 message integration unavailable: {exc}")
+
+        # Exercise the installed Updater.publish implementation, which converts
+        # wrapper subclasses into exact generated DiagnosticStatus messages.
+        # A fake publisher serializes the real outgoing array, no ROS graph needed.
+        def serialize_statuses(results):
+            published = []
+
+            def publish(message):
+                self.assertIs(type(message), DiagnosticArray)
+                self.assertTrue(all(type(msg) is DiagnosticStatus for msg in message.status))
+                serialize_message(message)
+                published.append(message)
+
+            clock = types.SimpleNamespace(
+                now=lambda: types.SimpleNamespace(to_msg=lambda: Time()))
+            transport = types.SimpleNamespace(
+                node=types.SimpleNamespace(get_clock=lambda: clock),
+                node_name="OrinA608Diag_node",
+                publisher=types.SimpleNamespace(publish=publish))
+            for name, status in results.items():
+                status.name = name
+                status.hardware_id = self.node.updater.hardware_id
+            Updater.publish(transport, list(results.values()))
+            self.assertEqual(len(published), 1)
+            self.assertEqual(len(published[0].status), len(results))
 
         # Real ROS objects, simulated inputs: no ROS executor or jtop required.
         self.sample()
         result = self.run_tasks(DiagnosticStatusWrapper)
         self.assertEqual(result["A608 Power"].level, bytes((OK,)))
-        serialize_message(DiagnosticArray(status=list(result.values())))
+        serialize_statuses(result)
 
         del self.stats["GPU"]
         self.sample()
         result = self.run_tasks(DiagnosticStatusWrapper)
         self.assertEqual(result["A608 Fan/RAM/CPU"].level, bytes((WARN,)))
-        serialize_message(DiagnosticArray(status=list(result.values())))
+        serialize_statuses(result)
 
         self.now = 11
         result = self.run_tasks(DiagnosticStatusWrapper)
         self.assertEqual(result["A608 Power"].level, bytes((ERROR,)))
-        serialize_message(DiagnosticArray(status=list(result.values())))
+        serialize_statuses(result)
 
     def test_gpu_zero_not_missing_and_duplicate_not_added(self):
         self.sample()

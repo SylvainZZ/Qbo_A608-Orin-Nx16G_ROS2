@@ -92,3 +92,10 @@ service jtop sur le robot juste pour les tests unitaires.
   la sérialisation de DiagnosticArray (OK/WARN/ERROR) si ROS est installé.
   Les entrées jtop restent simulées. L'intégration au lancement doit
   être revalidée sur Qbo.
+
+- Le premier essai du nouveau test sur Qbo a déclenché une assertion C
+  lors de la sérialisation directe d'une sous-classe DiagnosticStatusWrapper.
+  Le test utilise désormais directement Updater.publish de Humble, qui
+  copie les champs dans un message DiagnosticStatus concret. Le transport
+  simulé sérialise le véritable tableau. Correction du test uniquement ;
+  le contrôleur est inchangé.
