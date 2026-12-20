@@ -73,3 +73,22 @@ Attendus après démarrage : 6 groupes, 1 Hz, valeurs cohérentes avec
 jtop, FAN RPM réel, aucune alerte persistante au repos. Ctrl+C propre.
 Ne pas simuler de panne en débranchant le ventilateur ni arrêter le
 service jtop sur le robot juste pour les tests unitaires.
+
+## Correctif de validation Humble (20/12/2026)
+
+- Colcon 0.19.0 / setuptools 80.9.0 : options historiques
+  `--editable` et `--uninstall` non reconnues. Sur Qbo, installation
+  isolée de setuptools 79.0.1 dans
+  `~/.local/qbo-build/setuptools79`, utilisée uniquement pour compiler
+  via `PYTHONPATH`. Après les tentatives avec/sans liens symboliques,
+  déplacement des seuls répertoires build/qbo_driver et install/qbo_driver
+  en sauvegarde, puis compilation réussie. Python système conservé à 80.9.0.
+- Premier lancement réel : le setter ROS Humble de DiagnosticStatus.level
+  attend un octet sous forme de bytes, pas un entier. Conversion à la
+  frontière ROS dans _summary, tout en conservant des niveaux numériques
+  pour les calculs internes.
+- Le double de test refuse maintenant les entiers comme Humble. Ajout
+  d'un test conditionnel utilisant les vrais DiagnosticStatusWrapper et
+  la sérialisation de DiagnosticArray (OK/WARN/ERROR) si ROS est installé.
+  Les entrées jtop restent simulées. L'intégration au lancement doit
+  être revalidée sur Qbo.

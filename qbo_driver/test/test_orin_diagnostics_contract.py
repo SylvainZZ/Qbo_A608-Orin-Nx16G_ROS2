@@ -17,6 +17,9 @@ class Status:
         self.values[key] = value
 
     def summary(self, level, message):
+        # Reproduce the actual Humble DiagnosticStatus.level setter.
+        if not isinstance(level, bytes) or len(level) != 1:
+            raise AssertionError("DiagnosticStatus.level requires exactly one byte")
         self.level, self.message = level, message
 
 
@@ -90,10 +93,10 @@ class ContractTests(unittest.TestCase):
     def sample(self):
         self.node.cache.put(Snapshot(self.now, self.stats.copy(), self.fan, self.power, {}))
 
-    def run_tasks(self):
+    def run_tasks(self, status_type=Status):
         result = {}
         for name, callback in self.node.updater.tasks.items():
-            status = Status()
+            status = status_type()
             result[name] = callback(status)
         return result
 
@@ -107,20 +110,20 @@ class ContractTests(unittest.TestCase):
             "A608 Fan/RAM/CPU": ("FAN %", "RAM %", "CPU %", "GPU %"),
             "A608 Network": ("Hostname", "IP Address"),
         }.items():
-            self.assertEqual(result[name].level, OK)
+            self.assertEqual(result[name].level, bytes((OK,)))
             for key in keys:
                 self.assertIn(key, result[name].values)
         self.assertEqual(result["A608 Power"].values["VDD_IN W"], "7.1 W")
         self.assertEqual(result["A608 Fan/RAM/CPU"].values["FAN RPM"], "1760")
         self.assertEqual(result["A608 System"].values["NVP Model"], "MAXN")
-        self.assertEqual(result["A608 Storage"].level, OK)
+        self.assertEqual(result["A608 Storage"].level, bytes((OK,)))
         self.assertEqual(len(result), 6)
 
     def test_missing_gpu_not_ok(self):
         del self.stats["GPU"]
         self.sample()
         status = self.run_tasks()["A608 Fan/RAM/CPU"]
-        self.assertEqual(status.level, WARN)
+        self.assertEqual(status.level, bytes((WARN,)))
         self.assertEqual(status.values["GPU %"], "n/a")
 
     def test_missing_or_stale_data_not_republished(self):
@@ -128,21 +131,46 @@ class ContractTests(unittest.TestCase):
         self.run_tasks()
         self.now = 11
         result = self.run_tasks()
-        self.assertEqual(result["A608 Power"].level, ERROR)
+        self.assertEqual(result["A608 Power"].level, bytes((ERROR,)))
         self.assertEqual(result["A608 Power"].values["VDD_IN W"], "n/a")
         self.assertEqual(result["A608 Temp"].values["CPU °C"], "n/a")
         self.assertEqual(result["A608 System"].values["Jtop State"], "Unavailable")
-        self.assertEqual(result["A608 Storage"].level, OK)
+        self.assertEqual(result["A608 Storage"].level, bytes((OK,)))
         self.sample()
-        self.assertEqual(self.run_tasks()["A608 Power"].level, OK)
+        self.assertEqual(self.run_tasks()["A608 Power"].level, bytes((OK,)))
 
     def test_missing_power_or_temperature(self):
         del self.stats["Power TOT"]
         del self.stats["Temp gpu"]
         self.sample()
         result = self.run_tasks()
-        self.assertEqual(result["A608 Power"].level, ERROR)
-        self.assertEqual(result["A608 Temp"].level, ERROR)
+        self.assertEqual(result["A608 Power"].level, bytes((ERROR,)))
+        self.assertEqual(result["A608 Temp"].level, bytes((ERROR,)))
+
+    def test_real_humble_diagnostic_message_when_available(self):
+        try:
+            from diagnostic_updater import DiagnosticStatusWrapper
+            from diagnostic_msgs.msg import DiagnosticArray
+            from rclpy.serialization import serialize_message
+        except ModuleNotFoundError as exc:
+            self.skipTest(f"ROS 2 message integration unavailable: {exc}")
+
+        # Real ROS objects, simulated inputs: no ROS executor or jtop required.
+        self.sample()
+        result = self.run_tasks(DiagnosticStatusWrapper)
+        self.assertEqual(result["A608 Power"].level, bytes((OK,)))
+        serialize_message(DiagnosticArray(status=list(result.values())))
+
+        del self.stats["GPU"]
+        self.sample()
+        result = self.run_tasks(DiagnosticStatusWrapper)
+        self.assertEqual(result["A608 Fan/RAM/CPU"].level, bytes((WARN,)))
+        serialize_message(DiagnosticArray(status=list(result.values())))
+
+        self.now = 11
+        result = self.run_tasks(DiagnosticStatusWrapper)
+        self.assertEqual(result["A608 Power"].level, bytes((ERROR,)))
+        serialize_message(DiagnosticArray(status=list(result.values())))
 
     def test_gpu_zero_not_missing_and_duplicate_not_added(self):
         self.sample()

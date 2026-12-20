@@ -140,7 +140,9 @@ class OrinA608Diagnostics(Node):
 
     def _summary(self, stat, levels):
         level = max((item[0] for item in levels), default=OK)
-        stat.summary(level, "; ".join(msg for lvl, msg in levels if lvl != OK) or "OK")
+        # Humble generates DiagnosticStatus.level (byte) as bytes of length 1.
+        # Keep numeric severities internally for ordering, convert at the ROS boundary.
+        stat.summary(bytes((level,)), "; ".join(msg for lvl, msg in levels if lvl != OK) or "OK")
         return stat
 
     def _jtop_health(self):
