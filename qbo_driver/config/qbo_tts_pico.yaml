@@ -27,6 +27,11 @@
     # Volume de sortie applique au sink cible (0-150).
     audio_playback_volume: 80
 
+    # Normalisation de la voix uniquement; cible dBFS et gain maximal en dB.
+    audio_normalization_enabled: true
+    audio_normalization_peak_db: -3.0
+    audio_normalization_max_gain_db: 6.0
+
     # Parametres declares dans le script (non utilises directement dans la conversion actuelle).
     sample_rate_hz: 16000
     force_mono: true

@@ -13,6 +13,8 @@ from rclpy.executors import MultiThreadedExecutor, ExternalShutdownException
 from .tts_runtime import (TTSRequestItem, TTSError, ensure_live, run_checked,
                           sink_exists, validate_timeout, wav_duration)
 
+from .tts_normalization import normalize_pcm16, validate_normalization
+
 import rclpy
 from rclpy.node import Node
 from rclpy.qos import QoSProfile, ReliabilityPolicy, DurabilityPolicy
@@ -52,6 +54,10 @@ class PicoTTSNode(Node):
 
         self.declare_parameter("audio_playback_volume", 80)
         self.volume = int(self.get_parameter("audio_playback_volume").value)
+        self.declare_parameter("audio_normalization_enabled", True)
+        self.declare_parameter("audio_normalization_peak_db", -3.0)
+        self.declare_parameter("audio_normalization_max_gain_db", 6.0)
+        self._normalization_settings()
 
 
         self.declare_parameter("sample_rate_hz", 16000)      # cible 16 kHz
@@ -75,7 +81,9 @@ class PicoTTSNode(Node):
         self._metrics = dict(active=False, accepted=0, completed=0, failed=0,
                              rejected=0, last_result="Not yet used",
                              last_failed=False, queue_full=False,
-                             volume_error="", synth_s=0.0, playback_s=0.0)
+                             volume_error="", synth_s=0.0, playback_s=0.0,
+                             normalization_state="Not yet used", peak_before=None,
+                             peak_after=None, normalization_gain=None)
         self._service_group = MutuallyExclusiveCallbackGroup()
         self._volume_group = MutuallyExclusiveCallbackGroup()
 
@@ -165,6 +173,13 @@ class PicoTTSNode(Node):
     def _timeout(self, name):
         return validate_timeout(float(self.get_parameter(name).value))
 
+    def _normalization_settings(self):
+        enabled, target, maximum = (p.value for p in self.get_parameters([
+            "audio_normalization_enabled", "audio_normalization_peak_db",
+            "audio_normalization_max_gain_db"]))
+        validate_normalization(target, maximum)
+        return enabled, target, maximum
+
     def _set_metrics(self, **values):
         with self._metrics_lock:
             self._metrics.update(values)
@@ -230,6 +245,11 @@ class PicoTTSNode(Node):
             ("Accepted", m["accepted"]), ("Completed", m["completed"]),
             ("Failed", m["failed"]), ("Rejected", m["rejected"]),
             ("Last result", m["last_result"]), ("Synthesis s", round(m["synth_s"], 3)),
+            ("Normalization enabled", self.get_parameter("audio_normalization_enabled").value),
+            ("Normalization state", m["normalization_state"]),
+            ("Audio Peak Before dBFS", "n/a" if m["peak_before"] is None else round(m["peak_before"], 2)),
+            ("Audio Peak After dBFS", "n/a" if m["peak_after"] is None else round(m["peak_after"], 2)),
+            ("Normalization Gain dB", "n/a" if m["normalization_gain"] is None else round(m["normalization_gain"], 2)),
             ("Playback s", round(m["playback_s"], 3)),
         ):
             stat.add(key, str(value))
@@ -415,7 +435,9 @@ class PicoTTSNode(Node):
                 self._q.task_done()
 
     def _process_item(self, item):
-        self._set_metrics(synth_s=0.0, playback_s=0.0)
+        self._set_metrics(synth_s=0.0, playback_s=0.0,
+                          normalization_state="Not reached", peak_before=None,
+                          peak_after=None, normalization_gain=None)
         ensure_live(self._stop, item)
         if not self._bin_pico2wave:
             raise TTSError("pico2wave unavailable")
@@ -436,6 +458,22 @@ class PicoTTSNode(Node):
                     run([self._bin_sox, wav, "-r", "48000", converted],
                         self._timeout("conversion_timeout_s"))
                     wav = converted
+                enabled, target, maximum = self._normalization_settings()
+                if enabled:
+                    normalized = os.path.join(tmpdir, "tts_normalized.wav")
+                    try:
+                        result = normalize_pcm16(wav, normalized, target, maximum,
+                                                 self._stop, item)
+                    except Exception:
+                        self._set_metrics(normalization_state="Failed")
+                        raise
+                    self._set_metrics(normalization_state=result.state,
+                                      peak_before=result.peak_before_dbfs,
+                                      peak_after=result.peak_after_dbfs,
+                                      normalization_gain=result.gain_db)
+                    wav = normalized
+                else:
+                    self._set_metrics(normalization_state="Disabled", normalization_gain=0.0)
                 duration = wav_duration(wav)
             finally:
                 self._set_metrics(synth_s=time.monotonic() - start)

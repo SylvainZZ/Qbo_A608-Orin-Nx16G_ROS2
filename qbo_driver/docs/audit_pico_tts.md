@@ -1,4 +1,4 @@
-# Audit PicoTTS – correctif de fiabilité (candidat)
+# Audit PicoTTS – fiabilité et normalisation (20 décembre 2026)
 
 ## Point de départ
 
@@ -16,7 +16,7 @@ avait été confirmé par une phrase audible et un cycle true/false.
   En mode asynchrone, succès signifie uniquement mise en file. Texte vide :
   opération sans effet acceptée, comme auparavant.
 - Le retour du lecteur n'est pas une preuve de son audible (amplificateur,
-  mute, câble, niveau analogique). Aucun gain supplémentaire ajouté.
+  mute, câble, niveau analogique). Normalisation vocale bornée, sans modifier le mixeur.
 - Le signal d'activité représente une tentative de lecture en cours, pas une
   mesure acoustique. Le sink Pulse est vérifié avant de publier true.
 - Fallback ALSA uniquement si paplay manque, jamais si le sink choisi est absent.
@@ -32,22 +32,62 @@ avait été confirmé par une phrase audible et un cycle true/false.
   backend et volume demandé. Niveaux compatibles avec Humble.
   Le dernier échec reste signalé jusqu'à une requête traitée avec succès.
 
-## Validation
+## Validation de la fiabilité (20 décembre 2026)
 
-Tests de runtime sans ROS (sous-processus réels, échec, timeout, annulation,
-arrêt, WAV tronqué, sink exact) et tests de contrat service/worker conditionnés
-à la présence de ROS 2. Validation physique sur Jetson à effectuer : lecture
-normale, faux sink (success=False et pas de true), retour à la configuration
-normale, test de volume et vérification de diagnostics pendant la parole.
-Vérifier aussi Ctrl+C pendant une phrase et absence de processus de lecture
-orphelin. Pas de modification QBoard/SBE/listen dans cette branche.
+Sur Jetson (commit 71912af): compilation et 13/13 tests réussis. Service
+synchrone confirmé: sink réel success=True (5,559 s, cycle true/false);
+sink inexistant success=False (0,878 s, aucun true pendant le défaut).
+QoS de /tts_active et interfaces conservées. Restent à vérifier sur Qbo :
+contenu du diagnostic, interruption Ctrl+C pendant une phrase et absence de
+lecteur orphelin. Pas de modification QBoard/SBE/listen dans cette branche.
 
-## Niveau sonore
+## Niveau sonore – mesures et décision
 
-Le Pico génère le signal numérique; SoX ne fait ici qu'une conversion de
-fréquence. La GUI/Pulse peut appliquer une atténuation globale et par flux,
-et le mélangeur ALSA peut contrôler un gain matériel en plus. Comparer les
-niveaux numériques (SoX stats), puis la sortie analogique et l'entrée de
-l'amplificateur avant de modifier le gain. Ne pas confondre gain et puissance
-électrique de l'amplificateur. La cause réelle de la baisse de volume n'est
-pas encore établie.
+Le signal PicoTTS converti par SoX de 16 à 48 kHz ne présente aucune perte
+mesurable de niveau (crête -6,89 puis -6,88 dBFS, RMS inchangé). Sur une
+seconde phrase de 4,368 s, normaliser hors ROS à -3 dBFS a donné :
+
+| Mesure | Original | Normalisé |
+|---|---:|---:|
+| Crête dBFS | -6,88 | -3,00 |
+| RMS dBFS | -18,67 | -14,78 |
+| Facteur de crête | 3,88 | 3,88 |
+
+L'écoute a révélé une amélioration légère après normalisation, pas de
+différence perceptible rapportée entre volume 80 et 90 %. Pendant les deux
+lectures à 80 %, le flux était à 100 % (0 dB), le sink analogique à
+80 % (-5,81 dB), sans mute. Le relevé du mixeur au repos indique notamment
+DAC1/DAC2, HP et OUT à 0 dB; le routage configuré est ADMAIF1 vers I2S2.
+Ces observations n'établissent ni le niveau électrique réel en sortie
+analogique ni le chemin interne actif du codec en lecture.
+La cause de la perte historique de puissance depuis le changement de carte
+mère reste à mesurer; étude analogique reportée. Aucun boost ALSA/QBoard.
+
+## Normalisation intégrée – candidat à valider sur Qbo
+
+Paramètres YAML, applicables aussi via les paramètres ROS du nœud :
+- audio_normalization_enabled: true
+- audio_normalization_peak_db: -3.0 (plage -60 à -0,1 dBFS)
+- audio_normalization_max_gain_db: 6.0 (plage 0 à 6 dB)
+
+Après la conversion SoX habituelle (ou sur WAV natif si SoX absent), traitement
+PCM16 via bibliothèque standard Python : mesure de la crête absolue réelle
+de tous les canaux, puis application d'un gain unique calculé comme
+min(cible - crête, plafond). Si le signal dépasse la cible, il est atténué.
+Le silence reste inchangé; aucune amplification du bruit au-delà du plafond.
+Le traitement utilise des blocs et vérifie l'annulation et le délai global.
+Pas de compression, égalisation ni modification du volume Pulse (80 %).
+Un WAV incorrect ou une configuration hors plage fait échouer la demande
+avant publication de true; le mode désactivé conserve le WAV sans traitement.
+Les valeurs diagnostiques sont réinitialisées à chaque requête traitée :
+Normalization state, Audio Peak Before dBFS, Audio Peak After dBFS,
+Normalization Gain dB (gain nominal appliqué, crêtes mesurées sur le PCM).
+Si la normalisation est désactivée, les crêtes sont n/a et le gain est 0.
+Pour le silence, les crêtes sont n/a. Aucun impact sur la musique externe.
+
+Tests locaux : PCM16 de référence, limite de gain, atténuation, silence,
+canaux et durée, WAV tronqué ou invalide, réglages hors plage, annulation.
+Les tests de pipeline conditionnés à ROS Humble examinent le fichier
+effectivement passé au lecteur, l'option désactivée et l'absence de signal
+d'activité lors d'un échec. La validation acoustique et Humble reste à
+réaliser pour la version intégrée avant fusion de la branche.
