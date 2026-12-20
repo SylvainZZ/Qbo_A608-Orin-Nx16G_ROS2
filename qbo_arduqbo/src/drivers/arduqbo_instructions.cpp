@@ -147,8 +147,7 @@ int CComando::deserialize(std::string inData, std::vector<dataUnion> &receivedDa
     receivedData.clear();
 
     if (outputLength_ == 0) {
-        // printf("ℹ️ No response expected for command 0x%02X\n", number_);
-        return 1;
+        return inData.size()==2 && static_cast<uint8_t>(inData[0])==number_ && inData[1]==0 ? 1 : -1;
     }
 
     if (inData.size() < 2)
@@ -156,6 +155,8 @@ int CComando::deserialize(std::string inData, std::vector<dataUnion> &receivedDa
 
     uint8_t cn = static_cast<uint8_t>(inData[0]);
     uint8_t idl = static_cast<uint8_t>(inData[1]);
+
+    if (inData.size() != static_cast<size_t>(idl) + 2U) return -1;
 
     int outputLength = outputLength_;
     if (outputLength == -1)
@@ -230,5 +231,6 @@ int CComando::deserialize(std::string inData, std::vector<dataUnion> &receivedDa
 
     return 1;
 }
+
 
 
