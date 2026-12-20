@@ -166,6 +166,8 @@ install(DIRECTORY launch
 if(BUILD_TESTING)
   add_executable(test_dynamixel_feedback test/test_dynamixel_feedback.cpp)
   add_test(NAME test_dynamixel_feedback COMMAND test_dynamixel_feedback)
+  add_executable(test_dynamixel_command_guard test/test_dynamixel_command_guard.cpp)
+  add_test(NAME test_dynamixel_command_guard COMMAND test_dynamixel_command_guard)
   add_executable(test_sensor_snapshot test/test_sensor_snapshot.cpp)
   add_test(NAME test_sensor_snapshot COMMAND test_sensor_snapshot)
   add_executable(test_base_command_guard test/test_base_command_guard.cpp)
