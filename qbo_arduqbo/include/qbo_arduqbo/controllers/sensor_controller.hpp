@@ -75,6 +75,7 @@ private:
   // status flags
   bool board_configured_ = false;
   bool snapshot_mode_ = false;
+  bool snapshot_v2_ = false;
   bool snapshot_ok_ = false;
   std::chrono::steady_clock::time_point snapshot_received_{};
   std::array<uint8_t, qboSnapshot::SIZE> snapshot_{};
