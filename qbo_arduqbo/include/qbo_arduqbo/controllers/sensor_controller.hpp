@@ -13,6 +13,9 @@
 #include "diagnostic_updater/publisher.hpp"
 #include "diagnostic_msgs/msg/diagnostic_status.hpp"
 #include "sensor_msgs/msg/point_cloud.hpp"
+#include "sensor_msgs/msg/range.hpp"
+#include <array>
+#include <chrono>
 
 #include "qbo_arduqbo/drivers/qboduino_driver.h"
 
@@ -46,6 +49,8 @@ private:
   void setupPublishers();
   void configureBoard();
   void timerCallback();
+  void snapshotCallback();
+  void snapshotDiagnostics(diagnostic_updater::DiagnosticStatusWrapper &status);
   void diagnosticCallback(diagnostic_updater::DiagnosticStatusWrapper & status);
 
   // helpers
@@ -69,8 +74,17 @@ private:
 
   // status flags
   bool board_configured_ = false;
+  bool snapshot_mode_ = false;
+  bool snapshot_ok_ = false;
+  std::chrono::steady_clock::time_point snapshot_received_{};
+  std::array<uint8_t, qboSnapshot::SIZE> snapshot_{};
+  std::array<rclcpp::Publisher<sensor_msgs::msg::Range>::SharedPtr, 5> range_pubs_{};
+  std::array<double,5> range_min_{{.04,.04,.03,.03,.10}};
+  std::array<double,5> range_max_{{1.0,1.0,6.0,6.0,.80}};
+  std::array<double,5> range_fov_{{.47,.47,.9,.9,.20}};
 
   // 🆕 health
   rclcpp::Time last_seen;
   bool alive{false};
 };
+
