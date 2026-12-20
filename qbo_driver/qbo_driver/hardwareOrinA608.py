@@ -28,7 +28,16 @@ def scaled(value, factor=1000.0):
 
 
 def as_dict(value):
-    return value if isinstance(value, dict) else {}
+    """Normalize dicts and jtop GenericInterface objects (e.g. Fan)."""
+    if isinstance(value, dict):
+        return value
+    items = getattr(value, "items", None)
+    if callable(items):
+        try:
+            return dict(items())
+        except (TypeError, ValueError, RuntimeError):
+            pass
+    return {}
 
 
 def safe_read(getter):

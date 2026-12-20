@@ -99,3 +99,18 @@ service jtop sur le robot juste pour les tests unitaires.
   copie les champs dans un message DiagnosticStatus concret. Le transport
   simulé sérialise le véritable tableau. Correction du test uniquement ;
   le contrôleur est inchangé.
+
+## Premier relevé fonctionnel sur Qbo (20/12/2026)
+
+- 16/16 tests réussis, y compris le vrai message ROS 2 Humble.
+- Six groupes publiés ; cadence 1,000 Hz, dispersion 0,13–0,15 ms.
+  Jtop Fresh, âge 0,88 s, puissance 7,6 W (moyenne 7,1 W),
+  CPU 52,6 °C, GPU 49,2 °C, RAM 12,5 %, GPU 0 %, SWAP 0 %,
+  stockage 4,6 % utilisé, interface Wi-Fi active.
+- Réserve : Fan/RAM/CPU WARN, PWM 25 %, RPM et profil indisponibles.
+  L'API jtop Fan hérite de GenericInterface et expose items() sans
+  hériter de dict. L'adaptateur rejetait donc le retour réel. Corrigé
+  en normalisant les objets à interface items(). Test de régression
+  du worker utilisant un objet similaire au Fan de jtop.
+- Revalidation du tachymètre réel requise avant clôture. Aucune
+  modification de la régulation du ventilateur.

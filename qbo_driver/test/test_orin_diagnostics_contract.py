@@ -119,6 +119,44 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(result["A608 Storage"].level, bytes((OK,)))
         self.assertEqual(len(result), 6)
 
+    def test_jtop_worker_reads_dict_like_fan(self):
+        class GenericInterface:
+            """jtop Fan exposes items() but does not inherit dict."""
+            def __init__(self, data):
+                self.data = data
+
+            def items(self):
+                return self.data.items()
+
+        class Jetson:
+            def __init__(jetson):
+                jetson.stats = self.stats
+                jetson.fan = GenericInterface(self.fan)
+                jetson.power = self.power
+                jetson.temperature = {}
+                jetson.first = True
+
+            def __enter__(jetson):
+                return jetson
+
+            def __exit__(jetson, *args):
+                pass
+
+            def ok(jetson):
+                if jetson.first:
+                    jetson.first = False
+                    return True
+                self.node.stop_event.set()
+                return False
+
+        self.mod.jtop = lambda **kwargs: Jetson()
+        self.node._collect_jtop()
+        result = self.run_tasks()["A608 Fan/RAM/CPU"]
+        self.assertEqual(result.level, bytes((OK,)))
+        self.assertEqual(result.values["FAN RPM"], "1760")
+        self.assertEqual(result.values["FAN Profile"], "quiet")
+        self.assertEqual(self.mod.as_dict(None), {})
+
     def test_missing_gpu_not_ok(self):
         del self.stats["GPU"]
         self.sample()
