@@ -20,6 +20,7 @@
 
 #include "qbo_arduqbo/drivers/qboduino_driver.h"
 #include "qbo_arduqbo/controllers/base_command_guard.hpp"
+#include "qbo_arduqbo/controllers/odometry_velocity.hpp"
 
 class BaseController : public rclcpp::Node {
 public:
@@ -70,5 +71,5 @@ private:
   std::shared_ptr<tf2_ros::StaticTransformBroadcaster> static_tf_broadcaster_;
   bool static_tf_sent_ = false;
 
-  rclcpp::Time last_time_;
+  OdometryVelocityEstimator odometry_velocity_;
 };
