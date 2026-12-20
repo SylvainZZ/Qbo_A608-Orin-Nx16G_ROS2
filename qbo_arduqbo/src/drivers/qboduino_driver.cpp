@@ -22,6 +22,8 @@
  *
  */
 
+#include <chrono>
+#include <boost/thread/locks.hpp>
 #include "qbo_arduqbo/drivers/qboduino_driver.h"
 
 QboDuinoDriver::QboDuinoDriver(std::string port1, int baud1, std::string port2, int baud2, float timeout1, float timeout2)
@@ -461,8 +463,36 @@ int QboDuinoDriver::getSensorSnapshot(std::array<uint8_t, qboSnapshot::SIZE> &sn
 {
     CComando command(qboSnapshot::COMMAND, 0, qboSnapshot::SIZE, "", "b");
     std::vector<dataUnion> data, sent;
-    const int code = lockAndSendComand("base", command, data, sent);
-    if (code < 0) return code;
+    if (!boards_.count("base")) return -2;
+    boost::unique_lock<boost::timed_mutex> lock(sending_data_mutex_, boost::try_to_lock);
+    if (!lock.owns_lock()) return -3; // telemetry must not queue behind motor traffic
+    auto *ser = boards_.at("base");
+    try {
+        std::string request;
+        if (command.serialize(sent, request) < 0) return -4;
+        ser->flush();
+        if (write(ser, request) <= 0) return -5;
+        const auto deadline=std::chrono::steady_clock::now()+std::chrono::milliseconds(100);
+        std::array<uint8_t,100> raw{};
+        uint32_t length=0;
+        bool complete=false;
+        while (std::chrono::steady_clock::now()<deadline) {
+            const auto left=std::chrono::duration_cast<std::chrono::milliseconds>(
+                deadline-std::chrono::steady_clock::now()).count();
+            if (left<=0) break;
+            char byte=0;
+            if (ser->read(&byte,1,static_cast<int>(left))!=1) continue;
+            const auto v=static_cast<uint8_t>(byte);
+            if (v==INPUT_FLAG) { length=0; raw[length++]=v; continue; }
+            if (!length) continue;
+            if (length>=raw.size()) return -6;
+            raw[length++]=v;
+            if (v==OUTPUT_FLAG) { complete=true; break; }
+        }
+        std::string decoded;
+        if (!complete || processResponse(raw.data(),length,decoded)!=1 ||
+            command.deserialize(decoded,data)<0) return -6;
+    } catch (...) { return -6; }
     if (data.size() != snapshot.size()) return -7;
     std::array<uint8_t, qboSnapshot::SIZE> candidate{};
     for (size_t i=0; i<candidate.size(); ++i) candidate[i]=data[i].b;
