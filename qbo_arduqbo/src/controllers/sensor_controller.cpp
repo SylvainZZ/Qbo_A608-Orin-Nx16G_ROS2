@@ -71,7 +71,11 @@ void SensorController::loadParameters()
   }
 
   if (!this->has_parameter("sensor_snapshot_v1")) this->declare_parameter<bool>("sensor_snapshot_v1", false);
-  snapshot_mode_ = this->get_parameter("sensor_snapshot_v1").as_bool();
+  if (!this->has_parameter("sensor_snapshot_v2")) this->declare_parameter<bool>("sensor_snapshot_v2", false);
+  snapshot_v2_ = this->get_parameter("sensor_snapshot_v2").as_bool();
+  const bool v1 = this->get_parameter("sensor_snapshot_v1").as_bool();
+  if (v1 && snapshot_v2_) throw std::invalid_argument("Choose one snapshot version");
+  snapshot_mode_ = v1 || snapshot_v2_;
   if (!std::isfinite(rate_) || rate_ < 0.1 || rate_ > 50.0)
     throw std::invalid_argument("SensorController rate must be in [0.1,50] Hz");
   if (snapshot_mode_) rate_ = std::min(rate_, 5.0);
@@ -318,18 +322,20 @@ void SensorController::diagnosticCallback(diagnostic_updater::DiagnosticStatusWr
 namespace {
 const char *snapshotNames[] = {"front_left", "front_right", "rear_left", "rear_right", "floor"};
 const char *snapshotFrames[] = {"front_left_addon","front_right_addon","back_left_addon","back_right_addon","front_addon"};
-const char *snapshotStates[] = {"WAITING","VALID","INVALID","I2C_ERROR","STALE","NO_ECHO","SHORT_READ"};
+const char *snapshotStates[] = {"WAITING","VALID","INVALID","I2C_ERROR","STALE","NO_ECHO","SHORT_READ","DISABLED"};
 const char *snapshotReasons[] = {"CLEAR","IMU","FLOOR","FRONT_UNKNOWN","FRONT_LEFT","FRONT_RIGHT","REAR_UNAVAILABLE","COMMAND_TIMEOUT","INVALID_COMMAND","PIVOT_SPEED_LIMIT"};
 }
 
 void SensorController::snapshotCallback()
 {
-  // RC4-B is a read-only bench contract. Do not mix with legacy polling.
+  // Explicit snapshot mode; do not mix with legacy polling.
   const auto started = std::chrono::steady_clock::now();
   const auto stamp = this->now();
-  snapshot_ok_ = false;
   std::array<uint8_t,qboSnapshot::SIZE> next{};
-  if (driver_->getSensorSnapshot(next) < 0 || !(next[3] & qboSnapshot::BENCH)) return;
+  const int code=driver_->getSensorSnapshot(next);
+  if (code==-3) return; // busy port: existing sample ages out normally
+  snapshot_ok_ = false;
+  if (code<0 || next[0]!=(snapshot_v2_?2:1)) return;
   const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
       std::chrono::steady_clock::now()-started).count();
   if (elapsed > 200) return;
@@ -374,11 +380,21 @@ void SensorController::snapshotDiagnostics(diagnostic_updater::DiagnosticStatusW
 {
   using diagnostic_msgs::msg::DiagnosticStatus;
   if (!snapshot_ok_ || std::chrono::steady_clock::now()-snapshot_received_>std::chrono::seconds(1)) {
-    status.summary(DiagnosticStatus::ERROR,"RC4-B snapshot unavailable/stale");
+    status.summary(DiagnosticStatus::ERROR,"Sensor snapshot unavailable/stale");
     return;
   }
-  status.summary(DiagnosticStatus::WARN,"RC4-B stationary bench; ranges not qualified for navigation");
-  status.add("Motor inhibit","BENCH");
+  if (!snapshot_v2_) {
+    status.summary(DiagnosticStatus::WARN,"RC4-B stationary bench; ranges not qualified for navigation");
+    status.add("Motor inhibit","BENCH");
+  } else {
+    if (snapshot_[1]!=0 || snapshot_[2]!=0)
+      status.summary(DiagnosticStatus::WARN,"Local safety condition active; rear acquisition disabled");
+    else
+      status.summary(DiagnosticStatus::OK,"Front and floor reporting; rear acquisition disabled");
+    status.add("Motor inhibit","Not forced by firmware; local protections remain");
+    status.add("Last blocked command",snapshotReasons[snapshot_[4]]);
+    status.add("Ranges","Not qualified for navigation");
+  }
   status.add("Safety reason",snapshotReasons[snapshot_[1]]);
   status.add("LCD detected",snapshot_[3]&qboSnapshot::LCD_PRESENT ? "yes":"no");
   const uint8_t mask=snapshot_[2];
