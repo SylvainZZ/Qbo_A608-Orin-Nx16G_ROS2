@@ -2,6 +2,7 @@
 #define DYNAMIXEL_CONTROLLER_HPP
 
 #include <cmath>
+#include <chrono>
 #include <algorithm>
 #include <memory>
 #include <vector>
@@ -33,7 +34,17 @@ public:
 
     ~DynamixelServo();
 
-    void setAngle(float ang, float velocity = 1.0f);
+    bool setAngle(double ang, double velocity = 1.0, bool allow_wake = false);
+    bool refreshMode();
+    bool readTorque();
+    bool writeTorque(bool enable);
+    bool initialize();
+    bool idleExpired(double seconds) const;
+    void markActivity() { last_activity_ = std::chrono::steady_clock::now(); }
+    bool torqueKnown() const { return torque_known_; }
+    bool manuallyDisabled() const { return manual_disabled_; }
+    bool commandFault() const { return command_fault_; }
+    std::string command_error_;
     float getAngle();
 
     bool servoTorqueEnable(
@@ -44,7 +55,7 @@ public:
 
     // 🆕 Suivi de l’état du couple
     bool isTorqueEnabled() const { return torque_enabled_; }
-    void setTorqueEnabled(bool enabled) { torque_enabled_ = enabled; }
+
 
     // 🆕 Nom utile pour les logs
     std::string getName() const { return name_; }
@@ -59,7 +70,11 @@ public:
     float rad_per_tick_;
     float max_speed_;
     float range_;
-    uint16_t model_number_;
+    uint16_t model_number_ = 0;
+    bool ax_joint_mode_ = false;
+    int32_t cw_limit_ = 0, ccw_limit_ = 0;
+    bool position_feedback_ok_ = false;
+    bool speed_feedback_ok_ = false;
     int torque_limit_;
 
     std::string name_;
@@ -75,7 +90,13 @@ protected:
     rclcpp::node_interfaces::OnSetParametersCallbackHandle::SharedPtr param_callback_handle_;
 
     // 🆕 état du couple (géré en interne)
-    bool torque_enabled_ = true;
+    bool torque_enabled_ = false;
+    bool torque_known_ = false;
+    bool startup_ready_ = false;
+    bool command_fault_ = false;
+    bool manual_disabled_ = false;
+    std::chrono::steady_clock::time_point last_activity_ = std::chrono::steady_clock::now();
+    std::string motor_key_;
 };
 
 class DynamixelController
@@ -102,10 +123,8 @@ private:
 
     rclcpp::TimerBase::SharedPtr joint_state_timer_;
     rclcpp::TimerBase::SharedPtr inactivity_timer_;
-    rclcpp::Clock steady_clock_{RCL_SYSTEM_TIME};  // horloge système stable
     rclcpp::node_interfaces::OnSetParametersCallbackHandle::SharedPtr controller_param_callback_handle_;
 
-    rclcpp::Time last_cmd_time_;
     bool auto_torque_off_ = true;
     double timeout_sec_ = 2.0;
 
