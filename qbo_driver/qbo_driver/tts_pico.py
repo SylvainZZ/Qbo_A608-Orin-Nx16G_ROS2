@@ -3,12 +3,15 @@ import os
 import re
 import json
 import shutil
-import subprocess
 import tempfile
 import threading
 import queue
-from dataclasses import dataclass
-from typing import Dict, Optional, Tuple
+import time
+from diagnostic_updater import Updater
+from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
+from rclpy.executors import MultiThreadedExecutor, ExternalShutdownException
+from .tts_runtime import (TTSRequestItem, TTSError, ensure_live, run_checked,
+                          sink_exists, validate_timeout, wav_duration)
 
 import rclpy
 from rclpy.node import Node
@@ -22,14 +25,6 @@ try:
     from qbo_msgs.srv import Text2Speach  # <-- à adapter si nécessaire
 except Exception:
     Text2Speach = None  # on gère l'erreur au runtime
-
-@dataclass
-class TTSRequestItem:
-    text: str
-    lang: str
-    done_event: Optional[threading.Event] = None
-    result_holder: Optional[dict] = None  # {"ok": bool, "msg": str}
-
 
 class PicoTTSNode(Node):
     def __init__(self):
@@ -65,6 +60,25 @@ class PicoTTSNode(Node):
         self.declare_parameter("block_on_call", True)        # service synchrone (attend fin lecture)
         self.declare_parameter("queue_size", 30)
 
+        for name, value in (("pulse_timeout_s", 3.0), ("synthesis_timeout_s", 10.0),
+                            ("conversion_timeout_s", 10.0), ("playback_margin_s", 5.0),
+                            ("request_timeout_s", 120.0)):
+            self.declare_parameter(name, value)
+            validate_timeout(float(self.get_parameter(name).value))
+        qsize = int(self.get_parameter("queue_size").value)
+        if qsize <= 0 or not 0 <= self.volume <= 150:
+            raise ValueError("Invalid TTS queue_size or volume")
+        self._stop = threading.Event()
+        self._q = queue.Queue(maxsize=qsize)
+        self._accept_lock = threading.Lock()
+        self._metrics_lock = threading.Lock()
+        self._metrics = dict(active=False, accepted=0, completed=0, failed=0,
+                             rejected=0, last_result="Not yet used",
+                             last_failed=False, queue_full=False,
+                             volume_error="", synth_s=0.0, playback_s=0.0)
+        self._service_group = MutuallyExclusiveCallbackGroup()
+        self._volume_group = MutuallyExclusiveCallbackGroup()
+
         # 1️⃣ Déclarer le paramètre AVANT tout accès
         self.declare_parameter("pronunciation_file", "")
 
@@ -88,7 +102,10 @@ class PicoTTSNode(Node):
             if os.path.exists(file_path):
                 try:
                     with open(file_path, "r", encoding="utf-8") as f:
-                        self.pronunciation_map = json.load(f)
+                        mapping = json.load(f)
+                    if not isinstance(mapping, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in mapping.items()):
+                        raise ValueError("Invalid pronunciation map")
+                    self.pronunciation_map = mapping
 
                     self.get_logger().info(
                         f"Pronunciation map chargé: {len(self.pronunciation_map)} entrées"
@@ -117,8 +134,8 @@ class PicoTTSNode(Node):
         # Service
         # --------------------
         srv_name = self.get_parameter("service_name").value
-        self.srv = self.create_service(Text2Speach, srv_name, self._on_say_request)
-        self.get_logger().info(f"PicoTTS prêt. Service: {srv_name}, /tts_active: {topic}")
+        self.srv = self.create_service(Text2Speach, srv_name, self._on_say_request,
+                                       callback_group=self._service_group)
 
         # --------------------
         # Vérifs binaires
@@ -129,81 +146,94 @@ class PicoTTSNode(Node):
         self._bin_aplay = shutil.which("aplay")
         self._bin_pactl = shutil.which("pactl")
 
-        if not self._bin_pico2wave:
-            raise RuntimeError("pico2wave introuvable. Installez: sudo apt install libttspico-utils")
-
-        # --------------------
-        # Audio output setup
-        # --------------------
-
-        self.pulseaudio_sink = None
-        configured_pulse_device = str(self.get_parameter("pulse_device").value).strip()
-        force_default = bool(self.get_parameter("force_default_pulse_sink").value)
-
-        if self._bin_pactl:
-            try:
-                if configured_pulse_device and force_default:
-                    set_default = subprocess.run(
-                        ["pactl", "set-default-sink", configured_pulse_device],
-                        stdout=subprocess.PIPE,
-                        stderr=subprocess.PIPE,
-                        text=True
-                    )
-                    if set_default.returncode == 0:
-                        self.get_logger().info(
-                            f"Default sink forcé sur : {configured_pulse_device}"
-                        )
-                    else:
-                        err = (set_default.stderr or set_default.stdout).strip()
-                        self.get_logger().warn(
-                            f"Impossible de forcer le default sink: {err}"
-                        )
-
-                result = subprocess.run(
-                    ["pactl", "get-default-sink"],
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    text=True
-                )
-                if result.returncode == 0:
-                    default_sink = result.stdout.strip()
-                    # Si un sink est configure dans le YAML, on l'utilise pour le volume et la lecture.
-                    self.pulseaudio_sink = configured_pulse_device or default_sink
-
-                    self.get_logger().info(f"Default sink Pulse détecté : {default_sink}")
-                    if configured_pulse_device:
-                        self.get_logger().info(
-                            f"Sink Pulse configuré pour TTS : {configured_pulse_device}"
-                        )
-                else:
-                    self.get_logger().warn("Impossible de détecter le sink Pulse.")
-                    self.pulseaudio_sink = configured_pulse_device or None
-            except Exception as e:
-                self.get_logger().warn(f"Erreur détection sink : {e}")
-                self.pulseaudio_sink = configured_pulse_device or None
-        else:
-            self.pulseaudio_sink = configured_pulse_device or None
-
-        self._apply_volume()
-
-        # --------------------
-        # Worker queue
-        # --------------------
-        qsize = int(self.get_parameter("queue_size").value)
-        self._q: "queue.Queue[TTSRequestItem]" = queue.Queue(maxsize=qsize)
-        self._stop = threading.Event()
+        self.pulseaudio_sink = str(self.get_parameter("pulse_device").value).strip()
+        self._configure_audio()
+        if not self._bin_sox:
+            self.get_logger().warn("SoX unavailable; native WAV will be used")
+        if not self._bin_paplay and self.get_parameter("audio_backend").value == "pulse":
+            self.get_logger().warn("paplay unavailable; ALSA fallback")
+        self._updater = Updater(self)
+        self._updater.setHardwareID("PicoTTS")
+        self._updater.add("TTS Status", self._diagnostic)
         self._worker = threading.Thread(target=self._worker_loop, daemon=True)
         self._worker.start()
+        self.create_subscription(String, "/system_out_volume",
+                                 self.out_volume_callback, 10,
+                                 callback_group=self._volume_group)
+        self.get_logger().info(f"PicoTTS prêt. Service: {srv_name}, /tts_active: {topic}")
 
-        # ---------------------
-        # Subscription pour volume dynamique
-        # ---------------------
-        self.create_subscription(
-            String,
-            "/system_out_volume",
-            self.out_volume_callback,
-            10
-        )
+    def _timeout(self, name):
+        return validate_timeout(float(self.get_parameter(name).value))
+
+    def _set_metrics(self, **values):
+        with self._metrics_lock:
+            self._metrics.update(values)
+
+    def _pulse(self, args, item=None):
+        if not self._bin_pactl:
+            raise TTSError("pactl unavailable")
+        return run_checked([self._bin_pactl, *args], self._timeout("pulse_timeout_s"),
+                           self._stop, item)
+
+    def _resolve_sink(self, item=None):
+        configured = str(self.get_parameter("pulse_device").value).strip()
+        sink = configured or self._pulse(["get-default-sink"], item).strip()
+        if not sink or not sink_exists(self._pulse(["list", "short", "sinks"], item), sink):
+            raise TTSError(f"Pulse sink unavailable: {sink}")
+        return sink
+
+    def _backend(self):
+        backend = str(self.get_parameter("audio_backend").value).lower().strip()
+        if backend == "pulse" and not self._bin_paplay:
+            backend = "alsa"
+        if backend not in ("pulse", "alsa"):
+            raise TTSError(f"Unknown audio backend: {backend}")
+        if not (self._bin_paplay if backend == "pulse" else self._bin_aplay):
+            raise TTSError(f"{backend} playback tool unavailable")
+        return backend
+
+    def _configure_audio(self):
+        try:
+            if self._backend() == "pulse":
+                self.pulseaudio_sink = self._resolve_sink()
+                if (self.get_parameter("force_default_pulse_sink").value
+                        and self.get_parameter("pulse_device").value):
+                    self._pulse(["set-default-sink", self.pulseaudio_sink])
+                self._apply_volume()
+        except Exception as exc:
+            self._set_metrics(volume_error=str(exc))
+            self.get_logger().warn(f"Audio setup: {exc}")
+
+    def _diagnostic(self, stat):
+        with self._metrics_lock:
+            m = dict(self._metrics)
+        level, message = 0, "OK"
+        try:
+            backend = self._backend()
+            if not self._bin_pico2wave:
+                raise TTSError("pico2wave unavailable")
+            if backend == "pulse" and not self._bin_pactl:
+                raise TTSError("pactl unavailable")
+        except TTSError as exc:
+            backend = "Unavailable"
+            level, message = 2, str(exc)
+        if m["last_failed"]:
+            level, message = 2, m["last_result"]
+        elif level == 0 and (m["volume_error"] or m["queue_full"] or not self._bin_sox):
+            level, message = 1, m["volume_error"] or ("Queue full" if m["queue_full"] else "SoX unavailable; native WAV")
+        stat.summary(bytes((level,)), message)
+        for key, value in (
+            ("Engine", "PicoTTS"), ("Language", self.get_parameter("default_lang").value),
+            ("Backend", backend), ("Pulse sink", self.pulseaudio_sink or "n/a"),
+            ("Volume requested %", self.volume), ("Volume error", m["volume_error"] or "None"),
+            ("Active", m["active"]), ("Queue depth", self._q.qsize()),
+            ("Accepted", m["accepted"]), ("Completed", m["completed"]),
+            ("Failed", m["failed"]), ("Rejected", m["rejected"]),
+            ("Last result", m["last_result"]), ("Synthesis s", round(m["synth_s"], 3)),
+            ("Playback s", round(m["playback_s"], 3)),
+        ):
+            stat.add(key, str(value))
+        return stat
 
     # --------------------
     # Utils
@@ -211,6 +241,7 @@ class PicoTTSNode(Node):
     def _publish_tts_active(self, active: bool):
         msg = Bool()
         msg.data = active
+        self._set_metrics(active=active)
         self.tts_active_pub.publish(msg)
 
     def _sanitize_text(self, text: str) -> str:
@@ -310,207 +341,158 @@ class PicoTTSNode(Node):
     def out_volume_callback(self, msg: String):
         try:
             vol = int((msg.data or "").strip().replace("%", ""))
-
-            if 0 <= vol <= 150:
-                self.volume = vol
-                self._apply_volume()
-                self.get_logger().info(f"🔊 Volume ajusté à {self.volume}%")
-            else:
-                self.get_logger().warn(f"Valeur de volume hors plage : {msg.data}")
-
-        except ValueError:
-            self.get_logger().warn(f"Volume invalide reçu : {msg.data}")
+            if not 0 <= vol <= 150:
+                raise ValueError("Volume out of range")
+            self.volume = vol
+            self._apply_volume()
+        except ValueError as exc:
+            self.get_logger().warn(f"Volume invalide: {exc}")
 
     def _apply_volume(self):
-        if not self.pulseaudio_sink:
-            return
-
         try:
-            subprocess.run(
-                ["pactl", "set-sink-volume", self.pulseaudio_sink, f"{self.volume}%"],
-                check=True
-            )
-        except Exception as e:
-            self.get_logger().warn(f"Volume non appliqué : {e}")
+            if self._backend() != "pulse":
+                raise TTSError("Pulse sink volume not applicable to ALSA")
+            sink = self._resolve_sink()
+            self._pulse(["set-sink-volume", sink, f"{self.volume}%"])
+            self.pulseaudio_sink = sink
+            self._set_metrics(volume_error="")
+        except Exception as exc:
+            self._set_metrics(volume_error=str(exc))
+            self.get_logger().warn(f"Volume non appliqué : {exc}")
 
-    # --------------------
-    # Service callback
-    # --------------------
     def _on_say_request(self, request, response):
-        # Champ texte: adaptez si nécessaire (text / sentence / data / msg ...)
-        if hasattr(request, "text"):
-            text = getattr(request, "text")
-        elif hasattr(request, "sentence"):
-            text = getattr(request, "sentence")
-        else:
-            # fallback
-            text = str(request)
-
-        text = self._sanitize_text(str(text))
+        text = self._sanitize_text(str(request.sentence))
+        response.success = False
         if not text:
-            # Réponse "ok" mais rien à dire
-            if hasattr(response, "success"):
-                response.success = True
-            if hasattr(response, "message"):
-                response.message = "Empty text"
+            response.success = not self._stop.is_set()
             return response
-
-        lang = self._pick_lang(request)
-        block = bool(self.get_parameter("block_on_call").value)
-
-        item_done = threading.Event() if block else None
-        holder = {"ok": False, "msg": ""} if block else None
-
-        item = TTSRequestItem(
-            text=text,
-            lang=lang,
-            done_event=item_done,
-            result_holder=holder
-        )
-
-        try:
-            self._q.put(item, timeout=0.2)
-        except queue.Full:
-            self.get_logger().warn("Queue TTS pleine, requête rejetée.")
-            if hasattr(response, "success"):
-                response.success = False
-            if hasattr(response, "message"):
-                response.message = "TTS queue full"
+        item = TTSRequestItem(text, self._pick_lang(request),
+                              time.monotonic() + self._timeout("request_timeout_s"))
+        with self._accept_lock:
+            if self._stop.is_set():
+                return response
+            try:
+                self._q.put_nowait(item)
+            except queue.Full:
+                with self._metrics_lock:
+                    self._metrics["rejected"] += 1
+                    self._metrics["queue_full"] = True
+                self.get_logger().warn("TTS queue full")
+                return response
+            with self._metrics_lock:
+                self._metrics["accepted"] += 1
+                self._metrics["queue_full"] = False
+        if not self.get_parameter("block_on_call").value:
+            response.success = True  # acceptance, not playback result
             return response
-
-        if block:
-            item_done.wait()  # attend fin synthèse+lecture
-            ok = holder.get("ok", False)
-            msg = holder.get("msg", "")
-            if hasattr(response, "success"):
-                response.success = bool(ok)
-            if hasattr(response, "message"):
-                response.message = msg
-        else:
-            # asynchrone: on valide juste l'acceptation
-            if hasattr(response, "success"):
-                response.success = True
-            if hasattr(response, "message"):
-                response.message = "Accepted"
+        if not item.done.wait(max(0.0, item.deadline - time.monotonic())):
+            item.cancel.set()
+            # Worker polls cancellation every 100 ms; do not wait indefinitely.
+            item.done.wait(1.0)
+            return response
+        response.success = item.ok
         return response
 
-    # --------------------
-    # Worker
-    # --------------------
+    def _finish_item(self, item, ok, message):
+        with self._metrics_lock:
+            self._metrics["completed" if ok else "failed"] += 1
+            self._metrics.update(last_failed=not ok, last_result=message)
+        item.finish(ok, message)
+
     def _worker_loop(self):
         while not self._stop.is_set():
             try:
-                item = self._q.get(timeout=0.2)
+                item = self._q.get(timeout=0.1)
             except queue.Empty:
                 continue
-
-            ok, msg = self._process_item(item)
-            if item.result_holder is not None:
-                item.result_holder["ok"] = ok
-                item.result_holder["msg"] = msg
-            if item.done_event is not None:
-                item.done_event.set()
-
-            self._q.task_done()
-
-    def _process_item(self, item: TTSRequestItem) -> Tuple[bool, str]:
-
-        text = self.preprocess_text(item.text)
-
-        tmpdir = tempfile.mkdtemp(prefix="pico_tts_")
-        wav_path = os.path.join(tmpdir, "tts.wav")
-        wav_post_path = os.path.join(tmpdir, "tts_post.wav")
-        wav_final_path = os.path.join(tmpdir, "tts_final.wav")
-
-        try:
-            # 1️⃣ Génération Pico (toujours 16 kHz)
-            cmd_pico = [
-                self._bin_pico2wave,
-                "-l", item.lang,
-                "-w", wav_path,
-                text
-            ]
-
-            r = subprocess.run(cmd_pico, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-            if r.returncode != 0:
-                err = (r.stderr or r.stdout).strip()
-                self.get_logger().error(f"pico2wave failed: {err}")
-                return False, f"pico2wave failed: {err}"
-
-            out_path = wav_path
-
-            # 2 Conversion finale vers 48 kHz (CRUCIAL pour Jetson)
-            if self._bin_sox:
-                convert_cmd = [
-                    self._bin_sox,
-                    out_path,
-                    "-r", "48000",
-                    wav_final_path
-                ]
-
-                r = subprocess.run(convert_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-
-                if r.returncode == 0:
-                    out_path = wav_final_path
-                else:
-                    err = (r.stderr or r.stdout).strip()
-                    self.get_logger().warn(f"SoX 48k conversion failed: {err}")
-
-            # 3 Lecture
-            self._publish_tts_active(True)
             try:
-                self._play_wav(out_path)
+                self._process_item(item)
+                self._finish_item(item, True, "OK")
+            except Exception as exc:
+                self._finish_item(item, False, str(exc))
+                self.get_logger().error(f"TTS: {exc}")
             finally:
-                self._publish_tts_active(False)
+                self._q.task_done()
 
-            return True, "OK"
+    def _process_item(self, item):
+        self._set_metrics(synth_s=0.0, playback_s=0.0)
+        ensure_live(self._stop, item)
+        if not self._bin_pico2wave:
+            raise TTSError("pico2wave unavailable")
+        backend = self._backend()
 
-        except Exception as e:
-            self.get_logger().error(f"TTS error: {e}")
-            return False, f"Exception: {e}"
+        def run(cmd, limit):
+            return run_checked(cmd, limit, self._stop, item)
 
-        finally:
+        with tempfile.TemporaryDirectory(prefix="pico_tts_") as tmpdir:
+            text = self.preprocess_text(item.text)
+            wav = os.path.join(tmpdir, "tts.wav")
+            start = time.monotonic()
             try:
-                shutil.rmtree(tmpdir, ignore_errors=True)
-            except Exception:
-                pass
-
-    def _play_wav(self, wav_path: str):
-        backend = str(self.get_parameter("audio_backend").value).lower().strip()
-
-        if backend == "pulse":
-            if not self._bin_paplay:
-                self.get_logger().warn("paplay introuvable, fallback ALSA (aplay).")
-                backend = "alsa"
+                run([self._bin_pico2wave, "-l", item.lang, "-w", wav, text],
+                    self._timeout("synthesis_timeout_s"))
+                if self._bin_sox:
+                    converted = os.path.join(tmpdir, "tts_final.wav")
+                    run([self._bin_sox, wav, "-r", "48000", converted],
+                        self._timeout("conversion_timeout_s"))
+                    wav = converted
+                duration = wav_duration(wav)
+            finally:
+                self._set_metrics(synth_s=time.monotonic() - start)
+            if backend == "pulse":
+                sink = self._resolve_sink(item)
+                self.pulseaudio_sink = sink
+                cmd = [self._bin_paplay, "--device", sink, wav]
             else:
-                dev = str(self.get_parameter("pulse_device").value).strip()
-                cmd = [self._bin_paplay]
-                if dev:
-                    cmd += ["--device", dev]
-                cmd += [wav_path]
-                subprocess.run(cmd, check=False)
-                return
+                cmd = [self._bin_aplay, "-D", self.get_parameter("alsa_device").value or "default", wav]
+            ensure_live(self._stop, item)
+            start = time.monotonic()
+            try:
+                self._publish_tts_active(True)
+                run(cmd, duration + self._timeout("playback_margin_s"))
+            finally:
+                self._set_metrics(playback_s=time.monotonic() - start)
+                try:
+                    self._publish_tts_active(False)
+                except Exception:
+                    if not self._stop.is_set() and rclpy.ok():
+                        raise
 
-        # ALSA
-        if not self._bin_aplay:
-            raise RuntimeError("Ni paplay ni aplay disponibles pour lire l'audio.")
-        alsa_dev = str(self.get_parameter("alsa_device").value).strip() or "default"
-        cmd = [self._bin_aplay, "-D", alsa_dev, wav_path]
-        subprocess.run(cmd, check=False)
+    def stop_worker(self):
+        with self._accept_lock:
+            self._stop.set()
+            while True:
+                try:
+                    item = self._q.get_nowait()
+                except queue.Empty:
+                    break
+                self._finish_item(item, False, "TTS shutting down")
+                self._q.task_done()
+        self._worker.join()
 
     def destroy_node(self):
-        self._stop.set()
-        super().destroy_node()
+        self.stop_worker()
+        return super().destroy_node()
 
 
 def main():
     rclpy.init()
-    node = PicoTTSNode()
+    node = None
+    executor = MultiThreadedExecutor(num_threads=3)
     try:
-        rclpy.spin(node)
+        node = PicoTTSNode()
+        executor.add_node(node)
+        executor.spin()
+    except (KeyboardInterrupt, ExternalShutdownException):
+        pass
     finally:
-        node.destroy_node()
-        rclpy.shutdown()
+        if node is not None:
+            node.stop_worker()
+        executor.shutdown()
+        if node is not None:
+            node.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
 
 
 if __name__ == "__main__":

@@ -39,3 +39,10 @@
 
     # Fichier JSON de substitutions de prononciation (chemin relatif au share du package).
     pronunciation_file: "config/others/pronunciation_map.json"
+
+    # Limites en secondes; request_timeout_s inclut la file d'attente.
+    pulse_timeout_s: 3.0
+    synthesis_timeout_s: 10.0
+    conversion_timeout_s: 10.0
+    playback_margin_s: 5.0
+    request_timeout_s: 120.0
