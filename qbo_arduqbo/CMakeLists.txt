@@ -166,6 +166,8 @@ install(DIRECTORY launch
 if(BUILD_TESTING)
   add_executable(test_base_command_guard test/test_base_command_guard.cpp)
   add_test(NAME test_base_command_guard COMMAND test_base_command_guard)
+  add_executable(test_odometry_velocity test/test_odometry_velocity.cpp)
+  add_test(NAME test_odometry_velocity COMMAND test_odometry_velocity)
   find_package(ament_lint_auto REQUIRED)
   set(ament_cmake_copyright_FOUND TRUE)
   set(ament_cmake_cpplint_FOUND TRUE)
