@@ -164,6 +164,8 @@ install(DIRECTORY launch
 # ====================================
 
 if(BUILD_TESTING)
+  add_executable(test_sensor_snapshot test/test_sensor_snapshot.cpp)
+  add_test(NAME test_sensor_snapshot COMMAND test_sensor_snapshot)
   add_executable(test_base_command_guard test/test_base_command_guard.cpp)
   add_test(NAME test_base_command_guard COMMAND test_base_command_guard)
   add_executable(test_odometry_velocity test/test_odometry_velocity.cpp)
@@ -175,3 +177,4 @@ if(BUILD_TESTING)
 endif()
 
 ament_package()
+
