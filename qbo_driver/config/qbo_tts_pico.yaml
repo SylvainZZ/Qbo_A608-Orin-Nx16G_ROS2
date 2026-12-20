@@ -27,6 +27,11 @@
     # Volume de sortie applique au sink cible (0-150).
     audio_playback_volume: 80
 
+    # Normalisation de la voix uniquement; cible dBFS et gain maximal en dB.
+    audio_normalization_enabled: true
+    audio_normalization_peak_db: -3.0
+    audio_normalization_max_gain_db: 6.0
+
     # Parametres declares dans le script (non utilises directement dans la conversion actuelle).
     sample_rate_hz: 16000
     force_mono: true
@@ -39,3 +44,10 @@
 
     # Fichier JSON de substitutions de prononciation (chemin relatif au share du package).
     pronunciation_file: "config/others/pronunciation_map.json"
+
+    # Limites en secondes; request_timeout_s inclut la file d'attente.
+    pulse_timeout_s: 3.0
+    synthesis_timeout_s: 10.0
+    conversion_timeout_s: 10.0
+    playback_margin_s: 5.0
+    request_timeout_s: 120.0
