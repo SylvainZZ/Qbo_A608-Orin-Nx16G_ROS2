@@ -148,7 +148,7 @@ int QboDuinoDriver::write(cereal::CerealPort *ser, std::string &escritura)
 int QboDuinoDriver::processResponse(uint8_t *buf, uint32_t length, std::string &lectura)
 {
     lectura.clear();
-    if (length < 5)
+    if (length < 5 || length > 257)
         return -1;
     if (buf[0] != INPUT_FLAG)
         return -2;
@@ -159,6 +159,7 @@ int QboDuinoDriver::processResponse(uint8_t *buf, uint32_t length, std::string &
     int datosComando = 0;
     for (uint32_t i = 1; i < length - 1; i++)
     {
+        if (datosComando >= static_cast<int>(sizeof(data))) return -1;
         if (escapeEntrada)
         {
             data[datosComando] = buf[i] + 2;
@@ -174,6 +175,7 @@ int QboDuinoDriver::processResponse(uint8_t *buf, uint32_t length, std::string &
             datosComando++;
         }
     }
+    if (escapeEntrada || datosComando < 3 || datosComando != data[1] + 3) return -1;
     uint8_t check = pearson(data, datosComando - 1);
     uint8_t inCheck = data[datosComando - 1];
 
@@ -265,7 +267,7 @@ int QboDuinoDriver::sendComand(std::string board, CComando &comand, std::vector<
     if (!write(ser, oud))
         return -5;
     std::string ind;
-    if (!read(ser, ind, timeout))
+    if (read(ser, ind, timeout) != 1)
         return -6;
 
     if (comand.deserialize(ind, response) < 0)
@@ -455,6 +457,20 @@ int QboDuinoDriver::setAutoupdateSensors(std::map<uint8_t, uint8_t> sensors)
     return lockAndSendComand("base", comand, resp, data);
 }
 
+int QboDuinoDriver::getSensorSnapshot(std::array<uint8_t, qboSnapshot::SIZE> &snapshot)
+{
+    CComando command(qboSnapshot::COMMAND, 0, qboSnapshot::SIZE, "", "b");
+    std::vector<dataUnion> data, sent;
+    const int code = lockAndSendComand("base", command, data, sent);
+    if (code < 0) return code;
+    if (data.size() != snapshot.size()) return -7;
+    std::array<uint8_t, qboSnapshot::SIZE> candidate{};
+    for (size_t i=0; i<candidate.size(); ++i) candidate[i]=data[i].b;
+    if (!qboSnapshot::validPacket(candidate.data(), candidate.size())) return -7;
+    snapshot=candidate;
+    return 1;
+}
+
 int QboDuinoDriver::getDistanceSensors(std::map<uint8_t, unsigned short> &sensorsDistances)
 {
     dataUnion d;
@@ -615,3 +631,4 @@ uint8_t pearson(uint8_t *key, uint8_t len)
     }
     return (hash);
 }
+
