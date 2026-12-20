@@ -3,6 +3,9 @@
 
 #include <cmath>
 #include <algorithm>
+#include <stdexcept>
+#include <limits>
+#include <chrono>
 
 // NOTE: pas de namespace (aligné avec ImuController)
 
@@ -41,7 +44,7 @@ SensorController::SensorController(std::shared_ptr<QboDuinoDriver> driver,
   // Load + setup
   loadParameters();
   setupPublishers();
-  configureBoard();
+  if (!snapshot_mode_) configureBoard();
 
   // Timer
   timer_ = this->create_wall_timer(
@@ -66,6 +69,16 @@ void SensorController::loadParameters()
   if (!this->get_parameter("topic", base_topic_)) {
     base_topic_ = "srf10_state";
   }
+
+  if (!this->has_parameter("sensor_snapshot_v1")) this->declare_parameter<bool>("sensor_snapshot_v1", false);
+  if (!this->has_parameter("sensor_snapshot_v2")) this->declare_parameter<bool>("sensor_snapshot_v2", false);
+  snapshot_v2_ = this->get_parameter("sensor_snapshot_v2").as_bool();
+  const bool v1 = this->get_parameter("sensor_snapshot_v1").as_bool();
+  if (v1 && snapshot_v2_) throw std::invalid_argument("Choose one snapshot version");
+  snapshot_mode_ = v1 || snapshot_v2_;
+  if (!std::isfinite(rate_) || rate_ < 0.1 || rate_ > 50.0)
+    throw std::invalid_argument("SensorController rate must be in [0.1,50] Hz");
+  if (snapshot_mode_) rate_ = std::min(rate_, 5.0);
 
   // Découverte des capteurs
   auto listed = this->list_parameters({"sensors"}, 10);
@@ -138,6 +151,26 @@ void SensorController::createDistanceSensor(const std::string & prefix,
 
 void SensorController::setupPublishers()
 {
+  if (snapshot_mode_) {
+    const char *names[] = {"front_left","front_right","rear_left","rear_right","floor"};
+    for (size_t i=0;i<5;++i) {
+      const std::string prefix=std::string("snapshot.")+names[i];
+      auto param=[this,&prefix](const char *name,double value) {
+        const auto key=prefix+"."+name;
+        if (!this->has_parameter(key)) this->declare_parameter<double>(key,value);
+        return this->get_parameter(key).as_double();
+      };
+      range_min_[i]=param("min_range",range_min_[i]);
+      range_max_[i]=param("max_range",range_max_[i]);
+      range_fov_[i]=param("field_of_view",range_fov_[i]);
+      if (!std::isfinite(range_min_[i]) || !std::isfinite(range_max_[i]) ||
+          !std::isfinite(range_fov_[i]) || range_min_[i]<=0 ||
+          range_max_[i]<=range_min_[i] || range_fov_[i]<=0 || range_fov_[i]>3.141593)
+        throw std::invalid_argument("Invalid snapshot range metadata: "+prefix);
+      range_pubs_[i]=this->create_publisher<sensor_msgs::msg::Range>(
+          std::string("sens_ctrl/")+names[i]+"/range",rclcpp::SensorDataQoS());
+    }
+  }
   for (auto & kv : srf10_sensors_) {
     auto & s = kv.second;
     s.pub = this->create_publisher<sensor_msgs::msg::PointCloud>(s.topic, 10);
@@ -178,6 +211,10 @@ void SensorController::publishDistance(DistanceSensor & s,
     distance_m = gp2y0a21yk_to_m(raw);
   }
 
+  if (raw == 0 || !std::isfinite(distance_m) || distance_m <= 0.0) {
+    s.alive = false;
+    return;
+  }
   s.cloud.points[0].x = static_cast<float>(distance_m);
   s.cloud.points[0].y = 0.0f;
   s.cloud.points[0].z = 0.0f;
@@ -192,6 +229,7 @@ void SensorController::publishDistance(DistanceSensor & s,
 
 void SensorController::timerCallback()
 {
+  if (snapshot_mode_) { snapshotCallback(); return; }
   const auto now = this->now();
 
   // 1) SRF10 / VL53L1X
@@ -239,6 +277,7 @@ void SensorController::timerCallback()
 
 void SensorController::diagnosticCallback(diagnostic_updater::DiagnosticStatusWrapper & status)
 {
+  if (snapshot_mode_) { snapshotDiagnostics(status); return; }
   if (srf10_sensors_.empty() && adc_sensors_.empty()) {
     status.summary(diagnostic_msgs::msg::DiagnosticStatus::WARN, "No sensors configured");
     return;
@@ -273,8 +312,105 @@ void SensorController::diagnosticCallback(diagnostic_updater::DiagnosticStatusWr
                    "Sensors operational");
   }
 
-  status.summary(diagnostic_msgs::msg::DiagnosticStatus::OK, "Sensors operational");
+  if (!board_configured_) status.summary(diagnostic_msgs::msg::DiagnosticStatus::WARN, "Board configuration failed");
   status.add("SRF10 count", static_cast<int>(srf10_sensors_.size()));
   status.add("ADC count", static_cast<int>(adc_sensors_.size()));
   status.add("Board configured", board_configured_ ? "yes" : "no");
+}
+
+
+namespace {
+const char *snapshotNames[] = {"front_left", "front_right", "rear_left", "rear_right", "floor"};
+const char *snapshotFrames[] = {"front_left_addon","front_right_addon","back_left_addon","back_right_addon","front_addon"};
+const char *snapshotStates[] = {"WAITING","VALID","INVALID","I2C_ERROR","STALE","NO_ECHO","SHORT_READ","DISABLED"};
+const char *snapshotReasons[] = {"CLEAR","IMU","FLOOR","FRONT_UNKNOWN","FRONT_LEFT","FRONT_RIGHT","REAR_UNAVAILABLE","COMMAND_TIMEOUT","INVALID_COMMAND","PIVOT_SPEED_LIMIT"};
+}
+
+void SensorController::snapshotCallback()
+{
+  // Explicit snapshot mode; do not mix with legacy polling.
+  const auto started = std::chrono::steady_clock::now();
+  const auto stamp = this->now();
+  std::array<uint8_t,qboSnapshot::SIZE> next{};
+  const int code=driver_->getSensorSnapshot(next);
+  if (code==-3) return; // busy port: existing sample ages out normally
+  snapshot_ok_ = false;
+  if (code<0 || next[0]!=(snapshot_v2_?2:1)) return;
+  const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+      std::chrono::steady_clock::now()-started).count();
+  if (elapsed > 200) return;
+  snapshot_ = next;
+  snapshot_received_ = std::chrono::steady_clock::now();
+  snapshot_ok_ = true;
+  for (size_t i=0;i<5;++i) {
+    const auto *v=next.data()+5+7*i;
+    const auto age=qboSnapshot::get16(v+5);
+    const auto mm=qboSnapshot::get16(v+3);
+    const double m=mm/1000.0;
+    const auto max_age=(i==2 || i==3) ? 1000 : 350;
+    if (v[0]!=qboSnapshot::VALID || age+elapsed>=max_age ||
+        m<range_min_[i] || m>range_max_[i]) continue;
+    const auto offset=rclcpp::Duration::from_seconds(age/1000.0);
+    if (stamp.nanoseconds() < offset.nanoseconds()) continue;
+    sensor_msgs::msg::Range msg;
+    msg.header.stamp=stamp-offset;
+    msg.header.frame_id=snapshotFrames[i];
+    msg.radiation_type=(i==2 || i==3) ? sensor_msgs::msg::Range::ULTRASOUND : sensor_msgs::msg::Range::INFRARED;
+    msg.field_of_view=range_fov_[i];
+    msg.min_range=range_min_[i]; msg.max_range=range_max_[i]; msg.range=m;
+    range_pubs_[i]->publish(msg);
+    // Keep historical front/floor clouds, but do not revive the rear legacy slots.
+    DistanceSensor *legacy=nullptr;
+    if (i<2) {
+      auto it=srf10_sensors_.find(uint8_t(112+i));
+      if (it!=srf10_sensors_.end()) legacy=&it->second;
+    } else if (i==4) {
+      auto it=adc_sensors_.find(8);
+      if (it!=adc_sensors_.end()) legacy=&it->second;
+    }
+    if (legacy) {
+      legacy->cloud.points[0].x=static_cast<float>(m);
+      legacy->cloud.header.stamp=msg.header.stamp;
+      legacy->pub->publish(legacy->cloud);
+    }
+  }
+}
+
+void SensorController::snapshotDiagnostics(diagnostic_updater::DiagnosticStatusWrapper &status)
+{
+  using diagnostic_msgs::msg::DiagnosticStatus;
+  if (!snapshot_ok_ || std::chrono::steady_clock::now()-snapshot_received_>std::chrono::seconds(1)) {
+    status.summary(DiagnosticStatus::ERROR,"Sensor snapshot unavailable/stale");
+    return;
+  }
+  if (!snapshot_v2_) {
+    status.summary(DiagnosticStatus::WARN,"RC4-B stationary bench; ranges not qualified for navigation");
+    status.add("Motor inhibit","BENCH");
+  } else {
+    if (snapshot_[1]!=0 || snapshot_[2]!=0)
+      status.summary(DiagnosticStatus::WARN,"Local safety condition active; rear acquisition disabled");
+    else
+      status.summary(DiagnosticStatus::OK,"Front and floor reporting; rear acquisition disabled");
+    status.add("Motor inhibit","Not forced by firmware; local protections remain");
+    status.add("Last blocked command",snapshotReasons[snapshot_[4]]);
+    status.add("Ranges","Not qualified for navigation");
+  }
+  status.add("Safety reason",snapshotReasons[snapshot_[1]]);
+  status.add("LCD detected",snapshot_[3]&qboSnapshot::LCD_PRESENT ? "yes":"no");
+  const uint8_t mask=snapshot_[2];
+  status.add("IMU bad",bool(mask&qboSnapshot::IMU_BAD));
+  status.add("Floor bad",bool(mask&qboSnapshot::FLOOR_BAD));
+  status.add("Front left unknown",bool(mask&qboSnapshot::L_UNKNOWN));
+  status.add("Front right unknown",bool(mask&qboSnapshot::R_UNKNOWN));
+  status.add("Front left near",bool(mask&qboSnapshot::L_NEAR));
+  status.add("Front right near",bool(mask&qboSnapshot::R_NEAR));
+  for (size_t i=0;i<5;++i) {
+    const auto *v=snapshot_.data()+5+7*i;
+    const std::string name=snapshotNames[i];
+    status.add(name+" state",snapshotStates[v[0]]);
+    status.add(name+" raw mm",int(qboSnapshot::get16(v+3)));
+    status.add(name+" age ms",int(qboSnapshot::get16(v+5)));
+    status.add(name+" raw status",int(v[1]));
+    status.add(name+" I2C status",int(v[2]));
+  }
 }

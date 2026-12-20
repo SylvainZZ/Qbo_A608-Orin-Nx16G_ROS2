@@ -27,6 +27,8 @@
 
 #include <qbo_arduqbo/cereal_port/CerealPort.h>
 #include "arduqbo_instructions.h"
+#include "sensor_snapshot.hpp"
+#include <array>
 #include "dataUnion.h"
 #include <sstream>
 #include <iostream>
@@ -111,6 +113,7 @@ public:
   int getBattery(float &level, uint8_t &stat);
   int getMicReport(int16_t &ambient_noise, uint8_t &sound_direction, uint16_t &m0, uint16_t &m1, uint16_t &m2);
   int setAutoupdateSensors(std::map<uint8_t,uint8_t> sensors);
+  int getSensorSnapshot(std::array<uint8_t, qboSnapshot::SIZE> &snapshot);
   int getDistanceSensors(std::map<uint8_t, unsigned short> &sensorsDistances);
   int setParametersSensors(const std::map<uint8_t, float>& minAlertDistances);
   int getAdcReads(std::vector<uint8_t> addreses, std::vector<unsigned int> &readedValues);
@@ -145,3 +148,4 @@ protected:
 };
 
 #endif
+

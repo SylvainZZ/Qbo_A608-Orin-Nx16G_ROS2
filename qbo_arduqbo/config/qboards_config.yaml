@@ -64,6 +64,8 @@ qbo_arduqbo:
 /qbo_arduqbo/sens_ctrl:
   ros__parameters:
     rate: 10.0
+    sensor_snapshot_v1: false # RC4-B stationary bench opt-in only
+    sensor_snapshot_v2: false # V5 opt-in; legacy default preserved
     topic: "sens_ctrl/distance_sensors_state"
 
     sensors.front.front_left_srf10.type: "srf10"
@@ -90,4 +92,5 @@ qbo_arduqbo:
     sensors.front.floor_sensor.address: 8
     sensors.front.floor_sensor.frame_id: "front_addon"
     sensors.front.floor_sensor.publish_if_obstacle: true
+
 
