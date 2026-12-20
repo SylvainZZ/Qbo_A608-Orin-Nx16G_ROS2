@@ -1,6 +1,6 @@
-# Audit OrinA608Diag — V0.1.0 (20/12/2026)
+# Audit OrinA608Diag — V0.2.0 (20/12/2026)
 
-Statut : correctifs candidats, **validation sur Qbo en attente**.
+Statut : **validation fonctionnelle sur Qbo acquise**, avec les réserves ci-dessous.
 Base : main f1af21c. Environnement : Jetson Orin NX 16 Go,
 A608, Ubuntu 22.04 / JetPack 6.1 / ROS 2 Humble.
 
@@ -114,3 +114,19 @@ service jtop sur le robot juste pour les tests unitaires.
   du worker utilisant un objet similaire au Fan de jtop.
 - Revalidation du tachymètre réel requise avant clôture. Aucune
   modification de la régulation du ventilateur.
+
+## Clôture de la validation fonctionnelle (20/12/2026)
+
+Révision testée : 32dd374 (adaptateur Fan). L'utilisateur confirme :
+- 17/17 tests réussis sous l'environnement Qbo, en 0,180 s, dont
+  sérialisation des messages avec le vrai diagnostic_updater Humble.
+- PWM 25 %, tachymètre 1 769 tr/min, profil quiet, contrôle close_loop,
+  état Fan running. La réserve de télémétrie du ventilateur est levée.
+- Contrôleur en fonctionnement simultané avec Pico TTS ; aucun
+  dysfonctionnement signalé pendant l'essai nominal.
+
+Bilan : correctifs fonctionnels validés, intégration dans main.
+Réserves : pannes réelles jtop/ventilateur non provoquées, tenue longue
+durée et charge maximale non qualifiées, seuils de supervision à
+réévaluer au besoin sous charge. Aucun essai de sécurité thermique
+ni de régulation n'est revendiqué. La supervision est en lecture seule.
