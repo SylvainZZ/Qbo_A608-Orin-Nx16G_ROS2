@@ -1,0 +1,156 @@
+"""Exercise the actual diagnostic callbacks with stand-ins for ROS and jtop."""
+import importlib.util
+from pathlib import Path
+import sys
+import types
+import unittest
+from unittest.mock import patch
+
+from qbo_driver.orin_metrics import OK, WARN, ERROR, Snapshot
+
+
+class Status:
+    def __init__(self):
+        self.values = {}
+
+    def add(self, key, value):
+        self.values[key] = value
+
+    def summary(self, level, message):
+        self.level, self.message = level, message
+
+
+class FakeNode:
+    def __init__(self, name):
+        self.name = name
+
+    def declare_parameter(self, name, default):
+        return types.SimpleNamespace(value=default)
+
+
+class FakeUpdater:
+    def __init__(self, node):
+        self.tasks = {}
+
+    def setHardwareID(self, hardware_id):
+        self.hardware_id = hardware_id
+
+    def add(self, name, callback):
+        self.tasks[name] = callback
+
+
+class FakeThread:
+    def __init__(self, **kwargs):
+        pass
+
+    def start(self):
+        pass
+
+
+def load_node():
+    fake_rclpy = types.ModuleType("rclpy")
+    fake_node = types.ModuleType("rclpy.node")
+    fake_node.Node = FakeNode
+    fake_updater = types.ModuleType("diagnostic_updater")
+    fake_updater.Updater = FakeUpdater
+    fake_jtop = types.ModuleType("jtop")
+    fake_jtop.jtop = None
+    fake_psutil = types.ModuleType("psutil")
+    fake_psutil.cpu_percent = lambda interval: 2.0
+    fake_psutil.virtual_memory = lambda: types.SimpleNamespace(percent=12.5)
+    fake_psutil.disk_usage = lambda path: types.SimpleNamespace(
+        total=915*2**30, free=829*2**30, percent=5.0)
+    fake_psutil.swap_memory = lambda: types.SimpleNamespace(used=0, total=7*2**30, percent=0)
+    fake_psutil.boot_time = lambda: 0
+    with patch.dict(sys.modules, {"rclpy": fake_rclpy, "rclpy.node": fake_node,
+                                  "diagnostic_updater": fake_updater, "jtop": fake_jtop,
+                                  "psutil": fake_psutil}):
+        path = Path(__file__).resolve().parents[1] / "qbo_driver" / "hardwareOrinA608.py"
+        spec = importlib.util.spec_from_file_location("orin_node_under_test", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+    mod.Thread = FakeThread
+    mod.network_info = lambda: ("wlan0", "192.0.2.1", True)
+    return mod
+
+
+class ContractTests(unittest.TestCase):
+    def setUp(self):
+        self.mod = load_node()
+        self.node = self.mod.OrinA608Diagnostics()
+        self.stats = {"Power VDD_CPU_GPU_CV": 1053, "Power VDD_SOC": 2633,
+                      "Power TOT": 7100, "Temp cpu": 52.406, "Temp gpu": 49.406,
+                      "GPU": 0.0, "Fan pwmfan0": 25.1, "nvp model": "MAXN"}
+        self.fan = {"pwmfan": {"rpm": [1760], "speed": [25.1], "profile": "quiet"}}
+        self.power = {"tot": {"volt": 5072, "curr": 1400, "avg": 6906}}
+        self.now = 0.0
+        self.node.cache.now = lambda: self.now
+        self.node.cache.started = self.now
+
+    def sample(self):
+        self.node.cache.put(Snapshot(self.now, self.stats.copy(), self.fan, self.power, {}))
+
+    def run_tasks(self):
+        result = {}
+        for name, callback in self.node.updater.tasks.items():
+            status = Status()
+            result[name] = callback(status)
+        return result
+
+    def test_existing_names_and_keys(self):
+        self.sample()
+        result = self.run_tasks()
+        self.assertEqual(self.node.updater.hardware_id, "orin-nx-16g")
+        for name, keys in {
+            "A608 Power": ("CPU W", "SOC W", "VDD_IN W"),
+            "A608 Temp": ("CPU °C", "GPU °C"),
+            "A608 Fan/RAM/CPU": ("FAN %", "RAM %", "CPU %", "GPU %"),
+            "A608 Network": ("Hostname", "IP Address"),
+        }.items():
+            self.assertEqual(result[name].level, OK)
+            for key in keys:
+                self.assertIn(key, result[name].values)
+        self.assertEqual(result["A608 Power"].values["VDD_IN W"], "7.1 W")
+        self.assertEqual(result["A608 Fan/RAM/CPU"].values["FAN RPM"], "1760")
+        self.assertEqual(result["A608 System"].values["NVP Model"], "MAXN")
+        self.assertEqual(result["A608 Storage"].level, OK)
+        self.assertEqual(len(result), 6)
+
+    def test_missing_gpu_not_ok(self):
+        del self.stats["GPU"]
+        self.sample()
+        status = self.run_tasks()["A608 Fan/RAM/CPU"]
+        self.assertEqual(status.level, WARN)
+        self.assertEqual(status.values["GPU %"], "n/a")
+
+    def test_missing_or_stale_data_not_republished(self):
+        self.sample()
+        self.run_tasks()
+        self.now = 11
+        result = self.run_tasks()
+        self.assertEqual(result["A608 Power"].level, ERROR)
+        self.assertEqual(result["A608 Power"].values["VDD_IN W"], "n/a")
+        self.assertEqual(result["A608 Temp"].values["CPU °C"], "n/a")
+        self.assertEqual(result["A608 System"].values["Jtop State"], "Unavailable")
+        self.assertEqual(result["A608 Storage"].level, OK)
+        self.sample()
+        self.assertEqual(self.run_tasks()["A608 Power"].level, OK)
+
+    def test_missing_power_or_temperature(self):
+        del self.stats["Power TOT"]
+        del self.stats["Temp gpu"]
+        self.sample()
+        result = self.run_tasks()
+        self.assertEqual(result["A608 Power"].level, ERROR)
+        self.assertEqual(result["A608 Temp"].level, ERROR)
+
+    def test_gpu_zero_not_missing_and_duplicate_not_added(self):
+        self.sample()
+        self.run_tasks()
+        self.run_tasks()
+        self.assertEqual(len(self.node.histories["gpu"].values), 1)
+        self.assertEqual(self.node.histories["gpu"].average(), 0.0)
+
+
+if __name__ == "__main__":
+    unittest.main()
