@@ -37,9 +37,9 @@ avait été confirmé par une phrase audible et un cycle true/false.
 Sur Jetson (commit 71912af): compilation et 13/13 tests réussis. Service
 synchrone confirmé: sink réel success=True (5,559 s, cycle true/false);
 sink inexistant success=False (0,878 s, aucun true pendant le défaut).
-QoS de /tts_active et interfaces conservées. Restent à vérifier sur Qbo :
-contenu du diagnostic, interruption Ctrl+C pendant une phrase et absence de
-lecteur orphelin. Pas de modification QBoard/SBE/listen dans cette branche.
+QoS de /tts_active et interfaces conservées. Le diagnostic a été validé lors
+de la seconde campagne décrite ci-dessous. Pas de modification
+QBoard/SBE/listen dans cette branche.
 
 ## Niveau sonore – mesures et décision
 
@@ -63,7 +63,7 @@ analogique ni le chemin interne actif du codec en lecture.
 La cause de la perte historique de puissance depuis le changement de carte
 mère reste à mesurer; étude analogique reportée. Aucun boost ALSA/QBoard.
 
-## Normalisation intégrée – candidat à valider sur Qbo
+## Normalisation intégrée – validée sur Qbo
 
 Paramètres YAML, applicables aussi via les paramètres ROS du nœud :
 - audio_normalization_enabled: true
@@ -89,5 +89,48 @@ Tests locaux : PCM16 de référence, limite de gain, atténuation, silence,
 canaux et durée, WAV tronqué ou invalide, réglages hors plage, annulation.
 Les tests de pipeline conditionnés à ROS Humble examinent le fichier
 effectivement passé au lecteur, l'option désactivée et l'absence de signal
-d'activité lors d'un échec. La validation acoustique et Humble reste à
-réaliser pour la version intégrée avant fusion de la branche.
+d'activité lors d'un échec.
+
+## Validation finale sur Jetson – 20 décembre 2026
+
+Référence testée : `e39aa20` (Ubuntu 22.04, JetPack 6.1, ROS 2 Humble).
+Compilation confirmée par l'opérateur. Suite `test_tts*.py` :
+**27 tests réussis en 1,044 s**, aucun échec. Démarrage normal, dictionnaire
+de prononciation chargé (32 entrées), service disponible.
+
+Phrase de référence : « Bonjour Sylvain. Mon système de synthèse vocale est
+opérationnel. » Réponse du service : `success=True`.
+
+| Diagnostic `qbo_tts_pico: TTS Status` | Valeur observée |
+|---|---|
+| Niveau / message | OK (0) |
+| Moteur / langue | PicoTTS / fr-FR |
+| Backend / sortie | pulse / alsa_output.platform-sound.analog-stereo |
+| Volume demandé | 80 % |
+| Erreur de volume | None |
+| Active / Queue depth | False / 0 |
+| Accepted / Completed / Failed / Rejected | 1 / 1 / 0 / 0 |
+| Last result | OK |
+| Synthesis s (synthèse et préparation du WAV) | 0,237 s |
+| Normalization enabled / state | True / Normalized |
+| Audio Peak Before dBFS | -5,86 |
+| Audio Peak After dBFS | -3,00 |
+| Normalization Gain dB | +2,86 |
+| Playback s | 4,597 s |
+
+La cible de -3 dBFS est atteinte avec un gain inférieur au plafond de 6 dB.
+Le nœud retourne à l'état inactif après lecture et la file est vide.
+L'opérateur autorise la fusion dans main le 20 décembre 2026.
+
+### Clôture et suivi
+
+- Validé : compilation Humble, 27 tests, synthèse normale, diagnostic et
+  normalisation. Le défaut de sink inexistant a été vérifié physiquement
+  sur 71912af ; la version intégrée dispose des tests de pipeline en plus.
+- À vérifier lors d'une future non-régression : répéter le faux sink sur
+  la version intégrée, interruption Ctrl+C pendant une phrase et absence
+  de lecteur orphelin. Ne pas présenter ces essais physiques comme réalisés.
+- Reporté : mesure électrique de la liaison analogique A608/amplificateur.
+  Aucun réglage ALSA ou matériel modifié.
+- Prochaine étape de la feuille de route : audit de `qbo_listen` / Whisper,
+  ReSpeaker et coordination écoute/parole ; animation de la bouche plus tard.
