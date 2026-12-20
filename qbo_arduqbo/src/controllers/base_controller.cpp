@@ -57,12 +57,8 @@ BaseController::BaseController(std::shared_ptr<QboDuinoDriver> driver, const rcl
     timer_ = create_wall_timer(std::chrono::milliseconds((int)(1000.0 / rate_)), std::bind(&BaseController::timerCallback, this));
 
     publishStaticTF();
-    last_time_ = now();
-
-      // Initialiser odometry message
-    last_time_ = now();
-
-    odom_.header.stamp = last_time_;
+    // Initialiser odometry message
+    odom_.header.stamp = now();
     odom_.header.frame_id = "odom";
     odom_.child_frame_id = "base_footprint";
 
@@ -147,13 +143,6 @@ void BaseController::timerCallback() {
     if (!dispatchMotorCommand()) {
         return;
     }
-    rclcpp::Time now = this->now();
-    double elapsed = (now - last_time_).seconds();
-    if (elapsed <= 0.0) {
-        last_time_ = now;
-        return;
-    }
-
     float x, y, th;
     int code = driver_->getOdometry(x, y, th);
     if (code < 0 || !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(th)) {
@@ -168,26 +157,13 @@ void BaseController::timerCallback() {
 
     last_odometry_ok_ = true;
 
-    double prev_x = x_;
-    double prev_y = y_;
-    double prev_th = th_;
+    // Stamp the accepted measurement, not the start of the serial request.
+    const rclcpp::Time now = this->now();
+    const auto velocity = odometry_velocity_.update(x, y, th, now.nanoseconds());
 
     x_ = x;
     y_ = y;
     th_ = th;
-
-    double delta_x = x_ - prev_x;
-    double delta_y = y_ - prev_y;
-    double delta_th = th_ - prev_th;
-
-    while (delta_th > M_PI) delta_th -= 2.0 * M_PI;
-    while (delta_th < -M_PI) delta_th += 2.0 * M_PI;
-
-    double vx_world = delta_x / elapsed;
-    double vy_world = delta_y / elapsed;
-
-    double dx_signed = std::cos(th_) * vx_world + std::sin(th_) * vy_world;
-    double dth = delta_th / elapsed;
 
     tf2::Quaternion q_tf;
     q_tf.setRPY(0, 0, th_);
@@ -199,8 +175,8 @@ void BaseController::timerCallback() {
     odom_.pose.pose.position.x = x_;
     odom_.pose.pose.position.y = y_;
     odom_.pose.pose.orientation = q;
-    odom_.twist.twist.linear.x = dx_signed;
-    odom_.twist.twist.angular.z = dth;
+    odom_.twist.twist.linear.x = velocity.linear;
+    odom_.twist.twist.angular.z = velocity.angular;
     odom_pub_->publish(odom_);
 
     if (broadcast_tf_) {
@@ -215,7 +191,7 @@ void BaseController::timerCallback() {
         tf_broadcaster_->sendTransform(tf);
     }
 
-    last_estimated_motor_power_ = estimateMotorsPowerFromOdometry(dx_signed, dth);
+    last_estimated_motor_power_ = estimateMotorsPowerFromOdometry(velocity.linear, velocity.angular);
 }
 
 void BaseController::publishStaticTF() {
@@ -367,8 +343,8 @@ bool BaseController::setOdometryService(
     y_ = y;
     th_ = theta;
 
-    tf2::Quaternion q;
-    q.setRPY(0, 0, theta);
+    // The next valid sample establishes a new baseline after a pose reset.
+    odometry_velocity_.reset();
 
     res->success = true;
     return true;
