@@ -59,7 +59,10 @@ public:
     float rad_per_tick_;
     float max_speed_;
     float range_;
-    uint16_t model_number_;
+    uint16_t model_number_ = 0;
+    bool ax_joint_mode_ = false;
+    bool position_feedback_ok_ = false;
+    bool speed_feedback_ok_ = false;
     int torque_limit_;
 
     std::string name_;

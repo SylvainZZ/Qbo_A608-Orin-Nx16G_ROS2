@@ -1,4 +1,5 @@
 #include "qbo_arduqbo/controllers/dynamixel_controller.hpp"
+#include "qbo_arduqbo/controllers/dynamixel_feedback.hpp"
 #include <geometry_msgs/msg/transform_stamped.hpp>
 #include <tf2/LinearMath/Quaternion.h>
 #include <tf2_geometry_msgs/tf2_geometry_msgs.hpp>
@@ -255,7 +256,7 @@ DynamixelController::DynamixelController(const std::shared_ptr<rclcpp::Node> & n
     diagnostics_->setHardwareID("qbo_dynamixel");
 
     // Paramètres communs de diagnostic
-    double temp_warn = 65.0, volt_min = 8.0, volt_max = 12.5;
+    double temp_warn = 65.0, volt_min = 9.0, volt_max = 12.0;
     int error_thresh = 20;
 
     node_->get_parameter("diagnostic_temp_warn", temp_warn);
@@ -279,57 +280,80 @@ DynamixelController::DynamixelController(const std::shared_ptr<rclcpp::Node> & n
 
         diagnostics_->add(servo->joint_name_, [this, servo = servo.get(), temp_warn, volt_min, volt_max, error_thresh]
                         (diagnostic_updater::DiagnosticStatusWrapper & stat) {
-            int32_t goal = 0, position = 0, val = 0;
+            // All reads use independent values; an unsuccessful read never supplies a value.
+            std::string failed;
+            auto read = [&](const char *name, int32_t &value, int32_t max_value) {
+                if (dxl_wb_.itemRead(servo->id_, name, &value) &&
+                    value >= 0 && value <= max_value) return true;
+                if (!failed.empty()) failed += ", ";
+                failed += name;
+                return false;
+            };
+            auto field = [&](const char *key, bool ok, int32_t value) {
+                stat.add(key, ok ? std::to_string(value) : "Unavailable");
+            };
+            int32_t goal=0, position=0, raw_load=0, temp=0, voltage=0, moving=0;
+            int32_t torque=0, limit=0, cw=0, ccw=0;
+            const bool goal_ok = read("Goal_Position", goal, 1023);
+            const bool position_ok = read("Present_Position", position, 1023);
+            const bool load_ok = read("Present_Load", raw_load, 2047);
+            const bool temp_ok = read("Present_Temperature", temp, 255);
+            const bool volt_ok = read("Present_Voltage", voltage, 255);
+            const bool moving_ok = read("Moving", moving, 1);
+            const bool torque_ok = read("Torque_Enable", torque, 1);
+            const bool limit_ok = read("Torque_Limit", limit, 1023);
+            const bool cw_ok = read("CW_Angle_Limit", cw, 1023);
+            const bool ccw_ok = read("CCW_Angle_Limit", ccw, 1023);
+            servo->ax_joint_mode_ = cw_ok && ccw_ok && qboDxl::axModel(servo->model_number_) &&
+                                   qboDxl::jointMode(cw, ccw);
+            const bool read_ok = failed.empty();
+            const int error = goal_ok && position_ok ? goal - position : 0;
+            const double volt = voltage / 10.0;
 
-            const bool goal_ok = dxl_wb_.itemRead(servo->id_, "Goal_Position", &goal);
-            const bool position_ok = dxl_wb_.itemRead(servo->id_, "Present_Position", &position);
-            int error = goal - position;
-
-            const bool load_ok = dxl_wb_.itemRead(servo->id_, "Present_Load", &val);
-            int raw_load = val;
-
-            const bool temp_ok = dxl_wb_.itemRead(servo->id_, "Present_Temperature", &val);
-            int temp = val;
-            const bool volt_ok = dxl_wb_.itemRead(servo->id_, "Present_Voltage", &val);
-            float volt = static_cast<float>(val) / 10.0f;
-            const bool moving_ok = dxl_wb_.itemRead(servo->id_, "Moving", &val);
-            bool moving = (val == 1);
-            const bool read_ok = goal_ok && position_ok && load_ok && temp_ok && volt_ok && moving_ok;
-
-            // Base info
             stat.add("ID", servo->id_);
-            stat.add("Temperature", temp);
-            stat.add("Voltage", volt);
-            stat.add("Position Error", error);
-            stat.add("Moving", moving);
-            stat.add("Torque Limit (Torque_Limit)", servo->torque_limit_);
-            stat.add("Torque Enabled", servo->isTorqueEnabled() ? "True" : "False");
-
-            // Estimation:
-            // - Normalized load = [0.0–1.0]
-            // - Assumption: at max load (1023), current is near stall current
-            // - AX-18A ≈ 1.5 A @ 12 V
-            float load_ratio = static_cast<float>(raw_load & 0x3FF) / 1023.0f;
-            float estimated_current = load_ratio * 1.5f;  // 1.5 A max
-            float power_watts = volt * estimated_current;
-
-            // Add to diagnostic
-            stat.add("Raw Load", std::to_string(raw_load));
-            stat.addf("Estimated Power", "%.2f W", power_watts);
+            field("Temperature", temp_ok, temp);
+            if (volt_ok) stat.addf("Voltage", "%.1f", volt);
+            else stat.add("Voltage", "Unavailable");
+            field("Position Error", goal_ok && position_ok, error);
+            stat.add("Moving", moving_ok ? (moving ? "True" : "False") : "Unavailable");
+            field("Torque Limit (Torque_Limit)", limit_ok, limit);
+            stat.add("Torque Limit Configured", servo->torque_limit_);
+            stat.add("Torque Enabled", torque_ok ? (torque ? "True" : "False") : "Unavailable");
+            stat.add("Torque Enabled (software)", servo->isTorqueEnabled() ? "True" : "False");
+            field("CW Angle Limit", cw_ok, cw);
+            field("CCW Angle Limit", ccw_ok, ccw);
+            stat.add("Operating Mode", servo->ax_joint_mode_ ? "AX joint" :
+                (cw_ok && ccw_ok && cw == 0 && ccw == 0 ? "Wheel" : "Unknown or unsupported"));
+            stat.add("Register Read Errors", read_ok ? "None" : failed);
+            stat.add("Position Feedback", servo->position_feedback_ok_ ? "Valid" : "Unavailable");
+            stat.add("Speed Feedback", servo->speed_feedback_ok_ ? "Valid" : "Unavailable");
+            field("Raw Load", load_ok, raw_load);
+            if (load_ok && servo->ax_joint_mode_) {
+                stat.addf("Load (%)", "%.1f", qboDxl::loadPercent(raw_load));
+                stat.add("Load Direction", (raw_load & 1023) == 0 ? "None" :
+                    ((raw_load & 1024) ? "CW" : "CCW"));
+            } else {
+                stat.add("Load (%)", "Unavailable");
+                stat.add("Load Direction", "Unavailable");
+            }
+            // The AX has no current measurement. Do not present an arbitrary
+            // load-to-current approximation as a reliable electrical diagnostic.
+            stat.add("Estimated Power", "Unavailable");
+            stat.add("Power Measurement", "Not available on AX");
 
             // Model-specific info
-            std::string model_name = "Unknown", torque = "-", rpm = "-", gear = "-";
+            std::string model_name = "Unknown", stall_torque = "-", rpm = "-", gear = "-";
 
             switch (servo->model_number_) {
                 case 18:
                     model_name = "AX-18A";
-                    torque = "1.8 N·m";
+                    stall_torque = "1.8 N·m";
                     rpm = "97 RPM";
                     gear = "254:1";
                     break;
                 case 12:
                     model_name = "AX-12A";
-                    torque = "1.5 N·m";
+                    stall_torque = "1.5 N·m";
                     rpm = "59 RPM";
                     gear = "254:1";
                     break;
@@ -339,25 +363,27 @@ DynamixelController::DynamixelController(const std::shared_ptr<rclcpp::Node> & n
             }
 
             stat.add("_Model", model_name);
-            stat.add("_Stall Torque", torque);
+            stat.add("_Stall Torque", stall_torque);
             stat.add("_No-load Speed", rpm);
             stat.add("_Gear Ratio", gear);
 
-            // Severity level with clear priority: ERROR > WARN > OK
-            if (!read_ok) {
-                stat.summary(diagnostic_msgs::msg::DiagnosticStatus::ERROR, "Register read failed");
-            } else if (!servo->isTorqueEnabled()) {
-                stat.summary(diagnostic_msgs::msg::DiagnosticStatus::OK, "Torque disabled (idle)");
-            } else if (temp > temp_warn) {
-                stat.summary(diagnostic_msgs::msg::DiagnosticStatus::WARN, "High temperature");
-            } else if (volt < volt_min || volt > volt_max) {
-                stat.summary(diagnostic_msgs::msg::DiagnosticStatus::WARN, "Voltage out of range");
-            } else if (std::abs(error) > error_thresh) {
-                stat.summary(diagnostic_msgs::msg::DiagnosticStatus::WARN, "High position error");
-            } else if (power_watts > 10.0f) {
-                stat.summary(diagnostic_msgs::msg::DiagnosticStatus::WARN, "High power consumption");
-            } else {
-                stat.summary(diagnostic_msgs::msg::DiagnosticStatus::OK, "OK");
+            // Communication and electrical alerts must not be hidden by idle.
+            using H = qboDxl::Health;
+            using D = diagnostic_msgs::msg::DiagnosticStatus;
+            switch (qboDxl::evaluate(read_ok, servo->ax_joint_mode_,
+                    servo->position_feedback_ok_ && servo->speed_feedback_ok_, temp, volt,
+                    temp_warn, volt_min, volt_max, torque != 0, servo->isTorqueEnabled(),
+                    limit, servo->torque_limit_, error, error_thresh)) {
+                case H::RegisterFailure: stat.summary(D::ERROR, "Register read failed"); break;
+                case H::UnsupportedMode: stat.summary(D::ERROR, "Unsupported or unknown joint mode"); break;
+                case H::Temperature: stat.summary(D::WARN, "High temperature"); break;
+                case H::Voltage: stat.summary(D::WARN, "Voltage out of range"); break;
+                case H::Feedback: stat.summary(D::WARN, "Joint feedback unavailable"); break;
+                case H::TorqueMismatch: stat.summary(D::WARN, "Torque state mismatch"); break;
+                case H::LimitMismatch: stat.summary(D::WARN, "Torque limit mismatch"); break;
+                case H::PositionError: stat.summary(D::WARN, "High position error"); break;
+                case H::Idle: stat.summary(D::OK, "Torque disabled (idle)"); break;
+                case H::Ok: stat.summary(D::OK, "OK"); break;
             }
         });
 
@@ -420,24 +446,41 @@ void DynamixelController::publishJointStates()
     msg.header.stamp = now;
     msg.header.frame_id = "head";
 
+    bool all_positions_ok = true;
+    bool all_speeds_ok = true;
+    std::vector<geometry_msgs::msg::TransformStamped> transforms;
+
     for (const auto &servo : servos_) {
-        msg.name.push_back(servo->joint_name_);
+        int32_t ticks = 0, speed = 0;
+        // The slow diagnostic cycle checks the AX model and angle-limit mode.
+        const bool position_ok = servo->ax_joint_mode_ &&
+            dxl_wb_.itemRead(servo->id_, "Present_Position", &ticks) &&
+            qboDxl::positionValid(ticks);
+        const bool speed_ok = servo->ax_joint_mode_ &&
+            dxl_wb_.itemRead(servo->id_, "Present_Speed", &speed) &&
+            qboDxl::directedValid(speed);
+        servo->position_feedback_ok_ = position_ok;
+        servo->speed_feedback_ok_ = speed_ok;
+        all_positions_ok &= position_ok;
+        all_speeds_ok &= speed_ok;
 
-        int32_t ticks = 0;
-        float angle = 0.0f;
-
-        if (dxl_wb_.itemRead(servo->id_, "Present_Position", &ticks)) {
-            angle = (ticks - servo->neutral_) * servo->rad_per_tick_;
-            if (servo->invert_) angle = -angle;
-            msg.position.push_back(angle);
-            servo->angle_ = angle;  // mise à jour locale
-        } else {
-            RCLCPP_WARN(node_->get_logger(), "⚠️ Position read failed for ID %d", servo->id_);
-            msg.position.push_back(servo->angle_);  // fallback
+        if (!position_ok) {
+            RCLCPP_WARN_THROTTLE(node_->get_logger(), *node_->get_clock(), 5000,
+                "Position unavailable for ID %d; joint_states and TF sample withheld", servo->id_);
+            continue;
         }
-
-        msg.velocity.push_back(0.0);
-        msg.effort.push_back(0.0);
+        float angle = (ticks - servo->neutral_) * servo->rad_per_tick_;
+        if (servo->invert_) angle = -angle;
+        if (!std::isfinite(angle)) {
+            servo->position_feedback_ok_ = false;
+            all_positions_ok = false;
+            continue;
+        }
+        msg.name.push_back(servo->joint_name_);
+        msg.position.push_back(angle);
+        servo->angle_ = angle;
+        if (speed_ok) msg.velocity.push_back(qboDxl::speedRadPerSec(speed, servo->invert_));
+        // The AX load is not an effort measurement in N.m; effort stays empty.
 
         // ✅ TF dynamique
         geometry_msgs::msg::TransformStamped tf_msg;
@@ -463,9 +506,14 @@ void DynamixelController::publishJointStates()
         }
 
         tf_msg.transform.rotation = tf2::toMsg(q);
-        tf_broadcaster_->sendTransform(tf_msg);
+        transforms.push_back(tf_msg);
     }
 
+    // Do not publish an incomplete joint-state vector or a fresh TF built from
+    // stale positions. An unavailable velocity is expressed by an empty array.
+    if (!all_positions_ok || msg.name.empty()) return;
+    if (!all_speeds_ok) msg.velocity.clear();
+    for (const auto &tf_msg : transforms) tf_broadcaster_->sendTransform(tf_msg);
     joint_state_pub_->publish(msg);
 }
 
