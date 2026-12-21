@@ -95,3 +95,13 @@ python -m qbo_driver.qbo_aiml.diagnostic_knowledge_benchmark \
 La phase doit être validée sur Qbo avant fusion. Les messages réels
 capturés en fonctionnement pourront compléter le contrat. Les cas
 dynamiques et composites ne sont pas déclarés couverts à ce stade.
+
+## Validation finale sur Qbo — 21 décembre 2026
+
+159/159 tests unitaires réussis (confirmation Sylvain), 707/707 cas du rapport
+`aiml_phase3d4c.json` : 162 correspondances valides, 468 événements inconnus
+rejetés, 77 variantes invalides rejetées. Les 231 changements de sévérité
+comprennent 229 rejets et deux correspondances LCD légitimes. Migration :
+41/92 variantes rattachées, 51 en quarantaine. Aucun faux positif ni faux
+négatif sur le banc. Validation expérimentale, sans activation ROS/SBE.
+Les messages dynamiques et composites restent le périmètre de 3D.4D.
