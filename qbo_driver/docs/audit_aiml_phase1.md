@@ -103,3 +103,14 @@ Phase 2 : sélection de catégories, seuils et abstention hors domaine,
 paramètres de réponse obligatoires, confirmations d'action et routage.
 C et D ne sont pas corrigés ici. Phase 3 : concurrence et performance,
 évaluation Qwen et modèles multilingues. Aucun changement de venv ou SBE.
+
+## Validation Jetson — 21 décembre 2026
+
+22 tests réussis, dont FAISS réel et sérialisation des messages Humble.
+La reconstruction a produit 672 variantes principales et 92 diagnostics
+en 9,087 s (10,213 s côté client), génération
+`3743a7a246534050a1d29ca3c0fb1231`.
+Démarrage hors ligne, réponse connue, redémarrage puis recompilation
+(2,60 s) : même génération et diagnostic READY confirmés par Sylvain.
+Phase 1 validée. Ne pas reconstruire pour la phase 2 si les QA restent
+inchangées.
