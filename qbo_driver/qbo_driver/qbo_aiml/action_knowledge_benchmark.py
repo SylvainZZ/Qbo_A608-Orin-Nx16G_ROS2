@@ -2,7 +2,7 @@
 import argparse
 import json
 from pathlib import Path
-from .action_knowledge import ActionKnowledge, ActionProposal, COLORS, SET_COLOR, TEST_LEDS
+from .action_knowledge import ActionKnowledge, ActionProposal, COLORS, SET_COLOR, TEST_LEDS, canonical
 
 POSITIVE = (
     ("Mets ton nez en JAUNE !", SET_COLOR, "yellow"), # punctuation is tested separately
@@ -30,6 +30,23 @@ NEGATIVE = (
     "remets le nez comme avant", "clignote le nez", "choisis une couleur pour le nez",
     "", None, 42,
 )
+
+
+def additional_positive():
+    # Independently enumerated natural-language additions, not generated
+    # from the registry under test.
+    for pattern in ("mets ton nez en {}", "peux tu mettre ton nez en {}",
+                    "allume ton nez en {}", "mets ton nez en {} s il te plait",
+                    "passe ton nez en {}"):
+        for label, color in (("rouge", "red"), ("bleu", "blue"),
+                             ("violet", "violet"), ("vert", "green"),
+                             ("jaune", "yellow"), ("magenta", "magenta"),
+                             ("blanc", "white")):
+            yield pattern.format(label), ActionProposal(SET_COLOR, color)
+    for phrase in ("coupe la lumiere de ton nez", "peux tu eteindre ton nez"):
+        yield phrase, ActionProposal(SET_COLOR, "off")
+    for phrase in ("lance le test des leds de ton nez", "teste les leds de ton nez"):
+        yield phrase, ActionProposal(TEST_LEDS)
 
 
 def run(args):
@@ -69,7 +86,21 @@ def run(args):
             if row.get("meta", {}).get("intent_kind") not in {"set", "test", "command"}:
                 for phrase in row["question_variants"]:
                     record("other_family", phrase, None)
-    return dict(total=len(results), passed=sum(x["passed"] for x in results),
+    covered = {canonical(x["phrase"]) for x in results if x["expected"] is not None}
+    for phrase, proposal in additional_positive():
+        key = canonical(phrase)
+        if key not in covered:
+            record("additional_positive", phrase, proposal)
+            covered.add(key)
+    verified = {canonical(x["phrase"]) for x in results
+                if x["expected"] is not None and x["passed"]}
+    # Inspect the registry inventory, not its decisions, for coverage.
+    inventory = set(r._phrases)
+    coverage_ok = verified == inventory
+    return dict(coverage_ok=coverage_ok, covered_phrases=len(verified),
+                missing_phrases=sorted(inventory - verified),
+                unexpected_phrases=sorted(verified - inventory),
+                total=len(results), passed=sum(x["passed"] for x in results),
                 old_variants=len(ledger), mapped=sum(bool(e["target"]) for e in ledger),
                 quarantined=sum(not e["target"] for e in ledger), phrase_count=r.phrase_count,
                 cases=results)
@@ -84,7 +115,7 @@ def main():
     report = run(args)
     print(json.dumps(report if args.json else {k:v for k,v in report.items() if k != "cases"},
                      ensure_ascii=False, indent=2))
-    raise SystemExit(0 if report["total"] == report["passed"] else 1)
+    raise SystemExit(0 if report["total"] == report["passed"] and report["coverage_ok"] else 1)
 
 if __name__ == "__main__":
     main()
