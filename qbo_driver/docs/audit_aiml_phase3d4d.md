@@ -94,7 +94,14 @@ Le parser ne déclenche ni parole ni action. Il n'est pas branché à ROS.
 - 329/329 cas dynamiques (cas explicites indépendants et couverture
   générée de chaque expression, plus mauvais matériel).
 - Aucun test GPU, compilation, téléchargement ou écriture d'index requis.
-- Validation Qbo et fusion de 3D.4D encore à réaliser.
+- Validation Qbo confirmée par Sylvain : 180/180 tests, 707/707 statiques,
+  630/630 non-régression, 329/329 dynamiques (rapport aiml_phase3d4d.json).
+- Avant fusion, sept formulations numériques ont été réécrites pour la
+  parole sans deux-points. Le banc vérifie leur absence dans toutes les
+  réponses dynamiques, sans changer messages sources, IDs, seuils ou
+  valeurs. Retest local après modification : 178/180 réussis, deux ignorés,
+  707/707 statiques, 630/630 non-régression, 329/329 dynamiques. La
+  validation Qbo ci-dessus précède la retouche rédactionnelle.
 
 ```bash
 cd ~/qbo_ws/src/qbo_driver
