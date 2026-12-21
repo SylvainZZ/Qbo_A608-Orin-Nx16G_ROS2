@@ -1,0 +1,173 @@
+{
+  "schema_version": 1,
+  "sources": {
+    "qa_battery_ch.json": {
+      "sha256": "616667073a261c0f926cabd6863fe097c9471da7508cd6812f921cd12adcec3c",
+      "entries": {
+        "1": [
+          "battery.voltage",
+          "battery.voltage",
+          "battery.voltage",
+          "battery.voltage",
+          "battery.voltage",
+          "battery.voltage"
+        ],
+        "2": [
+          "battery.type",
+          "battery.type",
+          "battery.type",
+          "battery.type",
+          "battery.type"
+        ],
+        "3": [
+          "battery.nominal_voltage",
+          "battery.nominal_voltage",
+          "battery.nominal_voltage",
+          "battery.nominal_voltage",
+          "!ambiguous_quantity"
+        ],
+        "4": [
+          "battery.capacity",
+          "battery.capacity",
+          "battery.capacity",
+          "battery.capacity",
+          "!ambiguous_reference"
+        ],
+        "5": [
+          "!unregistered_status",
+          "!unregistered_status",
+          "!unregistered_status",
+          "!unregistered_status",
+          "!unregistered_status"
+        ],
+        "6": [
+          "battery.charge_mode",
+          "battery.charge_mode",
+          "battery.charge_mode",
+          "!raw_charge_code",
+          "!raw_charge_code"
+        ],
+        "7": [
+          "battery.external_power",
+          "battery.external_power",
+          "battery.external_power",
+          "battery.external_power",
+          "battery.external_power"
+        ],
+        "8": [
+          "!unregistered_state",
+          "!unregistered_state",
+          "!unregistered_state",
+          "!unregistered_state",
+          "!unregistered_state"
+        ],
+        "9": [
+          "!unregistered_state",
+          "!unregistered_state",
+          "!unregistered_state",
+          "!unregistered_state",
+          "!unregistered_state"
+        ],
+        "10": [
+          "battery.charge_mode",
+          "battery.charge_mode",
+          "!ambiguous_request",
+          "battery.charge_mode",
+          "battery.charge_mode"
+        ],
+        "11": [
+          "!unsupported_estimate",
+          "!unsupported_estimate",
+          "!unsupported_estimate",
+          "!unsupported_estimate",
+          "!unsupported_estimate"
+        ],
+        "12": [
+          "!unsupported_estimate",
+          "!unsupported_estimate",
+          "!unsupported_estimate",
+          "!unsupported_estimate",
+          "!unsupported_estimate"
+        ],
+        "13": [
+          "battery.extras",
+          "battery.extras",
+          "battery.extras",
+          "battery.extras",
+          "battery.extras"
+        ],
+        "14": [
+          "!multi_read_deferred",
+          "!multi_read_deferred",
+          "!multi_read_deferred"
+        ],
+        "15": [
+          "!multi_read_deferred",
+          "!multi_read_deferred",
+          "!multi_read_deferred"
+        ],
+        "16": [
+          "!multi_read_deferred",
+          "!multi_read_deferred",
+          "!multi_read_deferred"
+        ],
+        "17": [
+          "!multi_read_deferred",
+          "!multi_read_deferred",
+          "!multi_read_deferred"
+        ],
+        "18": [
+          "!multi_read_deferred",
+          "!multi_read_deferred",
+          "!multi_read_deferred"
+        ],
+        "19": [
+          "!multi_read_deferred",
+          "!multi_read_deferred",
+          "!multi_read_deferred"
+        ],
+        "20": [
+          "!multi_read_deferred",
+          "!multi_read_deferred",
+          "!multi_read_deferred"
+        ],
+        "21": [
+          "!multi_read_deferred",
+          "!multi_read_deferred",
+          "!multi_read_deferred"
+        ],
+        "22": [
+          "!multi_read_deferred",
+          "!multi_read_deferred",
+          "!multi_read_deferred"
+        ],
+        "23": [
+          "!multi_read_deferred",
+          "!multi_read_deferred",
+          "!multi_read_deferred"
+        ]
+      }
+    },
+    "qa_nose_ch.json": {
+      "sha256": "d0e11141b8d23fbaabd2f957b2c9dc03db146af28fd5c8a0a8a4ece667c6abf1",
+      "entries": {
+        "3": [
+          "!qboard2_pending",
+          "!qboard2_pending",
+          "!qboard2_pending",
+          "!qboard2_pending",
+          "!qboard2_pending",
+          "!qboard2_pending"
+        ],
+        "4": [
+          "!qboard2_pending",
+          "!qboard2_pending",
+          "!qboard2_pending",
+          "!qboard2_pending",
+          "!qboard2_pending",
+          "!qboard2_pending"
+        ]
+      }
+    }
+  }
+}
