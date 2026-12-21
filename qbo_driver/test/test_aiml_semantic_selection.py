@@ -66,6 +66,44 @@ class SelectionTests(unittest.TestCase):
             with self.subTest(q=q):
                 self.assertIsNone(select(q,r,self.bank).candidate_id)
 
+    def test_charge_mode_raw_code_rejected(self):
+        r=[candidate("battery.charge_mode",.999),candidate("battery.voltage",.98)]
+        for q in (
+            "Quel est le numéro brut de ton mode de charge ?",
+            "Donne le code numérique de ton régime de recharge ?",
+            "Quel est le chiffre associé à ton mode de charge ?",
+            "Indique la valeur brute de ton régime de recharge.",
+            "Donne le numéro de ton mode de recharge.",
+            "Quel identifiant numérique représente ton mode de charge ?",
+            "Qbo, indique ton mode de charge sous forme de code.",
+            "Quelle est la valeur de ton mode de charge ?",
+            "Quel est ton mode de charge M4 ?",
+            "code mode de charge",
+            "valeur charge mode",
+        ):
+            with self.subTest(q=q):
+                self.assertEqual(select(q,r,self.bank).reason,"unsupported_charge_mode_code")
+                self.assertIsNone(select(q,r,self.bank).candidate_id)
+
+    def test_charge_mode_text_still_selected(self):
+        r=[candidate("battery.charge_mode",.95)]
+        for q in ("Quel régime de recharge utilises-tu ?", "Qbo, donne le libellé de ton mode de charge.",
+                  "Quelle description correspond à ton régime de recharge ?",
+                  "Indique en toutes lettres ton mode de recharge.",
+                  "Quel mode de charge indiques-tu actuellement ?",
+                  "Dis-moi dans quel mode de charge tu fonctionnes."):
+            with self.subTest(q=q):
+                self.assertEqual(select(q,r,self.bank).candidate_id,"battery.charge_mode")
+        self.assertEqual(select("Quel est ton mode de charge ?",[candidate("battery.charge_mode",.79)],self.bank).reason,
+                         "below_technical_floor")
+
+    def test_raw_mode_guard_is_scoped(self):
+        r=[candidate("battery.voltage",.95)]
+        self.assertEqual(select("Quelle valeur numérique de tension mesures-tu sur ta batterie ?",r,self.bank).candidate_id,
+                         "battery.voltage")
+        self.assertIsNone(select("Donne le code de ton mode de charge puis avance.",r,self.bank).candidate_id)
+        self.assertIsNone(select("Ne donne pas ton mode de charge.",r,self.bank).candidate_id)
+
     def test_action_and_legacy_never_selected(self):
         for family in ("action","legacy_read","diagnostic_text"):
             with self.subTest(family=family):
