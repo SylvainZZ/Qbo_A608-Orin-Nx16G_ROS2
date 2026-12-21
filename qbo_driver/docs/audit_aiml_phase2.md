@@ -134,3 +134,16 @@ FAISS réel / ROS Humble), dont validation des 18 cas avec scores
 synthétiques et échec vérifié du test lorsqu'un mauvais texte
 d'abstention est produit. Compilation Python OK.
 Validation Jetson finale attendue : 42 tests et 18 scénarios réels.
+
+## Validation finale sur Qbo — 21 décembre 2026
+
+Sylvain confirme 42/42 tests unitaires (y compris les tests réels ROS et FAISS annoncés),
+18/18 scénarios du moteur réel A–R et les vérifications manuelles batterie.
+Modèle intfloat/e5-small-v2, 209 entrées, chargement 3,2 s.
+Prénom : 0,998, identité correcte ; état du nez : 0,996, abstention spécifique ;
+batterie fournie : 12.63 V, sans valeur : abstention ; négation : score 0,978,
+aucune confirmation ; batterie/PAN/TILT : 0,943/0,923/0,924, réponses correctes.
+Question hors corpus Japon : 0,923, météo : 0,949, calcul : 0,941, refus corrects.
+Phase 2 validée pour le périmètre des tests et autorisée au merge sur main.
+La phase 3A mesurera les embeddings sans altérer la génération persistante,
+le corpus, les seuils, le SBE ni le venv AIML.
