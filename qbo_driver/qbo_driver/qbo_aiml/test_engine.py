@@ -85,6 +85,9 @@ THRESHOLDS = {
 INTENT_KIND_TO_CATEGORY = {
     "get":          "listen",
     "command":      "listen",
+    "set":          "listen",
+    "test":         "listen",
+    "explain":      "dialog",
     "conversation": "dialog",
     "diagnostic":   "diagnostic",
 }
@@ -139,9 +142,8 @@ class C:
 # UTILITAIRES
 # ─────────────────────────────────────────────────────────────────────────────
 def _entry_id(entry: dict) -> str:
-    """Identifiant stable d'une entrée QA basé sur ses question_variants."""
-    variants = entry.get("question_variants", [entry.get("question", "")])
-    key = json.dumps(sorted(variants), ensure_ascii=False)
+    """Identifiant stable de l’entrée QA complète (axe, domaine et réponse inclus)."""
+    key = json.dumps({k: v for k, v in entry.items() if k != "_source_file"}, sort_keys=True, ensure_ascii=False)
     return hashlib.md5(key.encode()).hexdigest()[:8]
 
 
@@ -516,10 +518,55 @@ class ThresholdCalibrator:
 # ─────────────────────────────────────────────────────────────────────────────
 # POINT D'ENTRÉE
 # ─────────────────────────────────────────────────────────────────────────────
+def run_policy(loader, diag_loader):
+    from qbo_driver.qbo_aiml.answer_policy import (
+        query_text, select_conversation, select_diagnostic, render_answer,
+        missing_data_answer, DEFAULT_THRESHOLDS,
+    )
+    results = []
+    def record(label, decision, answer, passed):
+        row = dict(case=label, reason=decision.reason, score=decision.score,
+                   answer=answer, passed=bool(passed))
+        results.append(row)
+        print(f"  {'PASS' if passed else 'FAIL'} {label}: {decision.reason} "
+              f"({decision.score:.3f}) | {answer or '-'}")
+
+    for label, sentence, params, expected in [
+        ("A", "Qui es-tu ?", {}, "Qbo"),
+        ("B", "Parle-moi un peu de toi", {}, "Qbo"),
+        ("C", "Quelle est la capitale du Japon ?", {}, None),
+        ("D", "Quelle est la tension actuelle de la batterie ?", {}, "Je ne dispose pas"),
+        ("E", "Quelle est la tension actuelle de la batterie ?", {"voltage":12.63}, "12.63"),
+        ("I", "allume le nez en jaune", {}, None),
+    ]:
+        candidates = loader.search_topk(query_text(sentence).lower(), k=len(loader.qa_pairs))
+        d = select_conversation(candidates, sentence, DEFAULT_THRESHOLDS)
+        answer = None if d.item is None else render_answer(d.item, params, lambda a:a[0])
+        if d.item is not None and answer is None:
+            answer = missing_data_answer(d.item)
+        record(label, d, answer, (d.item is None if expected is None else
+                                 answer is not None and expected in answer and "{" not in answer))
+    for label, key, severity, msg, domain in [
+        ("F", "Qboard_3|Battery Controller", "warn", "Battery Controller: Low battery", "battery"),
+        ("G", "qbo_dynamixel|head_pan_joint", "error", "Register read failed", "head_pan_joint"),
+        ("H", "qbo_dynamixel|head_tilt_joint", "error", "Register read failed", "head_tilt_joint"),
+        ("J", "qbo_dynamixel|head_pan_joint", "error", "Register write failed", None),
+    ]:
+        hardware, component = key.split("|")
+        query = f"diagnostic {severity} robot qbo hardware {hardware} component {component} issue {msg}"
+        candidates = diag_loader.search_topk(query, k=len(diag_loader.qa_pairs))
+        d = select_diagnostic(candidates, key, severity, msg, DEFAULT_THRESHOLDS["diagnostic"])
+        answer = None if d.item is None else render_answer(d.item, {}, lambda a:a[0])
+        record(label,d,answer, (d.item is None if domain is None else
+                               answer is not None and d.item["meta"]["domain"] == domain))
+    return results
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Moteur de test standalone AIML — Principes 1 et 4"
     )
+    parser.add_argument("--policy", action="store_true", help="Régression A–H avec la politique de réponse réelle")
     parser.add_argument("--batch",      action="store_true",
                         help="Principe 1 : test de régression/couverture")
     parser.add_argument("--calibrate",  action="store_true",
@@ -535,7 +582,7 @@ def main():
     parser.add_argument("--index-dir",  type=str, default=INDEX_DIR)
     args = parser.parse_args()
 
-    if not args.batch and not args.calibrate:
+    if not args.batch and not args.calibrate and not args.policy:
         parser.print_help()
         sys.exit(0)
 
@@ -585,6 +632,18 @@ def main():
 
     # ── Exécution ────────────────────────────────────────────────────────────
     report = {}
+    if args.policy:
+        from qbo_driver.qbo_aiml.qa_loader import QALoader
+        from qbo_driver.qbo_aiml.index_store import IndexStore
+        import faiss
+        bundle = IndexStore(args.index_dir, faiss).load(loader.signature, args.data_dir)
+        loader.activate(bundle, "index")
+        diag_loader = QALoader(None, logger, args.data_dir, args.index_dir)
+        diag_loader.share_embedding(loader)
+        diag_loader.activate(bundle, "diag")
+        report["policy"] = run_policy(loader, diag_loader)
+    if args.batch or args.calibrate:
+        print(C.warn("  Batch/calibration : recherche brute uniquement, pas la politique finale."))
 
     if args.batch:
         tester = BatchTester(loader, verbose=args.verbose)
@@ -603,6 +662,8 @@ def main():
         print(C.ok(f"\n  💾 Rapport sauvegardé : {save_path.resolve()}"))
 
     print()
+    if args.policy and not all(row["passed"] for row in report["policy"]):
+        sys.exit(1)
 
 
 if __name__ == "__main__":
