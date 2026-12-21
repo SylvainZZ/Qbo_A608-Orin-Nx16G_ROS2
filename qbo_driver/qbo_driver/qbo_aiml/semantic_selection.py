@@ -19,6 +19,12 @@ VOLT = r"tension|voltage|volt|volts"
 TEMP = r"temperature|chauffe|degre|degres"
 RATE = r"charge|utilisation|taux|pourcentage|fraction|sollicites|occupee"
 HEAD = r"tete|servo|servomoteur|moteur|axe|articulation"
+# The registered mode of charge is a textual description, not its raw code.
+# Include the historical shorthand "charge mode" for rejection only.
+CHARGE_MODE_REFERENCE = r"mode de charge|regime de recharge|mode de recharge|charge mode"
+RAW_CHARGE_MODE = (r"code|codes|numero|numeros|numerique|numeriques|brut|brute|bruts|brutes|"
+                   r"chiffre|chiffres|entier|entiers|identifiant|identifiants|indice|index|"
+                   r"hexadecimal|binaire|valeur|m[0-9]+")
 # Match complete words/phrases only.
 def has(text, pattern):
     return bool(re.search(r"\b(?:" + pattern + r")\b", text))
@@ -100,6 +106,10 @@ def select(query, ranked, bank):
         return Selection("action_or_state_blocked")
     if has(q, r"courant|rendement|autonomie|duree|restante|arriere|derriere|sonar|seuil|maximal|maximale|minimal|minimale|moyenne|historique|pourquoi|ampere|amperes") and not has(q, r"ampere heure|amperes heures"):
         return Selection("unsupported_quantity")
+    # Do not silently substitute the textual description for a raw, numeric
+    # or ambiguous value of the charge mode. Block before ranking/fallback.
+    if has(q, CHARGE_MODE_REFERENCE) and has(q, RAW_CHARGE_MODE):
+        return Selection("unsupported_charge_mode_code")
     fields = {fid for fid, pats in RULES.items() if all(has(q,p) for p in pats)}
     if "battery.nominal_voltage" in fields and not has(q, r"mesuree|actuelle|instantanee"):
         fields.discard("battery.voltage")
