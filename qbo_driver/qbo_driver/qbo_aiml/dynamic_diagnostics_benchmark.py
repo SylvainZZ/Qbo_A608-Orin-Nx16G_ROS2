@@ -106,6 +106,8 @@ def run(args):
         passed=actual==row["expected"] and (bool(decision.response) if actual else decision.response is None)
         passed=passed and (row.get("reason_expected") in (None,decision.reason))
         passed=passed and "private exception details" not in (decision.response or "")
+        # Spoken responses are phrased naturally, not as technical labels.
+        passed=passed and ":" not in (decision.response or "")
         results.append(dict(row,actual=actual,response=decision.response,reason=decision.reason,passed=passed))
     for row in cases(): record(row)
     # Exercise every declarative pattern at least once, and reject it on
