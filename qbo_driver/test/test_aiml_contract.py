@@ -140,6 +140,29 @@ class ContractTests(unittest.TestCase):
             self.assertIn(fragment, response.response_text)
             self.assertNotIn("{", response.response_text)
 
+    def test_ready_additional_conversation_cases(self):
+        from qbo_driver.qbo_aiml.answer_policy import UNKNOWN, NOSE_STATUS_UNAVAILABLE, ACTION_UNCONFIRMED
+        self._active()
+        for text, expected, exact in [
+            ("Présente-toi s'il te plaît", "Qbo", False),
+            ("Quel est ton prénom ?", "Qbo", False),
+            ("Quel est ton rôle dans la maison ?", UNKNOWN, True),
+            ("Combien de volts possède ta batterie ?",
+             "Je ne dispose pas actuellement de la tension de ma batterie.", True),
+            ("Est-ce que ton nez fonctionne correctement ?", NOSE_STATUS_UNAVAILABLE, True),
+            ("Quelle est la météo demain ?", UNKNOWN, True),
+            ("Combien font deux plus deux ?", UNKNOWN, True),
+            ("Ne mets pas ton nez en jaune", UNKNOWN, True),
+            ("fais le test des leds", ACTION_UNCONFIRMED, True),
+        ]:
+            with self.subTest(text=text):
+                response = self._call(text)
+                self.assertTrue(response.success)
+                if exact:
+                    self.assertEqual(response.response_text, expected)
+                else:
+                    self.assertIn(expected, response.response_text)
+
     def test_ready_rejects_malformed_requests(self):
         self._active()
         for context in ("{", "[]", '{"params":[]}', '{"params":null}'):
