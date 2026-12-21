@@ -521,7 +521,8 @@ class ThresholdCalibrator:
 def run_policy(loader, diag_loader):
     from qbo_driver.qbo_aiml.answer_policy import (
         query_text, select_conversation, select_diagnostic, render_answer,
-        missing_data_answer, DEFAULT_THRESHOLDS,
+        conversation_answer, DEFAULT_THRESHOLDS, UNKNOWN, ACTION_UNCONFIRMED,
+        NOSE_STATUS_UNAVAILABLE,
     )
     results = []
     def record(label, decision, answer, passed):
@@ -531,21 +532,33 @@ def run_policy(loader, diag_loader):
         print(f"  {'PASS' if passed else 'FAIL'} {label}: {decision.reason} "
               f"({decision.score:.3f}) | {answer or '-'}")
 
-    for label, sentence, params, expected in [
-        ("A", "Qui es-tu ?", {}, "Qbo"),
-        ("B", "Parle-moi un peu de toi", {}, "Qbo"),
-        ("C", "Quelle est la capitale du Japon ?", {}, None),
-        ("D", "Quelle est la tension actuelle de la batterie ?", {}, "Je ne dispose pas"),
-        ("E", "Quelle est la tension actuelle de la batterie ?", {"voltage":12.63}, "12.63"),
-        ("I", "allume le nez en jaune", {}, None),
+    # Match the actual ROS response, not merely the absence of an entry.
+    # Known content uses a fragment; abstentions must match the intended text.
+    for label, sentence, params, expected_reason, expected_text in [
+        ("A", "Qui es-tu ?", {}, "matched", "Qbo"),
+        ("B", "Parle-moi un peu de toi", {}, "matched", "Qbo"),
+        ("C", "Quelle est la capitale du Japon ?", {}, None, UNKNOWN),
+        ("D", "Quelle est la tension actuelle de la batterie ?", {}, "missing_parameters",
+         "Je ne dispose pas actuellement de la tension de ma batterie."),
+        ("E", "Quelle est la tension actuelle de la batterie ?", {"voltage":12.63}, "matched", "12.63"),
+        ("I", "allume le nez en jaune", {}, "action_unconfirmed", ACTION_UNCONFIRMED),
+        ("K", "Présente-toi s'il te plaît", {}, "matched", "Qbo"),
+        ("L", "Quel est ton prénom ?", {}, "matched", "Qbo"),
+        ("M", "Quel est ton rôle dans la maison ?", {}, None, UNKNOWN),
+        ("N", "Combien de volts possède ta batterie ?", {}, "missing_parameters",
+         "Je ne dispose pas actuellement de la tension de ma batterie."),
+        ("O", "Est-ce que ton nez fonctionne correctement ?", {}, "missing_state", NOSE_STATUS_UNAVAILABLE),
+        ("P", "Quelle est la météo demain ?", {}, None, UNKNOWN),
+        ("Q", "Combien font deux plus deux ?", {}, None, UNKNOWN),
+        ("R", "Ne mets pas ton nez en jaune", {}, None, UNKNOWN),
     ]:
         candidates = loader.search_topk(query_text(sentence).lower(), k=len(loader.qa_pairs))
         d = select_conversation(candidates, sentence, DEFAULT_THRESHOLDS)
-        answer = None if d.item is None else render_answer(d.item, params, lambda a:a[0])
-        if d.item is not None and answer is None:
-            answer = missing_data_answer(d.item)
-        record(label, d, answer, (d.item is None if expected is None else
-                                 answer is not None and expected in answer and "{" not in answer))
+        answer, outcome = conversation_answer(d, params, lambda a:a[0])
+        ok_reason = outcome == expected_reason if expected_reason else d.item is None
+        ok_text = (expected_text in answer if expected_reason == "matched" else answer == expected_text)
+        record(label, d, answer, ok_reason and ok_text and "{" not in answer and "}" not in answer)
+        results[-1]["outcome"] = outcome
     for label, key, severity, msg, domain in [
         ("F", "Qboard_3|Battery Controller", "warn", "Battery Controller: Low battery", "battery"),
         ("G", "qbo_dynamixel|head_pan_joint", "error", "Register read failed", "head_pan_joint"),
@@ -566,7 +579,7 @@ def main():
     parser = argparse.ArgumentParser(
         description="Moteur de test standalone AIML — Principes 1 et 4"
     )
-    parser.add_argument("--policy", action="store_true", help="Régression A–H avec la politique de réponse réelle")
+    parser.add_argument("--policy", action="store_true", help="Régression A–R (18 scénarios) avec la politique de réponse réelle")
     parser.add_argument("--batch",      action="store_true",
                         help="Principe 1 : test de régression/couverture")
     parser.add_argument("--calibrate",  action="store_true",
