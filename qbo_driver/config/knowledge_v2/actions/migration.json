@@ -1,0 +1,697 @@
+{
+  "schema": 1,
+  "source": "qa_nose_ch.json",
+  "sha256": "a237a339ecb7483f98fc1c98db6b15df924b05c7d7b59f4566461703b7e8d83a",
+  "variants": [
+    {
+      "row": 0,
+      "variant": 0,
+      "phrase": "mets le nez en rouge",
+      "target": "action.nose.set_color",
+      "arguments": {
+        "color": "red"
+      },
+      "reason": "mapped"
+    },
+    {
+      "row": 0,
+      "variant": 1,
+      "phrase": "allume le nez en rouge",
+      "target": "action.nose.set_color",
+      "arguments": {
+        "color": "red"
+      },
+      "reason": "mapped"
+    },
+    {
+      "row": 0,
+      "variant": 2,
+      "phrase": "passe la led du nez en rouge",
+      "target": "action.nose.set_color",
+      "arguments": {
+        "color": "red"
+      },
+      "reason": "mapped"
+    },
+    {
+      "row": 0,
+      "variant": 3,
+      "phrase": "couleur du nez rouge",
+      "target": null,
+      "arguments": null,
+      "reason": "ambiguous_or_unspecified_action"
+    },
+    {
+      "row": 0,
+      "variant": 4,
+      "phrase": "je veux le nez rouge",
+      "target": "action.nose.set_color",
+      "arguments": {
+        "color": "red"
+      },
+      "reason": "mapped"
+    },
+    {
+      "row": 0,
+      "variant": 5,
+      "phrase": "nez rouge maintenant",
+      "target": null,
+      "arguments": null,
+      "reason": "ambiguous_or_unspecified_action"
+    },
+    {
+      "row": 1,
+      "variant": 0,
+      "phrase": "le nez fonctionne",
+      "target": null,
+      "arguments": null,
+      "reason": "state_question_not_action"
+    },
+    {
+      "row": 1,
+      "variant": 1,
+      "phrase": "etat du nez",
+      "target": null,
+      "arguments": null,
+      "reason": "state_question_not_action"
+    },
+    {
+      "row": 1,
+      "variant": 2,
+      "phrase": "statut led nez",
+      "target": null,
+      "arguments": null,
+      "reason": "state_question_not_action"
+    },
+    {
+      "row": 1,
+      "variant": 3,
+      "phrase": "est ce que la led du nez marche",
+      "target": null,
+      "arguments": null,
+      "reason": "state_question_not_action"
+    },
+    {
+      "row": 1,
+      "variant": 4,
+      "phrase": "diagnostic nez",
+      "target": null,
+      "arguments": null,
+      "reason": "state_question_not_action"
+    },
+    {
+      "row": 1,
+      "variant": 5,
+      "phrase": "controle du nez",
+      "target": null,
+      "arguments": null,
+      "reason": "state_question_not_action"
+    },
+    {
+      "row": 4,
+      "variant": 0,
+      "phrase": "mets le nez en vert",
+      "target": "action.nose.set_color",
+      "arguments": {
+        "color": "green"
+      },
+      "reason": "mapped"
+    },
+    {
+      "row": 4,
+      "variant": 1,
+      "phrase": "allume le nez en vert",
+      "target": "action.nose.set_color",
+      "arguments": {
+        "color": "green"
+      },
+      "reason": "mapped"
+    },
+    {
+      "row": 4,
+      "variant": 2,
+      "phrase": "passe la couleur du nez en vert",
+      "target": "action.nose.set_color",
+      "arguments": {
+        "color": "green"
+      },
+      "reason": "mapped"
+    },
+    {
+      "row": 4,
+      "variant": 3,
+      "phrase": "je veux le nez vert",
+      "target": "action.nose.set_color",
+      "arguments": {
+        "color": "green"
+      },
+      "reason": "mapped"
+    },
+    {
+      "row": 4,
+      "variant": 4,
+      "phrase": "nez vert",
+      "target": null,
+      "arguments": null,
+      "reason": "ambiguous_or_unspecified_action"
+    },
+    {
+      "row": 4,
+      "variant": 5,
+      "phrase": "couleur nez vert",
+      "target": null,
+      "arguments": null,
+      "reason": "ambiguous_or_unspecified_action"
+    },
+    {
+      "row": 5,
+      "variant": 0,
+      "phrase": "mets le nez en bleu",
+      "target": "action.nose.set_color",
+      "arguments": {
+        "color": "blue"
+      },
+      "reason": "mapped"
+    },
+    {
+      "row": 5,
+      "variant": 1,
+      "phrase": "allume le nez en bleu",
+      "target": "action.nose.set_color",
+      "arguments": {
+        "color": "blue"
+      },
+      "reason": "mapped"
+    },
+    {
+      "row": 5,
+      "variant": 2,
+      "phrase": "passe la led du nez en bleu",
+      "target": "action.nose.set_color",
+      "arguments": {
+        "color": "blue"
+      },
+      "reason": "mapped"
+    },
+    {
+      "row": 5,
+      "variant": 3,
+      "phrase": "je veux le nez bleu",
+      "target": "action.nose.set_color",
+      "arguments": {
+        "color": "blue"
+      },
+      "reason": "mapped"
+    },
+    {
+      "row": 5,
+      "variant": 4,
+      "phrase": "nez bleu",
+      "target": null,
+      "arguments": null,
+      "reason": "ambiguous_or_unspecified_action"
+    },
+    {
+      "row": 5,
+      "variant": 5,
+      "phrase": "couleur du nez bleu",
+      "target": null,
+      "arguments": null,
+      "reason": "ambiguous_or_unspecified_action"
+    },
+    {
+      "row": 6,
+      "variant": 0,
+      "phrase": "mets le nez en jaune",
+      "target": "action.nose.set_color",
+      "arguments": {
+        "color": "yellow"
+      },
+      "reason": "mapped"
+    },
+    {
+      "row": 6,
+      "variant": 1,
+      "phrase": "allume le nez en jaune",
+      "target": "action.nose.set_color",
+      "arguments": {
+        "color": "yellow"
+      },
+      "reason": "mapped"
+    },
+    {
+      "row": 6,
+      "variant": 2,
+      "phrase": "passe la couleur du nez en jaune",
+      "target": "action.nose.set_color",
+      "arguments": {
+        "color": "yellow"
+      },
+      "reason": "mapped"
+    },
+    {
+      "row": 6,
+      "variant": 3,
+      "phrase": "je veux le nez jaune",
+      "target": "action.nose.set_color",
+      "arguments": {
+        "color": "yellow"
+      },
+      "reason": "mapped"
+    },
+    {
+      "row": 6,
+      "variant": 4,
+      "phrase": "nez jaune",
+      "target": null,
+      "arguments": null,
+      "reason": "ambiguous_or_unspecified_action"
+    },
+    {
+      "row": 6,
+      "variant": 5,
+      "phrase": "couleur nez jaune",
+      "target": null,
+      "arguments": null,
+      "reason": "ambiguous_or_unspecified_action"
+    },
+    {
+      "row": 7,
+      "variant": 0,
+      "phrase": "mets le nez en violet",
+      "target": "action.nose.set_color",
+      "arguments": {
+        "color": "violet"
+      },
+      "reason": "mapped"
+    },
+    {
+      "row": 7,
+      "variant": 1,
+      "phrase": "allume le nez en violet",
+      "target": "action.nose.set_color",
+      "arguments": {
+        "color": "violet"
+      },
+      "reason": "mapped"
+    },
+    {
+      "row": 7,
+      "variant": 2,
+      "phrase": "passe la led du nez en violet",
+      "target": "action.nose.set_color",
+      "arguments": {
+        "color": "violet"
+      },
+      "reason": "mapped"
+    },
+    {
+      "row": 7,
+      "variant": 3,
+      "phrase": "je veux le nez violet",
+      "target": "action.nose.set_color",
+      "arguments": {
+        "color": "violet"
+      },
+      "reason": "mapped"
+    },
+    {
+      "row": 7,
+      "variant": 4,
+      "phrase": "nez violet",
+      "target": null,
+      "arguments": null,
+      "reason": "ambiguous_or_unspecified_action"
+    },
+    {
+      "row": 7,
+      "variant": 5,
+      "phrase": "couleur du nez violet",
+      "target": null,
+      "arguments": null,
+      "reason": "ambiguous_or_unspecified_action"
+    },
+    {
+      "row": 8,
+      "variant": 0,
+      "phrase": "mets le nez en blanc",
+      "target": "action.nose.set_color",
+      "arguments": {
+        "color": "white"
+      },
+      "reason": "mapped"
+    },
+    {
+      "row": 8,
+      "variant": 1,
+      "phrase": "allume le nez en blanc",
+      "target": "action.nose.set_color",
+      "arguments": {
+        "color": "white"
+      },
+      "reason": "mapped"
+    },
+    {
+      "row": 8,
+      "variant": 2,
+      "phrase": "passe la couleur du nez en blanc",
+      "target": "action.nose.set_color",
+      "arguments": {
+        "color": "white"
+      },
+      "reason": "mapped"
+    },
+    {
+      "row": 8,
+      "variant": 3,
+      "phrase": "je veux le nez blanc",
+      "target": "action.nose.set_color",
+      "arguments": {
+        "color": "white"
+      },
+      "reason": "mapped"
+    },
+    {
+      "row": 8,
+      "variant": 4,
+      "phrase": "nez blanc",
+      "target": null,
+      "arguments": null,
+      "reason": "ambiguous_or_unspecified_action"
+    },
+    {
+      "row": 8,
+      "variant": 5,
+      "phrase": "couleur nez blanc",
+      "target": null,
+      "arguments": null,
+      "reason": "ambiguous_or_unspecified_action"
+    },
+    {
+      "row": 9,
+      "variant": 0,
+      "phrase": "mets le nez en magenta",
+      "target": "action.nose.set_color",
+      "arguments": {
+        "color": "magenta"
+      },
+      "reason": "mapped"
+    },
+    {
+      "row": 9,
+      "variant": 1,
+      "phrase": "allume le nez en magenta",
+      "target": "action.nose.set_color",
+      "arguments": {
+        "color": "magenta"
+      },
+      "reason": "mapped"
+    },
+    {
+      "row": 9,
+      "variant": 2,
+      "phrase": "passe la led du nez en magenta",
+      "target": "action.nose.set_color",
+      "arguments": {
+        "color": "magenta"
+      },
+      "reason": "mapped"
+    },
+    {
+      "row": 9,
+      "variant": 3,
+      "phrase": "je veux le nez magenta",
+      "target": "action.nose.set_color",
+      "arguments": {
+        "color": "magenta"
+      },
+      "reason": "mapped"
+    },
+    {
+      "row": 9,
+      "variant": 4,
+      "phrase": "nez magenta",
+      "target": null,
+      "arguments": null,
+      "reason": "ambiguous_or_unspecified_action"
+    },
+    {
+      "row": 9,
+      "variant": 5,
+      "phrase": "couleur du nez magenta",
+      "target": null,
+      "arguments": null,
+      "reason": "ambiguous_or_unspecified_action"
+    },
+    {
+      "row": 10,
+      "variant": 0,
+      "phrase": "mets le nez en couleur {color}",
+      "target": "action.nose.set_color",
+      "arguments": {
+        "color": "{color}"
+      },
+      "reason": "mapped"
+    },
+    {
+      "row": 10,
+      "variant": 1,
+      "phrase": "passe le nez en {color}",
+      "target": "action.nose.set_color",
+      "arguments": {
+        "color": "{color}"
+      },
+      "reason": "mapped"
+    },
+    {
+      "row": 10,
+      "variant": 2,
+      "phrase": "allume le nez en {color}",
+      "target": "action.nose.set_color",
+      "arguments": {
+        "color": "{color}"
+      },
+      "reason": "mapped"
+    },
+    {
+      "row": 10,
+      "variant": 3,
+      "phrase": "change la led du nez en {color}",
+      "target": "action.nose.set_color",
+      "arguments": {
+        "color": "{color}"
+      },
+      "reason": "mapped"
+    },
+    {
+      "row": 10,
+      "variant": 4,
+      "phrase": "je veux la couleur {color} sur le nez",
+      "target": "action.nose.set_color",
+      "arguments": {
+        "color": "{color}"
+      },
+      "reason": "mapped"
+    },
+    {
+      "row": 10,
+      "variant": 5,
+      "phrase": "nez couleur {color}",
+      "target": null,
+      "arguments": null,
+      "reason": "ambiguous_or_unspecified_action"
+    },
+    {
+      "row": 11,
+      "variant": 0,
+      "phrase": "éteins le nez",
+      "target": "action.nose.set_color",
+      "arguments": {
+        "color": "off"
+      },
+      "reason": "mapped"
+    },
+    {
+      "row": 11,
+      "variant": 1,
+      "phrase": "coupe la led du nez",
+      "target": "action.nose.set_color",
+      "arguments": {
+        "color": "off"
+      },
+      "reason": "mapped"
+    },
+    {
+      "row": 11,
+      "variant": 2,
+      "phrase": "désactive la lumière du nez",
+      "target": "action.nose.set_color",
+      "arguments": {
+        "color": "off"
+      },
+      "reason": "mapped"
+    },
+    {
+      "row": 11,
+      "variant": 3,
+      "phrase": "stop led nez",
+      "target": null,
+      "arguments": null,
+      "reason": "ambiguous_or_unspecified_action"
+    },
+    {
+      "row": 11,
+      "variant": 4,
+      "phrase": "nez éteint",
+      "target": null,
+      "arguments": null,
+      "reason": "ambiguous_or_unspecified_action"
+    },
+    {
+      "row": 11,
+      "variant": 5,
+      "phrase": "mets le nez off",
+      "target": "action.nose.set_color",
+      "arguments": {
+        "color": "off"
+      },
+      "reason": "mapped"
+    },
+    {
+      "row": 12,
+      "variant": 0,
+      "phrase": "mets le nez au code {color_code}",
+      "target": null,
+      "arguments": null,
+      "reason": "raw_numeric_code"
+    },
+    {
+      "row": 12,
+      "variant": 1,
+      "phrase": "couleur nez code {color_code}",
+      "target": null,
+      "arguments": null,
+      "reason": "raw_numeric_code"
+    },
+    {
+      "row": 12,
+      "variant": 2,
+      "phrase": "applique le code couleur {color_code} au nez",
+      "target": null,
+      "arguments": null,
+      "reason": "raw_numeric_code"
+    },
+    {
+      "row": 12,
+      "variant": 3,
+      "phrase": "passe le nez en code {color_code}",
+      "target": null,
+      "arguments": null,
+      "reason": "raw_numeric_code"
+    },
+    {
+      "row": 12,
+      "variant": 4,
+      "phrase": "régle la couleur du nez sur {color_code}",
+      "target": null,
+      "arguments": null,
+      "reason": "raw_numeric_code"
+    },
+    {
+      "row": 13,
+      "variant": 0,
+      "phrase": "lance le test des leds du nez",
+      "target": "action.nose.test_leds",
+      "arguments": {},
+      "reason": "mapped"
+    },
+    {
+      "row": 13,
+      "variant": 1,
+      "phrase": "teste la led du nez",
+      "target": "action.nose.test_leds",
+      "arguments": {},
+      "reason": "mapped"
+    },
+    {
+      "row": 13,
+      "variant": 2,
+      "phrase": "fais un self test du nez",
+      "target": "action.nose.test_leds",
+      "arguments": {},
+      "reason": "mapped"
+    },
+    {
+      "row": 13,
+      "variant": 3,
+      "phrase": "verification nez",
+      "target": null,
+      "arguments": null,
+      "reason": "ambiguous_or_unspecified_action"
+    },
+    {
+      "row": 13,
+      "variant": 4,
+      "phrase": "test nose leds",
+      "target": null,
+      "arguments": null,
+      "reason": "ambiguous_or_unspecified_action"
+    },
+    {
+      "row": 13,
+      "variant": 5,
+      "phrase": "diagnostic test nez",
+      "target": null,
+      "arguments": null,
+      "reason": "ambiguous_or_unspecified_action"
+    },
+    {
+      "row": 14,
+      "variant": 0,
+      "phrase": "peux tu tester les leds",
+      "target": null,
+      "arguments": null,
+      "reason": "ambiguous_test_or_unspecified_device"
+    },
+    {
+      "row": 14,
+      "variant": 1,
+      "phrase": "fais le test des leds",
+      "target": null,
+      "arguments": null,
+      "reason": "ambiguous_test_or_unspecified_device"
+    },
+    {
+      "row": 14,
+      "variant": 2,
+      "phrase": "verifie les leds du nez",
+      "target": null,
+      "arguments": null,
+      "reason": "ambiguous_test_or_unspecified_device"
+    },
+    {
+      "row": 14,
+      "variant": 3,
+      "phrase": "test des leds du nez",
+      "target": null,
+      "arguments": null,
+      "reason": "ambiguous_test_or_unspecified_device"
+    },
+    {
+      "row": 14,
+      "variant": 4,
+      "phrase": "controle les leds",
+      "target": null,
+      "arguments": null,
+      "reason": "ambiguous_test_or_unspecified_device"
+    },
+    {
+      "row": 14,
+      "variant": 5,
+      "phrase": "lance la verification des leds",
+      "target": null,
+      "arguments": null,
+      "reason": "ambiguous_test_or_unspecified_device"
+    }
+  ]
+}
