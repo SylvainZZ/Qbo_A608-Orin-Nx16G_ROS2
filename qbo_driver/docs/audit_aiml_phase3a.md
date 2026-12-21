@@ -98,3 +98,39 @@ Le script n'écrit aucun fichier d'index. Le jeu réel et le classement
 sont testés localement avec données numériques synthétiques : 49 tests
 découverts, 47 réussis, deux ignorés (FAISS/ROS natifs absents).
 Validation du chemin modèle et des mesures réelles sur Orin attendue.
+
+## Résultats matériels — 21 décembre 2026
+
+Essai utilisateur sur Orin NX 16 Go, CPU, modèle E5 révision
+ffb93f3bd4047442299a41ebb6fa998a38507c52. Chargement 0,946 s.
+Génération 3743a7a246534050a1d29ca3c0fb1231 intacte et revalidée :
+672 variantes principales, 92 diagnostics, 209 entrées, dimension 384.
+Écart absolu max CLS stocké/recalculé : 0 pour les deux matrices ;
+cosinus min 0,99999988 et 0,99999994. Écart padding ~1,6e-7 (CLS)
+et ~1,2e-7 (mean).
+
+| Configuration | Exact top1/3 | Reformulations top1/8 | Top5/8 | MRR | Diagnostics top1/3 | Médiane négatifs |
+|---|---:|---:|---:|---:|---:|---:|
+| CLS query/passage (stocké et recalculé) | 3 | 4 | 7 | 0,604 | 2 | 0,9483 |
+| Mean query/passage | 3 | 6 | 6 | 0,769 | 2 | 0,8665 |
+| Mean query/query | 3 | 4 | 6 | 0,617 | 2 | 0,8980 |
+| Mean sans préfixes | 3 | 5 | 6 | 0,689 | 2 | 0,8907 |
+
+Mean Q/P améliore le top1 de 25 points sur ces huit reformulations,
+mais perd un top5. Le prénom passe du rang 3 au rang 1, l'autonomie
+4 à 1, l'état du nez 5 à 12. Les scores corrects PAN/TILT (~0,858/0,860)
+passent sous le seuil diagnostic actuel de 0,88. Les égalités PAN/TILT
+imposent toujours le routage strict. La négation du nez en jaune reste
+proche d'une commande (0,938). Les scores négatifs sont des scores bruts,
+pas des fausses acceptations. Aucun seuil ni pooling de production modifié.
+
+Temps cumulés mesurés : corpus passage 9,165 s, query 7,857 s, sans
+préfixe 5,227 s, requêtes query 0,947 s et sans préfixe 0,938 s,
+soit ~25,1 s avec le chargement, hors autres opérations. Les deux
+poolings partagent une passe réseau ; pas de comparaison de latence individuelle.
+
+Conclusion : phase 3A validée sur matériel par l'utilisateur. La phase 3B
+élargit le jeu, sépare contrôles exacts, reformulations inédites et négatifs,
+et mesure aussi la politique de réponse, sans toucher au SBE ni au venv.
+La suite unitaire exécutée localement précédemment ne remplace pas un
+nouveau passage complet sur Orin (non rapporté pour 3A).
