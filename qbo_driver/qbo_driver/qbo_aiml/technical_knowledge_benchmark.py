@@ -127,6 +127,12 @@ def run(args):
     os.environ["HF_HUB_OFFLINE"]="1"
     os.environ["TRANSFORMERS_OFFLINE"]="1"
     hashes,tech,baseline,candidate,cases,labels=prepare(args)
+    # Earlier fixtures are tuples, held-out fixtures may be lists. Combine once
+    # before model loading so every stage uses identical order and labels.
+    all_cases=(*cases,*CASES)
+    all_labels=[*labels,*({f} for _,f in POSITIVE),*(set() for _ in NEGATIVE)]
+    if len(all_cases)!=len(all_labels):
+        raise ValueError("Case and label mismatch")
     contract=contract_cases(tech)
     if not contract["passed"]:
         raise ValueError("Synthetic read contract failed")
@@ -151,13 +157,12 @@ def run(args):
     phrases=list(dict.fromkeys(p.phrase for p in (*baseline,*candidate)))
     index={p:i for i,p in enumerate(phrases)}
     passages,ps=kb.encode_both(model,tokenizer,["passage: "+p for p in phrases],args.batch_size)
-    queries,qs=kb.encode_both(model,tokenizer,["query: "+c["query"] for c in cases+CASES],1)
+    queries,qs=kb.encode_both(model,tokenizer,["query: "+c["query"] for c in all_cases],1)
     scores=queries["mean"]@passages["mean"].T
-    if scores.shape!=(len(cases)+len(CASES),len(phrases)):
+    if scores.shape!=(len(all_cases),len(phrases)):
         raise ValueError("Unexpected score shape")
-    labels=labels+[{f} for _,f in POSITIVE]+[set() for _ in NEGATIVE]
-    old=kb.evaluate(cases+CASES,baseline,scores[:,[index[p.phrase] for p in baseline]],labels)
-    new=kb.evaluate(cases+CASES,candidate,scores[:,[index[p.phrase] for p in candidate]],labels)
+    old=kb.evaluate(all_cases,baseline,scores[:,[index[p.phrase] for p in baseline]],all_labels)
+    new=kb.evaluate(all_cases,candidate,scores[:,[index[p.phrase] for p in candidate]],all_labels)
     if ((root/"current.json").read_bytes()!=pointer or manifest.read_bytes()!=manifest_bytes or
         read_corpus(args.data_dir)[0]!=hashes or kb.active_generation(root,hashes)!=generation or
         kb.file_hashes(path)!=model_hashes or kb.knowledge_hashes(args.knowledge_dir)!=kh or
@@ -170,7 +175,7 @@ def run(args):
                 migration=tech["summary"],quarantine=tech["excluded"],contract=contract,
                 baseline_catalog=dict(passages=len(baseline),sha256=kb.digest([asdict(p) for p in baseline])),
                 candidate_catalog=dict(passages=len(candidate),sha256=kb.digest([asdict(p) for p in candidate])),
-                regression_count=len(cases),heldout_count=len(CASES),fixture_sha256=kb.digest(cases+CASES),
+                regression_count=len(cases),heldout_count=len(CASES),fixture_sha256=kb.digest(all_cases),
                 baseline=old,candidate=new,comparison=kb.compare(old,new),pointer_and_manifest_unchanged=True,
                 note="Same experimental selector and model. Semantic selection is not authorization; no live values, response or action. Typed contract uses synthetic data.")
 
