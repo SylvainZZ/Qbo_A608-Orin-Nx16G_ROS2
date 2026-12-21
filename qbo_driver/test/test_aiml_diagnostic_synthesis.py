@@ -80,7 +80,7 @@ class DiagnosticSynthesisTests(unittest.TestCase):
         d=self.engine.synthesize([UNKNOWN,BASE_STOP])
         self.assertEqual(d["reason"],"partial")
         self.assertEqual(d["unknown_count"],1)
-        self.assertIn("ne peux pas interpréter",d["response"])
+        self.assertIn("signale une erreur que je ne suis pas en mesure d’identifier précisément",d["response"])
         self.assertIn("L’arrêt reste à confirmer",d["response"])
         self.assertNotIn("SECRET",d["response"])
 
@@ -88,7 +88,7 @@ class DiagnosticSynthesisTests(unittest.TestCase):
         d=self.engine.synthesize([dict(UNKNOWN,severity="ok")])
         self.assertEqual(d["reason"],"unrecognized")
         self.assertEqual(d["events"],[])
-        self.assertIn("ne peux pas interpréter",d["response"])
+        self.assertIn("indique un état normal, mais je ne connais pas la signification précise",d["response"])
 
     def test_ok_rear_disabled_not_suppressed(self):
         d=self.engine.synthesize([SENS_OK,LOW])
@@ -125,10 +125,81 @@ class DiagnosticSynthesisTests(unittest.TestCase):
 
     def test_full_benchmark(self):
         report=run(SimpleNamespace(knowledge_dir=DATA,source_root=SOURCE))
-        self.assertEqual(report["total"],91)
+        self.assertEqual(report["total"],105)
         self.assertEqual(report["passed"],report["total"])
 
     def test_no_technical_details_in_speech(self):
         d=self.engine.synthesize([TTS_FAIL,UNKNOWN,JTOP_OPAQUE_POWER])
         for token in ("SECRET", ":", "Other|private", "/usr/bin/paplay", "stderr"):
             self.assertNotIn(token,d["response"])
+
+    def test_unknown_all_levels(self):
+        for level, phrase in (
+            ("ok","indique un état normal"),
+            ("warn","signale un avertissement"),
+            ("error","signale une erreur"),
+            ("stale","informations ne sont plus à jour"),
+        ):
+            with self.subTest(level=level):
+                d=self.engine.synthesize([dict(UNKNOWN,severity=level)])
+                self.assertEqual(d["reason"],"unrecognized")
+                self.assertEqual(d["severity_counts"],{level:1})
+                self.assertIn(phrase,d["response"])
+                self.assertEqual(d["speech_segments"][0]["status_indices"],[0])
+
+    def test_unknown_plural_distinct_not_duplicates(self):
+        for level, phrase in (
+            ("ok","2 diagnostics indiquent un état normal"),
+            ("warn","2 diagnostics signalent des avertissements"),
+            ("error","2 diagnostics signalent des erreurs"),
+            ("stale","2 diagnostics indiquent que des informations ne sont plus à jour"),
+        ):
+            a=dict(UNKNOWN,severity=level)
+            b=dict(a,key="Other|other")
+            d=self.engine.synthesize([a,b,a])
+            self.assertEqual(d["unknown_count"],2)
+            self.assertEqual(d["duplicates"],1)
+            self.assertIn(phrase,d["response"])
+            self.assertEqual(d["speech_segments"][0]["status_indices"],[0,1])
+
+    def test_no_mandatory_count(self):
+        d=self.engine.synthesize([LOW,PAN_ERR,SENS_OK])
+        self.assertNotIn("J’ai reçu",d["response"])
+        self.assertEqual(d["severity_counts"],{"ok":1,"warn":1,"error":1})
+        self.assertEqual(d["response"]," ".join(e["response"] for e in d["events"]))
+
+    def test_both_axes_combined_only_in_speech(self):
+        for batch in ([PAN_ERR,TILT_ERR],[TILT_ERR,PAN_ERR]):
+            d=self.engine.synthesize(batch)
+            self.assertEqual(d["response"],"Mes deux servomoteurs de tête présentent une erreur de lecture de registre.")
+            self.assertEqual(len(d["events"]),2)
+            self.assertEqual(d["merged_events"],0)
+            self.assertEqual(d["speech_segments"][0]["event_indices"],[0,1])
+            self.assertEqual(d["speech_segments"][0]["status_indices"],[0,1])
+
+    def test_axis_pair_does_not_move_other_alerts(self):
+        d=self.engine.synthesize([PAN_ERR,LOW,TILT_ERR])
+        self.assertEqual([s["event_indices"] for s in d["speech_segments"]],[[0],[1],[2]])
+        self.assertNotIn("Mes deux servomoteurs",d["response"])
+
+    def test_opaque_group_only_speech(self):
+        d=self.engine.synthesize([JTOP_OPAQUE_POWER,LOW,JTOP_OPAQUE_TEMP])
+        self.assertEqual(len(d["events"]),3)
+        self.assertEqual(d["merged_events"],0)
+        self.assertEqual(d["speech_segments"][0]["event_indices"],[0,2])
+        self.assertEqual(d["speech_segments"][0]["status_indices"],[0,2])
+        self.assertIn("2 diagnostics distincts",d["response"])
+        self.assertEqual(d["response"].count("Mon contrôleur Orin signale une erreur de jtop"),1)
+        self.assertNotIn("SECRET",d["response"])
+
+    def test_opaque_different_levels_are_not_combined(self):
+        d=self.engine.synthesize([JTOP_OPAQUE_POWER,dict(JTOP_OPAQUE_TEMP,severity="warn")])
+        self.assertEqual([s["event_indices"] for s in d["speech_segments"] if s["kind"]=="event"],[[0],[1]])
+        self.assertTrue(d["differing_jtop"])
+
+    def test_uncertainty_segment_references(self):
+        d=self.engine.synthesize([TEMP,UNKNOWN])
+        notes=[s for s in d["speech_segments"] if s["kind"]=="uncertainty"]
+        self.assertEqual(len(notes),1)
+        self.assertEqual(notes[0]["event_indices"],[1])
+        self.assertEqual(notes[0]["status_indices"],[0])
