@@ -156,3 +156,13 @@ Attendu : les 2 anciennes fausses acceptations disparaissent, les
 nouvelles descriptions sont correctement sélectionnées (à mesurer
 avec le modèle réel). Aucune activation du corpus V2 ni modification
 du SBE, du moteur de production ou de l'environnement AIML.
+
+### Clôture sur Qbo
+
+146 tests réussis, 408/408 contrats synthétiques, 214 requêtes sémantiques :
+80 sélections correctes (65/69 techniques, 15/44 dialogue), 33 abstentions
+positives, 91 abstentions correctes et 10 actions bloquées ; aucune sélection
+erronée ni acceptation indue. Les deux erreurs historiques sont corrigées,
+les 200 autres décisions inchangées. Les 12 nouveaux cas passent (5/5
+ descriptions, 7/7 rejets). Génération, modèle, empreintes et référentiels
+inchangés. Validation de l'expérience, non activation en production.
