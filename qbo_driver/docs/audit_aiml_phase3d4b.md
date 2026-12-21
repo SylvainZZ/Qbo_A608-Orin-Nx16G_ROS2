@@ -103,3 +103,17 @@ Analyser le rapport par familles et les transitions, particulièrement
 les refus et confusions de champs. Aucun déploiement des données V2
 avant validation et audit des autres familles (diagnostics, actions,
 explications).
+
+### Correctif d'exécution après premier retour Qbo
+
+Les 142 tests initiaux ont été validés sur Qbo. Le premier lancement
+du banc réel a révélé une concaténation de fixtures tuple/list,
+après l'encodage des passages. La liste ordonnée des cas et des labels
+est désormais assemblée avant le chargement du modèle et réutilisée
+dans l'encodage, les deux classements et le calcul de l'empreinte.
+
+Un test de bout en bout avec embeddings synthétiques exerce
+`run()`, les 202 requêtes, les deux banques, la comparaison, la
+sérialisation JSON et l'intégrité de la génération. Résultat local :
+143 tests, 141 réussis et deux ignorés (ROS/FAISS). Ce test ne mesure
+pas la qualité du modèle réel, qui reste à valider sur Qbo.
