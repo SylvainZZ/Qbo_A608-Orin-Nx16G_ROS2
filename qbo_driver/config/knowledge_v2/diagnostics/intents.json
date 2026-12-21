@@ -1072,7 +1072,7 @@
         "message": "OK"
       },
       "response_variants": [
-        "Mon diagnostic Orin de alimentation ne signale pas de défaut."
+        "Mon diagnostic d’alimentation Orin ne signale pas de défaut."
       ]
     },
     {
@@ -1116,7 +1116,7 @@
         "message": "OK"
       },
       "response_variants": [
-        "Mon diagnostic Orin de températures ne signale pas de défaut."
+        "Mon diagnostic des températures Orin ne signale pas de défaut."
       ]
     },
     {
@@ -1138,7 +1138,7 @@
         "message": "OK"
       },
       "response_variants": [
-        "Mon diagnostic Orin de ressources et ventilation ne signale pas de défaut."
+        "Mon diagnostic des ressources et de la ventilation Orin ne signale pas de défaut."
       ]
     },
     {
@@ -1160,7 +1160,7 @@
         "message": "OK"
       },
       "response_variants": [
-        "Mon diagnostic Orin de réseau ne signale pas de défaut."
+        "Mon diagnostic réseau Orin ne signale pas de défaut."
       ]
     },
     {
@@ -1204,7 +1204,7 @@
         "message": "OK"
       },
       "response_variants": [
-        "Mon diagnostic Orin de stockage ne signale pas de défaut."
+        "Mon diagnostic de stockage Orin ne signale pas de défaut."
       ]
     },
     {
@@ -1226,7 +1226,7 @@
         "message": "OK"
       },
       "response_variants": [
-        "Mon diagnostic Orin de système ne signale pas de défaut."
+        "Mon diagnostic système Orin ne signale pas de défaut."
       ]
     },
     {
@@ -1403,7 +1403,7 @@
       },
       "response_variants": [
         "La vérification du routage de mon microphone n’est plus assez récente.",
-        "Je ne dispose plus d’une vérification récente de la route audio."
+        "Je ne dispose plus d’une vérification récente du routage de mon microphone."
       ]
     },
     {
