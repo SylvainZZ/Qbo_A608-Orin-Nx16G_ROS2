@@ -20,7 +20,7 @@ def _result(reason, **fields):
     return dict(reason=reason, response=None, statuses=[], events=[],
                 received_count=0, unique_count=0, duplicates=0,
                 merged_events=0, unknown_count=0, severity_counts={},
-                uncertain=False) | fields
+                uncertain=False, speech_segments=[]) | fields
 
 
 def _parse_status(value):
@@ -39,11 +39,100 @@ def _parse_status(value):
     return identity, level, message
 
 
-def _count_phrase(counts):
-    parts = [f"{counts[level]} état" + ("s" if counts[level] > 1 else "")
-             + f" au niveau {label}" for level, label in LEVEL_LABELS.items()
-             if counts[level]]
-    return ", ".join(parts[:-1]) + " et " + parts[-1] if len(parts) > 1 else parts[0]
+def _unknown_phrase(level, count):
+    """Describe the emitted level, not an interpretation of the unknown message."""
+    singular = {
+        "ok": "Un diagnostic indique un état normal, mais je ne connais pas la signification précise de son message.",
+        "warn": "Un diagnostic signale un avertissement dont je ne connais pas la signification.",
+        "error": "Un diagnostic signale une erreur que je ne suis pas en mesure d’identifier précisément.",
+        "stale": "Un diagnostic indique que des informations ne sont plus à jour, sans que je puisse préciser lesquelles.",
+    }
+    plural = {
+        "ok": "indiquent un état normal, mais je ne connais pas la signification précise de leurs messages.",
+        "warn": "signalent des avertissements dont je ne connais pas la signification.",
+        "error": "signalent des erreurs que je ne suis pas en mesure d’identifier précisément.",
+        "stale": "indiquent que des informations ne sont plus à jour, sans que je puisse préciser lesquelles.",
+    }
+    return singular[level] if count == 1 else f"{count} diagnostics " + plural[level]
+
+
+PAN_REGISTER = "diagnostic.head_pan_joint.register"
+TILT_REGISTER = "diagnostic.head_tilt_joint.register"
+
+
+def _speech_segments(statuses, events):
+    """Presentation only. The technical events and provenance are left intact.
+
+    Equal events from the same hardware and with equal levels/values may share
+    a spoken segment at the first occurrence. A specific audited pair of
+    adjacent pan/tilt register errors is also formulated together. Unknown
+    reports never join recognized events.
+    """
+    units, seen, equal, unknown = [], set(), {}, {}
+    for ref, status in enumerate(statuses):
+        if not status["event_indices"]:
+            level = status["severity"]
+            if level not in unknown:
+                unknown[level] = dict(kind="unknown", level=level,
+                                      event_indices=[], status_indices=[])
+                units.append(unknown[level])
+            unknown[level]["status_indices"].append(ref)
+        for i in status["event_indices"]:
+            if i in seen:
+                continue
+            seen.add(i)
+            e = events[i]
+            hardware = tuple(sorted({canonical(statuses[j]["key"].split("|")[0])
+                                     for j in e["status_indices"]}))
+            token = (hardware, e["intent_id"], tuple(e["possible_levels"]),
+                     e["value"], e["unit"], e["response"])
+            if token not in equal:
+                equal[token] = dict(kind="event", event_indices=[], status_indices=[])
+                units.append(equal[token])
+            unit = equal[token]
+            unit["event_indices"].append(i)
+            unit["status_indices"].extend(e["status_indices"])
+
+    def axis(unit):
+        if unit["kind"] != "event" or len(unit["event_indices"]) != 1:
+            return None
+        e = events[unit["event_indices"][0]]
+        if (e["intent_id"] in (PAN_REGISTER, TILT_REGISTER)
+                and e["possible_levels"] == ["error"]
+                and e["value"] is None and e["unit"] is None
+                and all(canonical(statuses[j]["key"].split("|")[0]) == "qbo_dynamixel"
+                        for j in e["status_indices"])):
+            return e["intent_id"]
+        return None
+
+    segments = []
+    pos = 0
+    while pos < len(units):
+        u = units[pos]
+        indices = u["event_indices"]
+        refs = sorted(set(u["status_indices"]))
+        if u["kind"] == "unknown":
+            text = _unknown_phrase(u["level"], len(refs))
+        elif (pos+1 < len(units) and
+              {axis(u), axis(units[pos+1])} == {PAN_REGISTER, TILT_REGISTER}):
+            pos += 1
+            other = units[pos]
+            indices = indices + other["event_indices"]
+            refs = sorted(set(refs + other["status_indices"]))
+            text = "Mes deux servomoteurs de tête présentent une erreur de lecture de registre."
+        else:
+            e = events[indices[0]]
+            text = e["response"]
+            if len(indices) > 1:
+                if e["intent_id"] == "diagnostic.orin_jtop.error":
+                    text = (f"Mon contrôleur Orin signale une erreur de jtop dans {len(refs)} diagnostics distincts. "
+                            "Je ne peux pas en préciser la cause.")
+                else:
+                    text += f" Cette information figure dans {len(refs)} diagnostics distincts."
+        segments.append(dict(kind=u["kind"], text=text, event_indices=indices,
+                             status_indices=refs))
+        pos += 1
+    return segments
 
 
 class DiagnosticSynthesis:
@@ -115,35 +204,26 @@ class DiagnosticSynthesis:
                         shared[token] = i
                 status["event_indices"].append(i)
 
-        # The level counts are counts of unique *statuses*, never fault counts.
-        # Keep the caller's order, with no autonomous priority or suppression.
-        parts = []
-        if n > 1:
-            parts.append("J’ai reçu " + _count_phrase(counts) + ".")
-        seen = set()
-        announced_unknown = set()
-        for status in statuses:
-            if not status["event_indices"]:
-                level = status["severity"]
-                if level not in announced_unknown:
-                    count = unknown[level]
-                    label = "un diagnostic" if count == 1 else f"{count} diagnostics"
-                    parts.append("Je ne peux pas interpréter " + label + " au niveau "
-                                 + LEVEL_LABELS[level] + ".")
-                    announced_unknown.add(level)
-            for i in status["event_indices"]:
-                if i not in seen:
-                    parts.append(events[i]["response"])
-                    seen.add(i)
-        uncertain = any(len(e["possible_levels"]) > 1 for e in events)
+        # No mandatory status count in speech; the counters remain structured.
+        segments = _speech_segments(statuses, events)
+        ambiguous = [i for i,e in enumerate(events) if len(e["possible_levels"]) > 1]
+        uncertain = bool(ambiguous)
         if uncertain:
-            parts.append("Le niveau exact de certains éléments des diagnostics composés reste indéterminé.")
+            segments.append(dict(kind="uncertainty",
+                text="Le niveau exact de certains éléments des diagnostics composés reste indéterminé.",
+                event_indices=ambiguous,
+                status_indices=sorted({j for i in ambiguous for j in events[i]["status_indices"]})))
         differing_jtop = len(jtop_states) > 1
         if differing_jtop:
-            parts.append("Les indications de jtop diffèrent selon les diagnostics reçus.")
+            indices = [i for i,e in enumerate(events)
+                       if e["intent_id"].startswith("diagnostic.orin_jtop.")]
+            segments.append(dict(kind="jtop_disagreement",
+                text="Les indications de jtop diffèrent selon les diagnostics reçus.",
+                event_indices=indices,
+                status_indices=sorted({j for i in indices for j in events[i]["status_indices"]})))
         unknown_count = sum(unknown.values())
         reason = "unrecognized" if not events else "partial" if unknown_count else "matched"
-        return _result(reason, response=" ".join(parts), statuses=statuses,
+        return _result(reason, response=" ".join(x["text"] for x in segments), speech_segments=segments, statuses=statuses,
                        events=events, received_count=n, unique_count=len(unique),
                        duplicates=n-len(unique),
                        merged_events=sum(len(s["event_indices"]) for s in statuses)-len(events),
