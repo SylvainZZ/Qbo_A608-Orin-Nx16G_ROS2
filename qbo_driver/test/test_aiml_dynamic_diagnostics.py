@@ -36,6 +36,7 @@ class DynamicDiagnosticsTests(unittest.TestCase):
         e = self.r.resolve(ORIN+"Temp",b"\x02","High CPU temperature: 85.2").events[0]
         self.assertEqual((e.value,e.unit),("85.2","°C"))
         self.assertIn("85,2",e.response)
+        self.assertNotIn(":",e.response)
 
     def test_aggregate_max(self):
         msg="High CPU temperature: 85.2; High GPU temperature: 66.0"
