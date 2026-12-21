@@ -22,21 +22,25 @@ class PulseCapture:
         self.pid = str(os.getpid() if pid is None else pid)
 
     def _run(self, *args):
+        # PulseAudio 15 can emit locale-dependent decimal separators in JSON.
+        # Keep the robot's locale and PulseAudio connection settings unchanged.
+        env = os.environ.copy()
+        env["LC_ALL"] = "C"
         try:
             return subprocess.run(
-                ["pactl", *args], capture_output=True, text=True,
-                check=True, timeout=1.5).stdout
-        except (OSError, subprocess.SubprocessError) as exc:
+                ["pactl", *args], capture_output=True, encoding="utf-8",
+                env=env, check=True, timeout=1.5).stdout
+        except (OSError, subprocess.SubprocessError, UnicodeError) as exc:
             raise AudioRouteError(f"PulseAudio unavailable: {exc}") from exc
 
     def _list(self, kind):
         try:
             result = json.loads(self._run("--format=json", "list", kind))
-            if not isinstance(result, list):
-                raise ValueError("expected list")
+            if not isinstance(result, list) or not all(isinstance(item, dict) for item in result):
+                raise ValueError("expected list of objects")
             return result
         except (ValueError, TypeError) as exc:
-            raise AudioRouteError(f"Invalid PulseAudio {kind} response") from exc
+            raise AudioRouteError(f"Invalid PulseAudio {kind} response: {exc}") from exc
 
     def _expected(self, sources):
         matches = [s for s in sources
