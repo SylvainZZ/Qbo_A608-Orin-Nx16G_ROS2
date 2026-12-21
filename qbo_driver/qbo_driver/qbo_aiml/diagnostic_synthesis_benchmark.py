@@ -53,16 +53,16 @@ def cases():
         case("too_many", [LOW]*(MAX_STATUSES+1), reason="batch_too_large"),
         case("single", [LOW], [a], contains=["batterie est faible"], counts={"warn":1}),
         case("two_axes", [PAN_ERR,TILT_ERR], [b, dict(c,status_indices=[1])], counts={"error":2},
-             contains=["horizontal","vertical"]),
+             contains=["Mes deux servomoteurs de tête présentent une erreur de lecture de registre."], speech_groups=[[0,1]]),
         case("mixed_domains", [LOW,PAN_ERR,SENS_OK], [a,dict(b,status_indices=[1]),event("sensors.front_floor","ok",refs=(2,))],
              contains=["batterie est faible","horizontal","arrière est désactivée"], counts={"ok":1,"warn":1,"error":1}),
         case("partial", [UNKNOWN,LOW], [dict(a,status_indices=[1])], reason="partial", unknown=1,
-             contains=["ne peux pas interpréter","batterie est faible"], counts={"warn":1,"error":1}),
-        case("unknown_only", [UNKNOWN], reason="unrecognized", unknown=1, contains=["ne peux pas interpréter"]),
-        case("unknown_ok", [dict(UNKNOWN,severity="ok")], reason="unrecognized", unknown=1, contains=["niveau normal"]),
-        case("unknown_stale", [dict(UNKNOWN,severity="stale")], reason="unrecognized", unknown=1, contains=["données périmées"]),
+             contains=["signale une erreur que je ne suis pas en mesure d’identifier précisément","batterie est faible"], counts={"warn":1,"error":1}),
+        case("unknown_only", [UNKNOWN], reason="unrecognized", unknown=1, contains=["signale une erreur que je ne suis pas en mesure d’identifier précisément"]),
+        case("unknown_ok", [dict(UNKNOWN,severity="ok")], reason="unrecognized", unknown=1, contains=["indique un état normal, mais je ne connais pas la signification précise"]),
+        case("unknown_stale", [dict(UNKNOWN,severity="stale")], reason="unrecognized", unknown=1, contains=["informations ne sont plus à jour"]),
         case("unknown_group", [UNKNOWN,dict(UNKNOWN,key="Other|other")], reason="unrecognized", unknown=2,
-             contains=["2 diagnostics au niveau erreur"], counts={"error":2}),
+             contains=["2 diagnostics signalent des erreurs"], counts={"error":2}),
         case("duplicate", [LOW,LOW,dict(LOW,severity=1,key=BAT.upper())], [a], duplicates=2, counts={"warn":1}, indices=[[0,1,2]]),
         case("conflict", [LOW,dict(LOW,severity="ok",message="Battery Controller: Battery OK")],
              reason="conflicting_status"),
@@ -82,7 +82,9 @@ def cases():
         case("differing_jtop", [JTOP_POWER,JTOP_WAIT], [j,event("orin_jtop.waiting","warn",refs=(1,))],
              uncertain=True, contains=["diffèrent"]),
         case("opaque_not_merged", [JTOP_OPAQUE_POWER,JTOP_OPAQUE_TEMP],
-             [event("orin_jtop.error","error"),event("orin_jtop.error","error",refs=(1,))], merged=0),
+             [event("orin_jtop.error","error"),event("orin_jtop.error","error",refs=(1,))], merged=0,
+             speech_groups=[[0,1]], once=["Mon contrôleur Orin signale une erreur de jtop"],
+             contains=["dans 2 diagnostics distincts","Je ne peux pas en préciser la cause."]),
         case("wrong_severity", [dict(LOW,severity="error"),PAN_ERR], [dict(b,status_indices=[1])],
              reason="partial", unknown=1),
         case("malformed_composite", [dict(TEMP,message="High CPU temperature: 85.2; SECRET"),LOW],
@@ -90,8 +92,50 @@ def cases():
         case("opaque_audio", [TTS_FAIL,MIC], [event("tts.paplay_exit","error"),event("listen.mic_missing","error",refs=(1,))]),
         case("no_inference_from_ok", [SENS_OK], [event("sensors.front_floor","ok")], contains=["arrière est désactivée"]),
         case("max_batch", [status(f"Other|sensor{i}", "warn", "SECRET") for i in range(MAX_STATUSES)],
-             reason="unrecognized", unknown=MAX_STATUSES, counts={"warn":MAX_STATUSES}),
+             reason="unrecognized", unknown=MAX_STATUSES, counts={"warn":MAX_STATUSES}, contains=["16 diagnostics signalent des avertissements"]),
     ]
+    # Speech-only regression cases with explicit independent expectations.
+    for level, phrase in (
+        ("ok", "2 diagnostics indiquent un état normal"),
+        ("warn", "2 diagnostics signalent des avertissements"),
+        ("error", "2 diagnostics signalent des erreurs"),
+        ("stale", "2 diagnostics indiquent que des informations ne sont plus à jour"),
+    ):
+        rows.append(case("unknown_plural_"+level,
+                         [dict(UNKNOWN,severity=level),dict(UNKNOWN,key="Other|other",severity=level)],
+                         reason="unrecognized", unknown=2, counts={level:2}, contains=[phrase]))
+    rows.extend([
+        case("unknown_warn", [dict(UNKNOWN,severity="warn")], reason="unrecognized", unknown=1,
+             contains=["signale un avertissement dont je ne connais pas la signification"]),
+        case("unknown_mixed_levels", [dict(UNKNOWN,severity="ok"),dict(UNKNOWN,key="Other|other",severity="error")],
+             reason="unrecognized", unknown=2, counts={"ok":1,"error":1},
+             contains=["indique un état normal","signale une erreur"]),
+        case("unknown_duplicate", [UNKNOWN,UNKNOWN], reason="unrecognized", unknown=1, duplicates=1,
+             contains=["Un diagnostic signale une erreur"], counts={"error":1}),
+        case("pan_tilt_reverse", [TILT_ERR,PAN_ERR], [c,dict(b,status_indices=[1])],
+             speech_groups=[[0,1]], contains=["Mes deux servomoteurs de tête"]),
+        case("pan_tilt_separated", [PAN_ERR,LOW,TILT_ERR], [b,dict(a,status_indices=[1]),dict(c,status_indices=[2])],
+             speech_groups=[[0],[1],[2]], contains=["horizontal","vertical"], absent=["Mes deux servomoteurs"]),
+        case("pan_tilt_different_issue", [PAN_ERR,dict(TILT_ERR,message="Unsupported or unknown joint mode")],
+             [b,event("head_tilt_joint.mode","error",refs=(1,))], speech_groups=[[0],[1]],
+             contains=["horizontal","vertical"], absent=["Mes deux servomoteurs"]),
+        case("opaque_separated", [JTOP_OPAQUE_POWER,LOW,JTOP_OPAQUE_TEMP],
+             [event("orin_jtop.error","error"),dict(a,status_indices=[1]),event("orin_jtop.error","error",refs=(2,))],
+             speech_groups=[[0,2],[1]], merged=0, once=["Mon contrôleur Orin signale une erreur de jtop"],
+             contains=["2 diagnostics distincts","batterie est faible"]),
+        case("opaque_different_levels", [JTOP_OPAQUE_POWER,dict(JTOP_OPAQUE_TEMP,severity="warn")],
+             [event("orin_jtop.error","error"),event("orin_jtop.error","warn",refs=(1,))],
+             merged=0, speech_groups=[[0],[1]], uncertain=True, absent=["2 diagnostics distincts"]),
+        case("three_opaque_reports", [JTOP_OPAQUE_POWER,JTOP_OPAQUE_TEMP,
+             status(ORIN+"System","error","Jtop: SECRET three")],
+             [event("orin_jtop.error","error"),event("orin_jtop.error","error",refs=(1,)),
+              event("orin_jtop.error","error",refs=(2,))],
+             merged=0, speech_groups=[[0,1,2]], contains=["3 diagnostics distincts"],
+             once=["Mon contrôleur Orin signale une erreur de jtop"]),
+        case("all_ok_restriction", [SENS_OK,status(BAT,"ok","Battery Controller: Battery OK")],
+             [event("sensors.front_floor","ok"),event("battery.ok","ok",refs=(1,))],
+             contains=["arrière est désactivée","ne signale pas de défaut"], counts={"ok":2}),
+    ])
     for name,bad in (
         ("wrong_type",None), ("missing_field",{"key":BAT,"severity":"warn"}),
         ("extra_field",dict(LOW,response="SECRET")), ("invalid_level",dict(LOW,severity=True)),
@@ -109,8 +153,11 @@ def cases():
     for x,y in permutations(samples,2):
         if x[0]["key"] == y[0]["key"]:
             continue
+        grouped = {x[1],y[1]} == {"head_pan_joint.register","head_tilt_joint.register"}
         rows.append(case("ordered_pair", [x[0],y[0]],
-                         [event(x[1],x[2]),event(y[1],y[2],refs=(1,))]))
+                         [event(x[1],x[2]),event(y[1],y[2],refs=(1,))],
+                         speech_groups=[[0,1]] if grouped else [[0],[1]],
+                         contains=["Mes deux servomoteurs de tête"] if grouped else []))
     return rows
 
 
@@ -124,7 +171,8 @@ def run(args):
         checks=row["checks"]
         response=result["response"] or ""
         passed=(actual==row["expected"] and result["reason"]==row["reason"]
-                and ":" not in response and "SECRET" not in response)
+                and ":" not in response and "SECRET" not in response
+                and "J’ai reçu" not in response)
         for key, field in (("duplicates","duplicates"),("unknown","unknown_count"),
                            ("merged","merged_events"),("counts","severity_counts"),
                            ("uncertain","uncertain")):
@@ -133,14 +181,29 @@ def run(args):
             passed=passed and [s["indices"] for s in result["statuses"]]==checks["indices"]
         passed=passed and all(s in response for s in checks.get("contains",[]))
         passed=passed and all(response.count(s)==1 for s in checks.get("once",[]))
+        passed=passed and all(s not in response for s in checks.get("absent",[]))
         if row["reason"] in ("matched","partial","unrecognized"):
             passed=passed and bool(response)
             passed=passed and sorted(i for s in result["statuses"] for i in s["indices"])==list(range(len(row["batch"])))
             passed=passed and all(i in result["statuses"][j]["event_indices"]
                                   for i,e in enumerate(result["events"]) for j in e["status_indices"])
-            passed=passed and all(e["response"] in response for e in result["events"])
+            segments=result["speech_segments"]
+            spoken=[s for s in segments if s["kind"]=="event"]
+            unknown=[s for s in segments if s["kind"]=="unknown"]
+            passed=passed and response==" ".join(s["text"] for s in segments)
+            passed=passed and sorted(i for s in spoken for i in s["event_indices"])==list(range(len(actual)))
+            passed=passed and sorted(i for s in unknown for i in s["status_indices"])==[
+                i for i,s in enumerate(result["statuses"]) if not s["event_indices"]]
+            passed=passed and all(s["status_indices"]==sorted({j for i in s["event_indices"]
+                          for j in result["events"][i]["status_indices"]}) for s in spoken)
+            passed=passed and all(s["text"]==result["events"][s["event_indices"][0]]["response"]
+                          for s in spoken if len(s["event_indices"])==1)
+            if "speech_groups" in checks:
+                passed=passed and [s["event_indices"] for s in spoken]==checks["speech_groups"]
+            else:
+                passed=passed and all(len(s["event_indices"])==1 for s in spoken)
         else:
-            passed=passed and result["response"] is None and not result["statuses"]
+            passed=passed and result["response"] is None and not result["statuses"] and not result["speech_segments"]
         results.append(dict(row,actual=result,passed=bool(passed)))
     return dict(total=len(results),passed=sum(r["passed"] for r in results),cases=results)
 
