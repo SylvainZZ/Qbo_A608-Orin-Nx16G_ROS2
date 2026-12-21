@@ -94,3 +94,30 @@ non nul en cas d'échec. Sans --json, résumé lisible sur le terminal.
   La séparation route/événement/sévérité pourra servir au futur audit
   qbo_home_intent, mais une commande domotique conserve sa validation
   d'intention, son autorisation et sa confirmation d'exécution propres.
+
+## Validation Qbo — 21 décembre 2026
+
+73/73 tests réussis. Rapport aiml_phase3d1.json : 15/15 scénarios,
+10/10 événements connus, 5/5 abstentions, 46 entrées, 92 variantes,
+105 clés, zéro collision, 202/202 contrôles positifs, 404/404 rejets
+pour sévérité erronée, aucune erreur de couverture. Les 13 empreintes
+SHA-256 QA concordent avec les fichiers GitHub de la branche.
+Génération 3743a7a246534050a1d29ca3c0fb1231 et fixture inchangées.
+Construction 6,253 ms ; 15 résolutions 0,525 ms (environ 35 µs chacune,
+hors ROS/TTS, mesure ponctuelle). Comparaison 15/15 identique au CLS
+anglais sur cette fixture, sans embeddings ni FAISS.
+
+Décision : fusion de l'expérience, sans basculer le contrôleur ROS.
+Avant activation, revoir les anciens diagnostics et les formulations
+avec les contrôleurs audités : batterie PC Off (état remonté et non
+certitude physique), torque idle (information normale, annonce gérée
+par SBE), nouvelles sévérités réellement émises, puissance AX non
+mesurable, capteurs, Orin, Listen, TTS, puis QBoard2. Prévoir un inventaire
+contractuel des messages, niveaux, routes, variantes et réponses,
+avec un jeu inédit et des tests de non-régression. Toute évolution du
+corpus impliquera une reconstruction contrôlée de la génération FAISS,
+pas une modification silencieuse. Les phrases restent inchangées ici.
+
+Phase suivante : lectures techniques expérimentales avec sélection de
+l'intention séparée de la validation des valeurs, de leur origine, de
+leurs unités et de leur fraîcheur. Venv AIML et SBE inchangés.
