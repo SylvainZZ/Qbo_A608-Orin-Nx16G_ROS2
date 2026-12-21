@@ -125,3 +125,19 @@ avant revue du rapport, notamment des erreurs de sélection.
 Tests locaux : 112 exécutés, 110 OK, 2 ignorés (dépendances ROS/FAISS
 du banc local absentes). Attendu sur Qbo : 112 tests, avec les deux tests
 d'intégration disponibles si les dépendances existantes sont présentes.
+
+## Validation sur Qbo — 21 décembre 2026
+
+112 tests OK confirmés par Sylvain. Rapport aiml_phase3d3b.json :
+
+| Ensemble | Technique | Conversation | Actions bloquées | Sans cible rejetés | Sélections erronées |
+|---|---:|---:|---:|---:|---:|
+| Conception (77) | 24/28 | 2/16 | 6/6 | 27/27 | 0 |
+| Validation inédite (61) | 24/24 | 4/8 | 4/4 | 25/25 | 0 |
+| Total (138) | 48/52 | 6/24 | 10/10 | 52/52 | 0 |
+
+Sur les 24 lectures inédites, le classement brut trouve 21 cibles en tête ; la sélection métier en récupère 24. Les vitesses de translation et rotation odométrique étaient toutes deux au rang 4. Sur les 8 conversations inédites, 7 cibles étaient en tête et 4 ont été sélectionnées ; les 4 abstentions portent sur la marge. Ne pas fusionner des intentions réellement distinctes (aimer et observer les animaux, par exemple). Aucun faux choix observé sur ce jeu fini, sans garantie de généralisation.
+
+Génération 3743a7a246534050a1d29ca3c0fb1231, corpus, catalogue et fichiers du modèle identiques à 3D.3A ; pointeur/manifeste inchangés. Validation SHA256 ec8630e673d7a6d41983903630eca0435b09d316b021c86735746ab9dcbe42d6. CPU : chargement 2.209 s, passages 6.160 s, requêtes 7.557 s (138 requêtes). Aucune télémétrie réelle, réponse ou action exécutée.
+
+Décision : clôture de la phase expérimentale, sans activation production. Phase 3D.4A : corpus conversationnel V2 séparé, identifiants canoniques, provenance complète, regroupements justifiés, évaluation comparative sans toucher à l'AIML actif ni au SBE.
