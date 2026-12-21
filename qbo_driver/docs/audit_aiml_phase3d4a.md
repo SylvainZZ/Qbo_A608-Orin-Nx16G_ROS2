@@ -123,3 +123,9 @@ Pas de mesure du modèle sur le nouveau corpus avant retour de Qbo.
 Revoir le rapport avant merge, notamment toute régression technique
 ou fausse acceptation, et les regroupements éditoriaux. 3D.4B :
 contrats des lectures techniques sans activation du corpus V2.
+
+## Validation Qbo — 21 décembre 2026
+
+126 tests OK. Rapport aiml_phase3d4a.json : sur les 138 requêtes de non-régression, 48/52 lectures techniques correctes dans les deux banques, dialogues 6/24 -> 8/24, 10/10 actions bloquées et 52/52 demandes sans cible rejetées. Les 54 sélections correctes historiques sont conservées et 2 abstentions deviennent correctes (conversation.reflection et conversation.learning). Aucun changement défavorable observé. Dialogues en première position : 17/24 -> 19/24. Sur les 36 nouvelles requêtes : 7/20 dialogues sélectionnés, 13 abstentions, 16/16 demandes sans cible rejetées, aucune erreur observée. 16/20 cibles dialogiques en tête ; 10 abstentions par marge et 3 par soutien lexical/thématique insuffisant. La difficulté de conversation demeure ; exactitude des réponses textuelles non évaluée.
+
+Total V2 : 174 requêtes, 63 bonnes sélections, 33 abstentions positives, 10 actions bloquées et 68 rejets sans cible. Corpus historique, modèle, génération 3743a7a246534050a1d29ca3c0fb1231, politique, pointeur et manifeste inchangés. Catalogue V2 SHA256 1c48b50d9ff302fea456228fee7f7aa8ad4685b50c430a6bcc83b57bd85eff07. Temps CPU chargement 2.202 s, passages 6.843 s, requêtes 9.591 s. Pas d'activation production. Décision : clôture de 3D.4A et passage à 3D.4B, référentiel technique. Ne pas assouplir les marges sur ce jeu fini ; améliorer ultérieurement les concepts de conversation et tester sur des formulations inédites.
