@@ -60,8 +60,10 @@ class TechnicalKnowledgeTests(unittest.TestCase):
         args=SimpleNamespace(data_dir=DATA,knowledge_dir=ROOT/"knowledge_v2"/"conversation",technical_dir=TECH)
         _,k,b,c,qs,labels=prepare(args)
         self.assertEqual(len(qs),174)
-        self.assertEqual(len(CASES),28)
+        self.assertEqual(len(CASES),40)
         self.assertEqual(len(qs),len(labels))
+        self.assertEqual(benchmark.kb.digest((*qs,*CASES[:28])),
+                         "9c8d4f304e69c511393a42083590314e045a4680a904dd7275e0dda8b1293aa5")
         self.assertEqual([p for p in b if p.family not in ("technical","legacy_read")],
                          [p for p in c if p.family not in ("technical","legacy_read")])
         self.assertEqual({p.candidate_id for p in c if p.family=="technical"},set(tr.FIELDS))
@@ -103,17 +105,17 @@ class TechnicalKnowledgeTests(unittest.TestCase):
                  patch.dict(os.environ,{}),patch.object(benchmark.kb,"encode_both",side_effect=fake_encode):
                 report=benchmark.run(args)
             self.assertEqual(len(calls),2)
-            self.assertEqual(len(calls[1]),202)
-            self.assertEqual(calls[1][-28:],["query: "+c["query"] for c in CASES])
-            self.assertEqual((report["regression_count"],report["heldout_count"]),(174,28))
+            self.assertEqual(len(calls[1]),214)
+            self.assertEqual(calls[1][-40:],["query: "+c["query"] for c in CASES])
+            self.assertEqual((report["regression_count"],report["heldout_count"]),(174,40))
             self.assertEqual(report["contract"]["total"],408)
             self.assertTrue(report["contract"]["passed"])
             for bank in ("baseline","candidate"):
-                self.assertEqual(report[bank]["summary"]["all"]["cases"],202)
-                self.assertEqual(len(report[bank]["cases"]),202)
-                self.assertEqual([r["target_ids"] for r in report[bank]["cases"][-28:]],
-                                 [[f] for _,f in benchmark.POSITIVE]+[[] for _ in benchmark.NEGATIVE])
-            self.assertEqual(len(report["comparison"]["cases"]),202)
+                self.assertEqual(report[bank]["summary"]["all"]["cases"],214)
+                self.assertEqual(len(report[bank]["cases"]),214)
+                self.assertEqual([r["target_ids"] for r in report[bank]["cases"][-40:]],
+                                 [[c["target"]] if c["target"] is not None else [] for c in CASES])
+            self.assertEqual(len(report["comparison"]["cases"]),214)
             self.assertTrue(report["pointer_and_manifest_unchanged"])
             self.assertEqual((pointer.read_bytes(),manifest.read_bytes()),before)
             json.dumps(report,ensure_ascii=False,allow_nan=False)
