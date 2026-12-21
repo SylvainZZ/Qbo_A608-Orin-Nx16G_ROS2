@@ -50,6 +50,33 @@ CASES = [dict(group="technical_new", query=q, family="technical", domain=f.split
          for q,f in POSITIVE] + [dict(group="unsupported_new", query=q, family=None, domain=None, target=None)
                                 for q in NEGATIVE]
 
+# New independent variants after the initial Qbo report. Append them rather
+# than edit/reorder the original 202 queries: preserve regression comparability.
+CHARGE_MODE_POSITIVE = (
+    "Qbo, donne le libellé de ton mode de charge.",
+    "Quelle description correspond à ton régime de recharge ?",
+    "Indique en toutes lettres ton mode de recharge.",
+    "Quel mode de charge indiques-tu actuellement ?",
+    "Dis-moi dans quel mode de charge tu fonctionnes.",
+)
+CHARGE_MODE_NEGATIVE = (
+    "Quel est le chiffre associé à ton mode de charge ?",
+    "Indique la valeur brute de ton régime de recharge.",
+    "Donne le numéro de ton mode de recharge.",
+    "Quel identifiant numérique représente ton mode de charge ?",
+    "Qbo, indique ton mode de charge sous forme de code.",
+    "Quelle est la valeur de ton mode de charge ?",
+    "Quel est ton mode de charge, M1 ou M4 ?",
+)
+CASES += [
+    dict(group="charge_mode_text_new", query=q, family="technical",
+         domain="battery", target="battery.charge_mode") for q in CHARGE_MODE_POSITIVE
+] + [
+    dict(group="charge_mode_raw_new", query=q, family=None, domain=None, target=None)
+    for q in CHARGE_MODE_NEGATIVE
+]
+
+
 
 def contract_cases(knowledge):
     values = {fid:v for _,fid,v in CONTROLS}
@@ -130,7 +157,7 @@ def run(args):
     # Earlier fixtures are tuples, held-out fixtures may be lists. Combine once
     # before model loading so every stage uses identical order and labels.
     all_cases=(*cases,*CASES)
-    all_labels=[*labels,*({f} for _,f in POSITIVE),*(set() for _ in NEGATIVE)]
+    all_labels=[*labels,*({c["target"]} if c["target"] is not None else set() for c in CASES)]
     if len(all_cases)!=len(all_labels):
         raise ValueError("Case and label mismatch")
     contract=contract_cases(tech)
@@ -177,7 +204,7 @@ def run(args):
                 candidate_catalog=dict(passages=len(candidate),sha256=kb.digest([asdict(p) for p in candidate])),
                 regression_count=len(cases),heldout_count=len(CASES),fixture_sha256=kb.digest(all_cases),
                 baseline=old,candidate=new,comparison=kb.compare(old,new),pointer_and_manifest_unchanged=True,
-                note="Same experimental selector and model. Semantic selection is not authorization; no live values, response or action. Typed contract uses synthetic data.")
+                note="Same corrected experimental selector and model for both banks. Semantic selection is not authorization; no live values, response or action. Typed contract uses synthetic data.")
 
 
 def main():
