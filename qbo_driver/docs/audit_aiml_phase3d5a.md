@@ -143,7 +143,10 @@ de contrat avant une nouvelle tentative.
   105/105 essais ; 220 tests locaux, 218 réussis et 2 ignorés.
   Comparaison des 91 sorties techniques Qbo originales et locales
   révisées : égalité complète hors response et nouveau speech_segments.
-  La révision reste en attente de validation Qbo.
+  Validation finale Qbo confirmée par Sylvain : 220/220 tests et
+  105/105 scénarios (aiml_phase3d5a_final.json). Comparaison directe
+  des deux rapports Qbo par cas et lot : 91/91 résultats techniques
+  identiques, 72 réponses vocales modifiées, 14 nouveaux cas validés.
 - Non-régression : 707/707 statiques,
   630/630 wrapper, 329/329 dynamiques, 835/835 actions et 105/105
   formulations couvertes.
