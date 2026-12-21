@@ -1,0 +1,1617 @@
+{
+  "schema_version": 1,
+  "source_commit": "faa72dfed22a0f61fa637fbccad9125909835ec6",
+  "source_sha256": {
+    "qbo_arduqbo/src/controllers/base_controller.cpp": "ac622e5ff94cd01c9ed6e4dcb960f0678afbbaf98fc13ea82b265cb15cca4959",
+    "qbo_arduqbo/src/controllers/battery_controller.cpp": "e439af45c0ce385f132fd885904b91966f0df0ca590d2e3acfab4a77ccc2d534",
+    "qbo_arduqbo/src/controllers/dynamixel_controller.cpp": "b70c39cc857b7de0f46703be94d23eb704b09ba51502d5b83dff404e7c845912",
+    "qbo_arduqbo/src/controllers/imu_controller.cpp": "d2d353e7dd23b663c54f931cd7440e91df3991786b9b06bf78a41f23d51a7d26",
+    "qbo_arduqbo/src/controllers/lcd_controller.cpp": "966ec0b1c88c13ef764964051390ca17ae3c9f6122a06ed9a62a434d3f368e20",
+    "qbo_arduqbo/src/controllers/sensor_controller.cpp": "acf6bc73721c6b804ff09647519538593e27288869433532674d5f7622567fad",
+    "qbo_driver/qbo_driver/aiml.py": "26ceedf31e4dfb8f52b045e6d8bec37acc167545b7ce038c61752191552b05a4",
+    "qbo_driver/qbo_driver/hardwareOrinA608.py": "d17b7ebedd7b779cddeeced3b0bacb48bd0bba3ba28dbcd51bb4cb847431afd0",
+    "qbo_driver/qbo_driver/listen_segmentation.py": "2ca5d56bdfae2fb7ff4f20994197a049c9e0c0999b4379e8cc6fd128ee2c28e6",
+    "qbo_driver/qbo_driver/listen_whisper.py": "fbb507b830231fb284e34f40c91ce6acebf2290f1383e58fd0837820659985d6",
+    "qbo_driver/qbo_driver/tts_pico.py": "1b283fc7413f39e59b897b77e297fde42357d7c0b8fc35bc4619fb9f926fe652"
+  },
+  "intents": [
+    {
+      "id": "diagnostic.motor.motor_error",
+      "family": "diagnostic",
+      "domain": "motor",
+      "source": {
+        "hardware_id": "Qboard_1",
+        "status_names": [
+          "base_ctrl: Base Status"
+        ],
+        "code": "qbo_arduqbo/src/controllers/base_controller.cpp",
+        "lines": [
+          248
+        ]
+      },
+      "event": {
+        "severity": "error",
+        "message": "Motor error detected"
+      },
+      "response_variants": [
+        "Mon contrôleur de base signale une erreur moteur."
+      ]
+    },
+    {
+      "id": "diagnostic.motor.communication",
+      "family": "diagnostic",
+      "domain": "motor",
+      "source": {
+        "hardware_id": "Qboard_1",
+        "status_names": [
+          "base_ctrl: Base Status"
+        ],
+        "code": "qbo_arduqbo/src/controllers/base_controller.cpp",
+        "lines": [
+          248
+        ]
+      },
+      "event": {
+        "severity": "error",
+        "message": "Motor communication error"
+      },
+      "response_variants": [
+        "Mon contrôleur de base ne peut pas lire correctement l’état des moteurs."
+      ]
+    },
+    {
+      "id": "diagnostic.motor.command_communication",
+      "family": "diagnostic",
+      "domain": "motor",
+      "source": {
+        "hardware_id": "Qboard_1",
+        "status_names": [
+          "base_ctrl: Base Status"
+        ],
+        "code": "qbo_arduqbo/src/controllers/base_controller.cpp",
+        "lines": [
+          251
+        ]
+      },
+      "event": {
+        "severity": "error",
+        "message": "Motor command communication error; stop pending"
+      },
+      "response_variants": [
+        "La communication de la commande moteur a échoué. L’arrêt reste à confirmer."
+      ]
+    },
+    {
+      "id": "diagnostic.motor.stop_pending",
+      "family": "diagnostic",
+      "domain": "motor",
+      "source": {
+        "hardware_id": "Qboard_1",
+        "status_names": [
+          "base_ctrl: Base Status"
+        ],
+        "code": "qbo_arduqbo/src/controllers/base_controller.cpp",
+        "lines": [
+          254
+        ]
+      },
+      "event": {
+        "severity": "warn",
+        "message": "Stop awaiting acknowledgement"
+      },
+      "response_variants": [
+        "Mon contrôleur de base attend la confirmation de l’arrêt."
+      ]
+    },
+    {
+      "id": "diagnostic.motor.timeout",
+      "family": "diagnostic",
+      "domain": "motor",
+      "source": {
+        "hardware_id": "Qboard_1",
+        "status_names": [
+          "base_ctrl: Base Status"
+        ],
+        "code": "qbo_arduqbo/src/controllers/base_controller.cpp",
+        "lines": [
+          257
+        ]
+      },
+      "event": {
+        "severity": "warn",
+        "message": "Velocity command timeout; stop sent"
+      },
+      "response_variants": [
+        "La commande de vitesse a expiré. Mon contrôleur a envoyé une commande d’arrêt."
+      ]
+    },
+    {
+      "id": "diagnostic.motor.odometry",
+      "family": "diagnostic",
+      "domain": "motor",
+      "source": {
+        "hardware_id": "Qboard_1",
+        "status_names": [
+          "base_ctrl: Base Status"
+        ],
+        "code": "qbo_arduqbo/src/controllers/base_controller.cpp",
+        "lines": [
+          260
+        ]
+      },
+      "event": {
+        "severity": "warn",
+        "message": "Odometry read failed"
+      },
+      "response_variants": [
+        "Mon contrôleur de base signale un échec de lecture de l’odométrie.",
+        "La lecture de mon odométrie a échoué."
+      ]
+    },
+    {
+      "id": "diagnostic.motor.ok",
+      "family": "diagnostic",
+      "domain": "motor",
+      "source": {
+        "hardware_id": "Qboard_1",
+        "status_names": [
+          "base_ctrl: Base Status"
+        ],
+        "code": "qbo_arduqbo/src/controllers/base_controller.cpp",
+        "lines": [
+          263
+        ]
+      },
+      "event": {
+        "severity": "ok",
+        "message": "Base controller operational"
+      },
+      "response_variants": [
+        "Mon contrôleur de base ne signale pas de défaut."
+      ]
+    },
+    {
+      "id": "diagnostic.battery.communication",
+      "family": "diagnostic",
+      "domain": "battery",
+      "source": {
+        "hardware_id": "Qboard_3",
+        "status_names": [
+          "battery_ctrl: Battery Status"
+        ],
+        "code": "qbo_arduqbo/src/controllers/battery_controller.cpp",
+        "lines": [
+          59
+        ]
+      },
+      "event": {
+        "severity": "stale",
+        "message": "Battery Controller: No communication with the Qboard_3"
+      },
+      "response_variants": [
+        "Je ne reçois plus les informations du contrôleur de batterie."
+      ]
+    },
+    {
+      "id": "diagnostic.battery.pc_off",
+      "family": "diagnostic",
+      "domain": "battery",
+      "source": {
+        "hardware_id": "Qboard_3",
+        "status_names": [
+          "battery_ctrl: Battery Status"
+        ],
+        "code": "qbo_arduqbo/src/controllers/battery_controller.cpp",
+        "lines": [
+          114
+        ]
+      },
+      "event": {
+        "severity": "error",
+        "message": "Battery Controller: Power PC Off"
+      },
+      "response_variants": [
+        "Mon contrôleur de batterie signale que l’alimentation du PC est coupée."
+      ]
+    },
+    {
+      "id": "diagnostic.battery.empty",
+      "family": "diagnostic",
+      "domain": "battery",
+      "source": {
+        "hardware_id": "Qboard_3",
+        "status_names": [
+          "battery_ctrl: Battery Status"
+        ],
+        "code": "qbo_arduqbo/src/controllers/battery_controller.cpp",
+        "lines": [
+          116
+        ]
+      },
+      "event": {
+        "severity": "error",
+        "message": "Battery Controller: Empty battery"
+      },
+      "response_variants": [
+        "Mon contrôleur de batterie signale une batterie vide."
+      ]
+    },
+    {
+      "id": "diagnostic.battery.low",
+      "family": "diagnostic",
+      "domain": "battery",
+      "source": {
+        "hardware_id": "Qboard_3",
+        "status_names": [
+          "battery_ctrl: Battery Status"
+        ],
+        "code": "qbo_arduqbo/src/controllers/battery_controller.cpp",
+        "lines": [
+          118
+        ]
+      },
+      "event": {
+        "severity": "warn",
+        "message": "Battery Controller: Low battery"
+      },
+      "response_variants": [
+        "Mon contrôleur de batterie me signale que ma batterie est faible.",
+        "Ma batterie est signalée comme faible par son contrôleur."
+      ]
+    },
+    {
+      "id": "diagnostic.battery.ok",
+      "family": "diagnostic",
+      "domain": "battery",
+      "source": {
+        "hardware_id": "Qboard_3",
+        "status_names": [
+          "battery_ctrl: Battery Status"
+        ],
+        "code": "qbo_arduqbo/src/controllers/battery_controller.cpp",
+        "lines": [
+          120
+        ]
+      },
+      "event": {
+        "severity": "ok",
+        "message": "Battery Controller: Battery OK"
+      },
+      "response_variants": [
+        "Mon contrôleur de batterie ne signale pas de défaut."
+      ]
+    },
+    {
+      "id": "diagnostic.head_pan_joint.register",
+      "family": "diagnostic",
+      "domain": "head_pan_joint",
+      "source": {
+        "hardware_id": "qbo_dynamixel",
+        "status_names": [
+          "qbo_dynamixel: head_pan_joint"
+        ],
+        "code": "qbo_arduqbo/src/controllers/dynamixel_controller.cpp",
+        "lines": [
+          470
+        ]
+      },
+      "event": {
+        "severity": "error",
+        "message": "Register read failed"
+      },
+      "response_variants": [
+        "Mon servomoteur de tête horizontal présente une erreur de lecture de registre.",
+        "Le Dynamixel de rotation horizontale de ma tête présente un défaut de lecture de registre."
+      ]
+    },
+    {
+      "id": "diagnostic.head_pan_joint.mode",
+      "family": "diagnostic",
+      "domain": "head_pan_joint",
+      "source": {
+        "hardware_id": "qbo_dynamixel",
+        "status_names": [
+          "qbo_dynamixel: head_pan_joint"
+        ],
+        "code": "qbo_arduqbo/src/controllers/dynamixel_controller.cpp",
+        "lines": [
+          471
+        ]
+      },
+      "event": {
+        "severity": "error",
+        "message": "Unsupported or unknown joint mode"
+      },
+      "response_variants": [
+        "Mon servomoteur de tête horizontal présente un mode de fonctionnement inconnu ou non pris en charge."
+      ]
+    },
+    {
+      "id": "diagnostic.head_pan_joint.temperature",
+      "family": "diagnostic",
+      "domain": "head_pan_joint",
+      "source": {
+        "hardware_id": "qbo_dynamixel",
+        "status_names": [
+          "qbo_dynamixel: head_pan_joint"
+        ],
+        "code": "qbo_arduqbo/src/controllers/dynamixel_controller.cpp",
+        "lines": [
+          472
+        ]
+      },
+      "event": {
+        "severity": "warn",
+        "message": "High temperature"
+      },
+      "response_variants": [
+        "Mon servomoteur de tête horizontal signale une température élevée."
+      ]
+    },
+    {
+      "id": "diagnostic.head_pan_joint.voltage",
+      "family": "diagnostic",
+      "domain": "head_pan_joint",
+      "source": {
+        "hardware_id": "qbo_dynamixel",
+        "status_names": [
+          "qbo_dynamixel: head_pan_joint"
+        ],
+        "code": "qbo_arduqbo/src/controllers/dynamixel_controller.cpp",
+        "lines": [
+          473
+        ]
+      },
+      "event": {
+        "severity": "warn",
+        "message": "Voltage out of range"
+      },
+      "response_variants": [
+        "Mon servomoteur de tête horizontal signale une tension hors limites."
+      ]
+    },
+    {
+      "id": "diagnostic.head_pan_joint.feedback",
+      "family": "diagnostic",
+      "domain": "head_pan_joint",
+      "source": {
+        "hardware_id": "qbo_dynamixel",
+        "status_names": [
+          "qbo_dynamixel: head_pan_joint"
+        ],
+        "code": "qbo_arduqbo/src/controllers/dynamixel_controller.cpp",
+        "lines": [
+          474
+        ]
+      },
+      "event": {
+        "severity": "warn",
+        "message": "Joint feedback unavailable"
+      },
+      "response_variants": [
+        "Mon servomoteur de tête horizontal ne fournit pas de retour de mouvement valide."
+      ]
+    },
+    {
+      "id": "diagnostic.head_pan_joint.torque_mismatch",
+      "family": "diagnostic",
+      "domain": "head_pan_joint",
+      "source": {
+        "hardware_id": "qbo_dynamixel",
+        "status_names": [
+          "qbo_dynamixel: head_pan_joint"
+        ],
+        "code": "qbo_arduqbo/src/controllers/dynamixel_controller.cpp",
+        "lines": [
+          475
+        ]
+      },
+      "event": {
+        "severity": "warn",
+        "message": "Torque state mismatch"
+      },
+      "response_variants": [
+        "Mon servomoteur de tête horizontal présente une incohérence de l’état du couple."
+      ]
+    },
+    {
+      "id": "diagnostic.head_pan_joint.limit_mismatch",
+      "family": "diagnostic",
+      "domain": "head_pan_joint",
+      "source": {
+        "hardware_id": "qbo_dynamixel",
+        "status_names": [
+          "qbo_dynamixel: head_pan_joint"
+        ],
+        "code": "qbo_arduqbo/src/controllers/dynamixel_controller.cpp",
+        "lines": [
+          476
+        ]
+      },
+      "event": {
+        "severity": "warn",
+        "message": "Torque limit mismatch"
+      },
+      "response_variants": [
+        "Mon servomoteur de tête horizontal présente une incohérence de la limite de couple."
+      ]
+    },
+    {
+      "id": "diagnostic.head_pan_joint.position",
+      "family": "diagnostic",
+      "domain": "head_pan_joint",
+      "source": {
+        "hardware_id": "qbo_dynamixel",
+        "status_names": [
+          "qbo_dynamixel: head_pan_joint"
+        ],
+        "code": "qbo_arduqbo/src/controllers/dynamixel_controller.cpp",
+        "lines": [
+          477
+        ]
+      },
+      "event": {
+        "severity": "warn",
+        "message": "High position error"
+      },
+      "response_variants": [
+        "Mon servomoteur de tête horizontal présente une erreur de position élevée."
+      ]
+    },
+    {
+      "id": "diagnostic.head_pan_joint.idle",
+      "family": "diagnostic",
+      "domain": "head_pan_joint",
+      "source": {
+        "hardware_id": "qbo_dynamixel",
+        "status_names": [
+          "qbo_dynamixel: head_pan_joint"
+        ],
+        "code": "qbo_arduqbo/src/controllers/dynamixel_controller.cpp",
+        "lines": [
+          478
+        ]
+      },
+      "event": {
+        "severity": "ok",
+        "message": "Torque disabled (idle)"
+      },
+      "response_variants": [
+        "Mon servomoteur de tête horizontal est au repos, couple désactivé."
+      ]
+    },
+    {
+      "id": "diagnostic.head_pan_joint.ok",
+      "family": "diagnostic",
+      "domain": "head_pan_joint",
+      "source": {
+        "hardware_id": "qbo_dynamixel",
+        "status_names": [
+          "qbo_dynamixel: head_pan_joint"
+        ],
+        "code": "qbo_arduqbo/src/controllers/dynamixel_controller.cpp",
+        "lines": [
+          479
+        ]
+      },
+      "event": {
+        "severity": "ok",
+        "message": "OK"
+      },
+      "response_variants": [
+        "Mon servomoteur de tête horizontal ne signale pas de défaut."
+      ]
+    },
+    {
+      "id": "diagnostic.head_tilt_joint.register",
+      "family": "diagnostic",
+      "domain": "head_tilt_joint",
+      "source": {
+        "hardware_id": "qbo_dynamixel",
+        "status_names": [
+          "qbo_dynamixel: head_tilt_joint"
+        ],
+        "code": "qbo_arduqbo/src/controllers/dynamixel_controller.cpp",
+        "lines": [
+          470
+        ]
+      },
+      "event": {
+        "severity": "error",
+        "message": "Register read failed"
+      },
+      "response_variants": [
+        "Mon servomoteur de tête vertical présente une erreur de lecture de registre.",
+        "Le Dynamixel d’inclinaison verticale de ma tête présente un défaut de lecture de registre."
+      ]
+    },
+    {
+      "id": "diagnostic.head_tilt_joint.mode",
+      "family": "diagnostic",
+      "domain": "head_tilt_joint",
+      "source": {
+        "hardware_id": "qbo_dynamixel",
+        "status_names": [
+          "qbo_dynamixel: head_tilt_joint"
+        ],
+        "code": "qbo_arduqbo/src/controllers/dynamixel_controller.cpp",
+        "lines": [
+          471
+        ]
+      },
+      "event": {
+        "severity": "error",
+        "message": "Unsupported or unknown joint mode"
+      },
+      "response_variants": [
+        "Mon servomoteur de tête vertical présente un mode de fonctionnement inconnu ou non pris en charge."
+      ]
+    },
+    {
+      "id": "diagnostic.head_tilt_joint.temperature",
+      "family": "diagnostic",
+      "domain": "head_tilt_joint",
+      "source": {
+        "hardware_id": "qbo_dynamixel",
+        "status_names": [
+          "qbo_dynamixel: head_tilt_joint"
+        ],
+        "code": "qbo_arduqbo/src/controllers/dynamixel_controller.cpp",
+        "lines": [
+          472
+        ]
+      },
+      "event": {
+        "severity": "warn",
+        "message": "High temperature"
+      },
+      "response_variants": [
+        "Mon servomoteur de tête vertical signale une température élevée."
+      ]
+    },
+    {
+      "id": "diagnostic.head_tilt_joint.voltage",
+      "family": "diagnostic",
+      "domain": "head_tilt_joint",
+      "source": {
+        "hardware_id": "qbo_dynamixel",
+        "status_names": [
+          "qbo_dynamixel: head_tilt_joint"
+        ],
+        "code": "qbo_arduqbo/src/controllers/dynamixel_controller.cpp",
+        "lines": [
+          473
+        ]
+      },
+      "event": {
+        "severity": "warn",
+        "message": "Voltage out of range"
+      },
+      "response_variants": [
+        "Mon servomoteur de tête vertical signale une tension hors limites."
+      ]
+    },
+    {
+      "id": "diagnostic.head_tilt_joint.feedback",
+      "family": "diagnostic",
+      "domain": "head_tilt_joint",
+      "source": {
+        "hardware_id": "qbo_dynamixel",
+        "status_names": [
+          "qbo_dynamixel: head_tilt_joint"
+        ],
+        "code": "qbo_arduqbo/src/controllers/dynamixel_controller.cpp",
+        "lines": [
+          474
+        ]
+      },
+      "event": {
+        "severity": "warn",
+        "message": "Joint feedback unavailable"
+      },
+      "response_variants": [
+        "Mon servomoteur de tête vertical ne fournit pas de retour de mouvement valide."
+      ]
+    },
+    {
+      "id": "diagnostic.head_tilt_joint.torque_mismatch",
+      "family": "diagnostic",
+      "domain": "head_tilt_joint",
+      "source": {
+        "hardware_id": "qbo_dynamixel",
+        "status_names": [
+          "qbo_dynamixel: head_tilt_joint"
+        ],
+        "code": "qbo_arduqbo/src/controllers/dynamixel_controller.cpp",
+        "lines": [
+          475
+        ]
+      },
+      "event": {
+        "severity": "warn",
+        "message": "Torque state mismatch"
+      },
+      "response_variants": [
+        "Mon servomoteur de tête vertical présente une incohérence de l’état du couple."
+      ]
+    },
+    {
+      "id": "diagnostic.head_tilt_joint.limit_mismatch",
+      "family": "diagnostic",
+      "domain": "head_tilt_joint",
+      "source": {
+        "hardware_id": "qbo_dynamixel",
+        "status_names": [
+          "qbo_dynamixel: head_tilt_joint"
+        ],
+        "code": "qbo_arduqbo/src/controllers/dynamixel_controller.cpp",
+        "lines": [
+          476
+        ]
+      },
+      "event": {
+        "severity": "warn",
+        "message": "Torque limit mismatch"
+      },
+      "response_variants": [
+        "Mon servomoteur de tête vertical présente une incohérence de la limite de couple."
+      ]
+    },
+    {
+      "id": "diagnostic.head_tilt_joint.position",
+      "family": "diagnostic",
+      "domain": "head_tilt_joint",
+      "source": {
+        "hardware_id": "qbo_dynamixel",
+        "status_names": [
+          "qbo_dynamixel: head_tilt_joint"
+        ],
+        "code": "qbo_arduqbo/src/controllers/dynamixel_controller.cpp",
+        "lines": [
+          477
+        ]
+      },
+      "event": {
+        "severity": "warn",
+        "message": "High position error"
+      },
+      "response_variants": [
+        "Mon servomoteur de tête vertical présente une erreur de position élevée."
+      ]
+    },
+    {
+      "id": "diagnostic.head_tilt_joint.idle",
+      "family": "diagnostic",
+      "domain": "head_tilt_joint",
+      "source": {
+        "hardware_id": "qbo_dynamixel",
+        "status_names": [
+          "qbo_dynamixel: head_tilt_joint"
+        ],
+        "code": "qbo_arduqbo/src/controllers/dynamixel_controller.cpp",
+        "lines": [
+          478
+        ]
+      },
+      "event": {
+        "severity": "ok",
+        "message": "Torque disabled (idle)"
+      },
+      "response_variants": [
+        "Mon servomoteur de tête vertical est au repos, couple désactivé."
+      ]
+    },
+    {
+      "id": "diagnostic.head_tilt_joint.ok",
+      "family": "diagnostic",
+      "domain": "head_tilt_joint",
+      "source": {
+        "hardware_id": "qbo_dynamixel",
+        "status_names": [
+          "qbo_dynamixel: head_tilt_joint"
+        ],
+        "code": "qbo_arduqbo/src/controllers/dynamixel_controller.cpp",
+        "lines": [
+          479
+        ]
+      },
+      "event": {
+        "severity": "ok",
+        "message": "OK"
+      },
+      "response_variants": [
+        "Mon servomoteur de tête vertical ne signale pas de défaut."
+      ]
+    },
+    {
+      "id": "diagnostic.imu.incomplete",
+      "family": "diagnostic",
+      "domain": "imu",
+      "source": {
+        "hardware_id": "Qboard_4",
+        "status_names": [
+          "imu_ctrl: IMU Status"
+        ],
+        "code": "qbo_arduqbo/src/controllers/imu_controller.cpp",
+        "lines": [
+          68
+        ]
+      },
+      "event": {
+        "severity": "error",
+        "message": "IMU hardware incomplete"
+      },
+      "response_variants": [
+        "Mon contrôleur inertiel indique que le matériel IMU est incomplet."
+      ]
+    },
+    {
+      "id": "diagnostic.imu.calibrating",
+      "family": "diagnostic",
+      "domain": "imu",
+      "source": {
+        "hardware_id": "Qboard_4",
+        "status_names": [
+          "imu_ctrl: IMU Status"
+        ],
+        "code": "qbo_arduqbo/src/controllers/imu_controller.cpp",
+        "lines": [
+          70
+        ]
+      },
+      "event": {
+        "severity": "warn",
+        "message": "IMU calibration in progress..."
+      },
+      "response_variants": [
+        "Mon contrôleur inertiel est en cours de calibration."
+      ]
+    },
+    {
+      "id": "diagnostic.imu.not_calibrated",
+      "family": "diagnostic",
+      "domain": "imu",
+      "source": {
+        "hardware_id": "Qboard_4",
+        "status_names": [
+          "imu_ctrl: IMU Status"
+        ],
+        "code": "qbo_arduqbo/src/controllers/imu_controller.cpp",
+        "lines": [
+          72
+        ]
+      },
+      "event": {
+        "severity": "warn",
+        "message": "IMU not calibrated"
+      },
+      "response_variants": [
+        "Mon contrôleur inertiel signale que l’IMU n’est pas calibrée."
+      ]
+    },
+    {
+      "id": "diagnostic.imu.ok",
+      "family": "diagnostic",
+      "domain": "imu",
+      "source": {
+        "hardware_id": "Qboard_4",
+        "status_names": [
+          "imu_ctrl: IMU Status"
+        ],
+        "code": "qbo_arduqbo/src/controllers/imu_controller.cpp",
+        "lines": [
+          74
+        ]
+      },
+      "event": {
+        "severity": "ok",
+        "message": "IMU operational"
+      },
+      "response_variants": [
+        "Mon contrôleur inertiel ne signale pas de défaut."
+      ]
+    },
+    {
+      "id": "diagnostic.sensors.none",
+      "family": "diagnostic",
+      "domain": "sensors",
+      "source": {
+        "hardware_id": "Qboard_1",
+        "status_names": [
+          "sens_ctrl: Sensors Status"
+        ],
+        "code": "qbo_arduqbo/src/controllers/sensor_controller.cpp",
+        "lines": [
+          282
+        ]
+      },
+      "event": {
+        "severity": "warn",
+        "message": "No sensors configured"
+      },
+      "response_variants": [
+        "Mon contrôleur ne dispose d’aucun capteur configuré."
+      ]
+    },
+    {
+      "id": "diagnostic.sensors.missing",
+      "family": "diagnostic",
+      "domain": "sensors",
+      "source": {
+        "hardware_id": "Qboard_1",
+        "status_names": [
+          "sens_ctrl: Sensors Status"
+        ],
+        "code": "qbo_arduqbo/src/controllers/sensor_controller.cpp",
+        "lines": [
+          309
+        ]
+      },
+      "event": {
+        "severity": "warn",
+        "message": "One or more sensors not responding"
+      },
+      "response_variants": [
+        "Mon contrôleur signale qu’au moins un capteur ne répond pas."
+      ]
+    },
+    {
+      "id": "diagnostic.sensors.legacy_ok",
+      "family": "diagnostic",
+      "domain": "sensors",
+      "source": {
+        "hardware_id": "Qboard_1",
+        "status_names": [
+          "sens_ctrl: Sensors Status"
+        ],
+        "code": "qbo_arduqbo/src/controllers/sensor_controller.cpp",
+        "lines": [
+          312
+        ]
+      },
+      "event": {
+        "severity": "ok",
+        "message": "Sensors operational"
+      },
+      "response_variants": [
+        "Mon contrôleur de capteurs ne signale pas de défaut."
+      ]
+    },
+    {
+      "id": "diagnostic.sensors.configuration",
+      "family": "diagnostic",
+      "domain": "sensors",
+      "source": {
+        "hardware_id": "Qboard_1",
+        "status_names": [
+          "sens_ctrl: Sensors Status"
+        ],
+        "code": "qbo_arduqbo/src/controllers/sensor_controller.cpp",
+        "lines": [
+          315
+        ]
+      },
+      "event": {
+        "severity": "warn",
+        "message": "Board configuration failed"
+      },
+      "response_variants": [
+        "La configuration de la carte des capteurs a échoué."
+      ]
+    },
+    {
+      "id": "diagnostic.sensors.snapshot",
+      "family": "diagnostic",
+      "domain": "sensors",
+      "source": {
+        "hardware_id": "Qboard_1",
+        "status_names": [
+          "sens_ctrl: Sensors Status"
+        ],
+        "code": "qbo_arduqbo/src/controllers/sensor_controller.cpp",
+        "lines": [
+          383
+        ]
+      },
+      "event": {
+        "severity": "error",
+        "message": "Sensor snapshot unavailable/stale"
+      },
+      "response_variants": [
+        "Mon contrôleur ne dispose pas de mesures de capteurs suffisamment récentes."
+      ]
+    },
+    {
+      "id": "diagnostic.sensors.bench",
+      "family": "diagnostic",
+      "domain": "sensors",
+      "source": {
+        "hardware_id": "Qboard_1",
+        "status_names": [
+          "sens_ctrl: Sensors Status"
+        ],
+        "code": "qbo_arduqbo/src/controllers/sensor_controller.cpp",
+        "lines": [
+          387
+        ]
+      },
+      "event": {
+        "severity": "warn",
+        "message": "RC4-B stationary bench; ranges not qualified for navigation"
+      },
+      "response_variants": [
+        "Mes capteurs sont en mode essai statique. Leurs mesures ne sont pas qualifiées pour la navigation."
+      ]
+    },
+    {
+      "id": "diagnostic.sensors.safety",
+      "family": "diagnostic",
+      "domain": "sensors",
+      "source": {
+        "hardware_id": "Qboard_1",
+        "status_names": [
+          "sens_ctrl: Sensors Status"
+        ],
+        "code": "qbo_arduqbo/src/controllers/sensor_controller.cpp",
+        "lines": [
+          391
+        ]
+      },
+      "event": {
+        "severity": "warn",
+        "message": "Local safety condition active; rear acquisition disabled"
+      },
+      "response_variants": [
+        "Une condition de sécurité locale est active. L’acquisition arrière est désactivée."
+      ]
+    },
+    {
+      "id": "diagnostic.sensors.front_floor",
+      "family": "diagnostic",
+      "domain": "sensors",
+      "source": {
+        "hardware_id": "Qboard_1",
+        "status_names": [
+          "sens_ctrl: Sensors Status"
+        ],
+        "code": "qbo_arduqbo/src/controllers/sensor_controller.cpp",
+        "lines": [
+          393
+        ]
+      },
+      "event": {
+        "severity": "ok",
+        "message": "Front and floor reporting; rear acquisition disabled"
+      },
+      "response_variants": [
+        "Mes capteurs avant et de sol transmettent des mesures. L’acquisition arrière est désactivée."
+      ]
+    },
+    {
+      "id": "diagnostic.lcd.startup_error",
+      "family": "diagnostic",
+      "domain": "lcd",
+      "source": {
+        "hardware_id": "LCD",
+        "status_names": [
+          "lcd_ctrl: LCD Status"
+        ],
+        "code": "qbo_arduqbo/src/controllers/lcd_controller.cpp",
+        "lines": [
+          59
+        ]
+      },
+      "event": {
+        "severity": "error",
+        "message": "LCD I2C check failed at startup"
+      },
+      "response_variants": [
+        "La vérification I2C de mon écran LCD au démarrage a échoué."
+      ]
+    },
+    {
+      "id": "diagnostic.lcd.inconsistent",
+      "family": "diagnostic",
+      "domain": "lcd",
+      "source": {
+        "hardware_id": "LCD",
+        "status_names": [
+          "lcd_ctrl: LCD Status"
+        ],
+        "code": "qbo_arduqbo/src/controllers/lcd_controller.cpp",
+        "lines": [
+          59
+        ]
+      },
+      "event": {
+        "severity": "error",
+        "message": "LCD Operational"
+      },
+      "response_variants": [
+        "Mon contrôleur LCD signale une erreur malgré un libellé opérationnel."
+      ]
+    },
+    {
+      "id": "diagnostic.lcd.startup_ok",
+      "family": "diagnostic",
+      "domain": "lcd",
+      "source": {
+        "hardware_id": "LCD",
+        "status_names": [
+          "lcd_ctrl: LCD Status"
+        ],
+        "code": "qbo_arduqbo/src/controllers/lcd_controller.cpp",
+        "lines": [
+          59
+        ]
+      },
+      "event": {
+        "severity": "ok",
+        "message": "LCD Operational"
+      },
+      "response_variants": [
+        "La vérification de présence de mon LCD au démarrage est positive."
+      ]
+    },
+    {
+      "id": "diagnostic.orin_power.ok",
+      "family": "diagnostic",
+      "domain": "orin_power",
+      "source": {
+        "hardware_id": "orin-nx-16g",
+        "status_names": [
+          "OrinA608Diag_node: A608 Power"
+        ],
+        "code": "qbo_driver/qbo_driver/hardwareOrinA608.py",
+        "lines": [
+          154
+        ]
+      },
+      "event": {
+        "severity": "ok",
+        "message": "OK"
+      },
+      "response_variants": [
+        "Mon diagnostic Orin de alimentation ne signale pas de défaut."
+      ]
+    },
+    {
+      "id": "diagnostic.orin_power.rails",
+      "family": "diagnostic",
+      "domain": "orin_power",
+      "source": {
+        "hardware_id": "orin-nx-16g",
+        "status_names": [
+          "OrinA608Diag_node: A608 Power"
+        ],
+        "code": "qbo_driver/qbo_driver/hardwareOrinA608.py",
+        "lines": [
+          192
+        ]
+      },
+      "event": {
+        "severity": "warn",
+        "message": "Power rail data incomplete"
+      },
+      "response_variants": [
+        "Les données des rails d’alimentation de mon Orin sont incomplètes."
+      ]
+    },
+    {
+      "id": "diagnostic.orin_temperature.ok",
+      "family": "diagnostic",
+      "domain": "orin_temperature",
+      "source": {
+        "hardware_id": "orin-nx-16g",
+        "status_names": [
+          "OrinA608Diag_node: A608 Temp"
+        ],
+        "code": "qbo_driver/qbo_driver/hardwareOrinA608.py",
+        "lines": [
+          154
+        ]
+      },
+      "event": {
+        "severity": "ok",
+        "message": "OK"
+      },
+      "response_variants": [
+        "Mon diagnostic Orin de températures ne signale pas de défaut."
+      ]
+    },
+    {
+      "id": "diagnostic.orin_resources.ok",
+      "family": "diagnostic",
+      "domain": "orin_resources",
+      "source": {
+        "hardware_id": "orin-nx-16g",
+        "status_names": [
+          "OrinA608Diag_node: A608 Fan/RAM/CPU"
+        ],
+        "code": "qbo_driver/qbo_driver/hardwareOrinA608.py",
+        "lines": [
+          154
+        ]
+      },
+      "event": {
+        "severity": "ok",
+        "message": "OK"
+      },
+      "response_variants": [
+        "Mon diagnostic Orin de ressources et ventilation ne signale pas de défaut."
+      ]
+    },
+    {
+      "id": "diagnostic.orin_network.ok",
+      "family": "diagnostic",
+      "domain": "orin_network",
+      "source": {
+        "hardware_id": "orin-nx-16g",
+        "status_names": [
+          "OrinA608Diag_node: A608 Network"
+        ],
+        "code": "qbo_driver/qbo_driver/hardwareOrinA608.py",
+        "lines": [
+          154
+        ]
+      },
+      "event": {
+        "severity": "ok",
+        "message": "OK"
+      },
+      "response_variants": [
+        "Mon diagnostic Orin de réseau ne signale pas de défaut."
+      ]
+    },
+    {
+      "id": "diagnostic.orin_network.no_ipv4",
+      "family": "diagnostic",
+      "domain": "orin_network",
+      "source": {
+        "hardware_id": "orin-nx-16g",
+        "status_names": [
+          "OrinA608Diag_node: A608 Network"
+        ],
+        "code": "qbo_driver/qbo_driver/hardwareOrinA608.py",
+        "lines": [
+          256
+        ]
+      },
+      "event": {
+        "severity": "warn",
+        "message": "No local IPv4 address"
+      },
+      "response_variants": [
+        "Mon contrôleur réseau ne trouve pas d’adresse IPv4 locale."
+      ]
+    },
+    {
+      "id": "diagnostic.orin_storage.ok",
+      "family": "diagnostic",
+      "domain": "orin_storage",
+      "source": {
+        "hardware_id": "orin-nx-16g",
+        "status_names": [
+          "OrinA608Diag_node: A608 Storage"
+        ],
+        "code": "qbo_driver/qbo_driver/hardwareOrinA608.py",
+        "lines": [
+          154
+        ]
+      },
+      "event": {
+        "severity": "ok",
+        "message": "OK"
+      },
+      "response_variants": [
+        "Mon diagnostic Orin de stockage ne signale pas de défaut."
+      ]
+    },
+    {
+      "id": "diagnostic.orin_system.ok",
+      "family": "diagnostic",
+      "domain": "orin_system",
+      "source": {
+        "hardware_id": "orin-nx-16g",
+        "status_names": [
+          "OrinA608Diag_node: A608 System"
+        ],
+        "code": "qbo_driver/qbo_driver/hardwareOrinA608.py",
+        "lines": [
+          154
+        ]
+      },
+      "event": {
+        "severity": "ok",
+        "message": "OK"
+      },
+      "response_variants": [
+        "Mon diagnostic Orin de système ne signale pas de défaut."
+      ]
+    },
+    {
+      "id": "diagnostic.orin_system.incomplete",
+      "family": "diagnostic",
+      "domain": "orin_system",
+      "source": {
+        "hardware_id": "orin-nx-16g",
+        "status_names": [
+          "OrinA608Diag_node: A608 System"
+        ],
+        "code": "qbo_driver/qbo_driver/hardwareOrinA608.py",
+        "lines": [
+          281
+        ]
+      },
+      "event": {
+        "severity": "warn",
+        "message": "System data incomplete"
+      },
+      "response_variants": [
+        "Les données système de mon Orin sont incomplètes."
+      ]
+    },
+    {
+      "id": "diagnostic.listen.stopped",
+      "family": "diagnostic",
+      "domain": "listen",
+      "source": {
+        "hardware_id": "reSpeaker_XVF3800",
+        "status_names": [
+          "qbo_listen"
+        ],
+        "code": "qbo_driver/qbo_driver/listen_segmentation.py",
+        "lines": [
+          95
+        ]
+      },
+      "event": {
+        "severity": "error",
+        "message": "Audio worker stopped"
+      },
+      "response_variants": [
+        "Mon processus de capture audio est arrêté."
+      ]
+    },
+    {
+      "id": "diagnostic.listen.starting",
+      "family": "diagnostic",
+      "domain": "listen",
+      "source": {
+        "hardware_id": "reSpeaker_XVF3800",
+        "status_names": [
+          "qbo_listen"
+        ],
+        "code": "qbo_driver/qbo_driver/listen_segmentation.py",
+        "lines": [
+          97
+        ]
+      },
+      "event": {
+        "severity": "warn",
+        "message": "Audio stream starting"
+      },
+      "response_variants": [
+        "Mon flux audio est en cours de démarrage."
+      ]
+    },
+    {
+      "id": "diagnostic.listen.frames",
+      "family": "diagnostic",
+      "domain": "listen",
+      "source": {
+        "hardware_id": "reSpeaker_XVF3800",
+        "status_names": [
+          "qbo_listen"
+        ],
+        "code": "qbo_driver/qbo_driver/listen_segmentation.py",
+        "lines": [
+          99
+        ]
+      },
+      "event": {
+        "severity": "error",
+        "message": "Audio frames unavailable or stale"
+      },
+      "response_variants": [
+        "Je ne reçois plus de trames audio suffisamment récentes."
+      ]
+    },
+    {
+      "id": "diagnostic.listen.lost",
+      "family": "diagnostic",
+      "domain": "listen",
+      "source": {
+        "hardware_id": "reSpeaker_XVF3800",
+        "status_names": [
+          "qbo_listen"
+        ],
+        "code": "qbo_driver/qbo_driver/listen_segmentation.py",
+        "lines": [
+          103
+        ]
+      },
+      "event": {
+        "severity": "warn",
+        "message": "Recent audio frames lost"
+      },
+      "response_variants": [
+        "Mon contrôleur audio signale des pertes récentes de trames."
+      ]
+    },
+    {
+      "id": "diagnostic.listen.config",
+      "family": "diagnostic",
+      "domain": "listen",
+      "source": {
+        "hardware_id": "reSpeaker_XVF3800",
+        "status_names": [
+          "qbo_listen"
+        ],
+        "code": "qbo_driver/qbo_driver/listen_segmentation.py",
+        "lines": [
+          105
+        ]
+      },
+      "event": {
+        "severity": "warn",
+        "message": "Audio configuration not defined"
+      },
+      "response_variants": [
+        "Ma configuration de capture audio n’est pas définie."
+      ]
+    },
+    {
+      "id": "diagnostic.listen.ok",
+      "family": "diagnostic",
+      "domain": "listen",
+      "source": {
+        "hardware_id": "reSpeaker_XVF3800",
+        "status_names": [
+          "qbo_listen"
+        ],
+        "code": "qbo_driver/qbo_driver/listen_segmentation.py",
+        "lines": [
+          106
+        ]
+      },
+      "event": {
+        "severity": "ok",
+        "message": "System input listening (source active)"
+      },
+      "response_variants": [
+        "Mon contrôleur d’écoute indique que la source audio est active."
+      ]
+    },
+    {
+      "id": "diagnostic.listen.route",
+      "family": "diagnostic",
+      "domain": "listen",
+      "source": {
+        "hardware_id": "reSpeaker_XVF3800",
+        "status_names": [
+          "qbo_listen"
+        ],
+        "code": "qbo_driver/qbo_driver/listen_whisper.py",
+        "lines": [
+          287
+        ]
+      },
+      "event": {
+        "severity": "error",
+        "message": "Capture route verification stale"
+      },
+      "response_variants": [
+        "La vérification du routage de mon microphone n’est plus assez récente.",
+        "Je ne dispose plus d’une vérification récente de la route audio."
+      ]
+    },
+    {
+      "id": "diagnostic.tts.ok",
+      "family": "diagnostic",
+      "domain": "tts",
+      "source": {
+        "hardware_id": "PicoTTS",
+        "status_names": [
+          "qbo_tts_pico: TTS Status",
+          "talk_pico: TTS Status"
+        ],
+        "code": "qbo_driver/qbo_driver/tts_pico.py",
+        "lines": [
+          225,
+          430
+        ]
+      },
+      "event": {
+        "severity": "ok",
+        "message": "OK"
+      },
+      "response_variants": [
+        "Mon contrôleur de synthèse vocale ne signale pas de défaut."
+      ]
+    },
+    {
+      "id": "diagnostic.tts.pico",
+      "family": "diagnostic",
+      "domain": "tts",
+      "source": {
+        "hardware_id": "PicoTTS",
+        "status_names": [
+          "qbo_tts_pico: TTS Status",
+          "talk_pico: TTS Status"
+        ],
+        "code": "qbo_driver/qbo_driver/tts_pico.py",
+        "lines": [
+          229,
+          443
+        ]
+      },
+      "event": {
+        "severity": "error",
+        "message": "pico2wave unavailable"
+      },
+      "response_variants": [
+        "Le programme de synthèse vocale pico2wave est indisponible."
+      ]
+    },
+    {
+      "id": "diagnostic.tts.pulse",
+      "family": "diagnostic",
+      "domain": "tts",
+      "source": {
+        "hardware_id": "PicoTTS",
+        "status_names": [
+          "qbo_tts_pico: TTS Status",
+          "talk_pico: TTS Status"
+        ],
+        "code": "qbo_driver/qbo_driver/tts_pico.py",
+        "lines": [
+          189,
+          231
+        ]
+      },
+      "event": {
+        "severity": "error",
+        "message": "pactl unavailable"
+      },
+      "response_variants": [
+        "La commande de contrôle PulseAudio est indisponible."
+      ]
+    },
+    {
+      "id": "diagnostic.tts.queue",
+      "family": "diagnostic",
+      "domain": "tts",
+      "source": {
+        "hardware_id": "PicoTTS",
+        "status_names": [
+          "qbo_tts_pico: TTS Status",
+          "talk_pico: TTS Status"
+        ],
+        "code": "qbo_driver/qbo_driver/tts_pico.py",
+        "lines": [
+          238
+        ]
+      },
+      "event": {
+        "severity": "warn",
+        "message": "Queue full"
+      },
+      "response_variants": [
+        "La file d’attente de ma synthèse vocale est pleine."
+      ]
+    },
+    {
+      "id": "diagnostic.tts.sox",
+      "family": "diagnostic",
+      "domain": "tts",
+      "source": {
+        "hardware_id": "PicoTTS",
+        "status_names": [
+          "qbo_tts_pico: TTS Status",
+          "talk_pico: TTS Status"
+        ],
+        "code": "qbo_driver/qbo_driver/tts_pico.py",
+        "lines": [
+          238
+        ]
+      },
+      "event": {
+        "severity": "warn",
+        "message": "SoX unavailable; native WAV"
+      },
+      "response_variants": [
+        "SoX est indisponible. La synthèse vocale utilise le fichier audio natif."
+      ]
+    },
+    {
+      "id": "diagnostic.aiml.rebuilding",
+      "family": "diagnostic",
+      "domain": "aiml",
+      "source": {
+        "hardware_id": "AIML",
+        "status_names": [
+          "qbo_aiml: AIML Status"
+        ],
+        "code": "qbo_driver/qbo_driver/aiml.py",
+        "lines": [
+          165
+        ]
+      },
+      "event": {
+        "severity": "warn",
+        "message": "Index rebuild in progress"
+      },
+      "response_variants": [
+        "Mes index de connaissances sont en cours de reconstruction."
+      ]
+    },
+    {
+      "id": "diagnostic.aiml.missing",
+      "family": "diagnostic",
+      "domain": "aiml",
+      "source": {
+        "hardware_id": "AIML",
+        "status_names": [
+          "qbo_aiml: AIML Status"
+        ],
+        "code": "qbo_driver/qbo_driver/aiml.py",
+        "lines": [
+          167
+        ]
+      },
+      "event": {
+        "severity": "error",
+        "message": "Knowledge indexes unavailable"
+      },
+      "response_variants": [
+        "Mes index de connaissances sont indisponibles.",
+        "Mes index de connaissances ne sont pas disponibles actuellement."
+      ]
+    },
+    {
+      "id": "diagnostic.aiml.retained",
+      "family": "diagnostic",
+      "domain": "aiml",
+      "source": {
+        "hardware_id": "AIML",
+        "status_names": [
+          "qbo_aiml: AIML Status"
+        ],
+        "code": "qbo_driver/qbo_driver/aiml.py",
+        "lines": [
+          169
+        ]
+      },
+      "event": {
+        "severity": "warn",
+        "message": "Previous indexes retained after rebuild failure"
+      },
+      "response_variants": [
+        "La reconstruction a échoué. Mes index précédents sont conservés."
+      ]
+    },
+    {
+      "id": "diagnostic.aiml.ok",
+      "family": "diagnostic",
+      "domain": "aiml",
+      "source": {
+        "hardware_id": "AIML",
+        "status_names": [
+          "qbo_aiml: AIML Status"
+        ],
+        "code": "qbo_driver/qbo_driver/aiml.py",
+        "lines": [
+          171
+        ]
+      },
+      "event": {
+        "severity": "ok",
+        "message": "OK"
+      },
+      "response_variants": [
+        "Mon moteur de connaissances ne signale pas de défaut."
+      ]
+    }
+  ]
+}
