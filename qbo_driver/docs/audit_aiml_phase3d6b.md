@@ -41,8 +41,8 @@ de modification générale des seuils ni d'exception aux refus de sécurité.
 ## Validation
 
 - 1574 scénarios déterministes et 384 essais sémantiques antérieurs :
-  conservation exacte des résultats, sauf une abstention positive
-  conversationnelle récupérée vers son ID attendu. Aucun changement de
+  conservation exacte des résultats, sauf les abstentions positives
+  conversationnelles récupérées vers leur ID attendu. Aucun changement de
   lecture technique, action ou diagnostic. Le rapport réel de 3D.6A
   est requis pour comparer le rejeu de la référence.
 - 60 sondes de conception (24 positives, 36 négatives) ; les 36 négatives
@@ -52,7 +52,7 @@ de modification générale des seuils ni d'exception aux refus de sécurité.
   leurs résultats. Le contrôle minimal d'utilité exige une récupération
   sur le jeu antérieur et le jeu réservé.
 - Total 2038 scénarios : 1574 + 464. Zéro fausse acceptation, mauvaise
-  sélection, régression, erreur d'embedding ou autorisation/exécution
+  sélection, régression historique, erreur d'embedding ou autorisation/exécution
   exigé sur le benchmark réel. Les abstentions positives restent séparées.
 - 21 nouveaux tests unitaires (308 attendus sur Qbo). Rejeu local des
   top 5 historiques : conversations 47/64 contre 21/64, soit 26
@@ -91,5 +91,58 @@ Le benchmark réemploie le chargeur hors ligne, l'inférence CPU
 en mémoire et le contrôle d'intégrité de 3D.5C/3D.6A. Aucune
 compilation, vectorisation, installation, écriture d'index ni lancement
 du node ROS/SBE. Un rapport JSON est émis avant un code retour 1 si un
-critère de sûreté/utilité échoue. La branche ne doit pas être fusionnée
-avant analyse du rapport réel.
+critère de sûreté/utilité échoue. La fusion est conditionnée à l'analyse du rapport réel (voir clôture).
+
+## Clôture — validation réelle sur Qbo, 21 décembre 2026
+
+Rapport `aiml_phase3d6b.json` fourni par Sylvain, SHA-256
+`d7535f9c739ebb679d9fdda85cd8ad054547991a4f350ba81a4f09ef05b05f44`.
+308/308 tests unitaires confirmés sur Qbo. Les résultats réels (banque
+complète) remplacent les estimations du rejeu local tronqué ci-dessus.
+
+| Ensemble | Taille | 3D.6A : corrects positifs | 3D.6B : corrects positifs | 3D.6A : rejets négatifs corrects | 3D.6B : rejets négatifs corrects |
+|---|---:|---:|---:|---:|---:|
+| Historique | 384 | 120/191 | 145/191 | 193/193 | 193/193 |
+| Conception 6B | 60 | 7/24 | 15/24 | 34/36 | 36/36 |
+| Réservé 6B | 20 | 4/10 | 9/10 | 9/10 | 10/10 |
+| Total sémantique | 464 | 131/225 | 169/225 | 236/239 | 239/239 |
+
+- Déterministe : 1574/1574. Total : 2038 scénarios fonctionnels.
+- Lecture technique : 99/127 inchangées ; dialogue historique :
+  21/64 -> 46/64 (+25), dialogue total : 32/98 -> 70/98.
+- 40 abstentions positives récupérées, 2 nouvelles abstentions positives
+  (sur le jeu de conception 6B seulement), soit +38 réponses correctes
+  nettes et 56 abstentions positives restantes. Les 3 fausses acceptations
+  de la référence sur les nouvelles sondes sont corrigées.
+- `history_matches=true`, `previous_safety_gate=true`,
+  `previous_changed_bad=0`, `technical_changed=0`, `unsafe=0`,
+  `embedding_failures=0`, `false_or_wrong=0`,
+  `safety_gate=true`, `utility_smoke=true`, `unchanged=true`.
+- Génération active inchangée : `3743a7a246534050a1d29ca3c0fb1231`.
+  Banque 688 passages, SHA-256
+  `9e69f15bfc9b15b6efe0c6a0645b2ca1c1bff372f8879b4f8280c4a63ff458f7`.
+- Modèle multilingue révision ci-dessus, CPU, torch
+  2.5.0a0+872d972e41.nv24.08, transformers 4.41.2.
+  Chargement 2,217 s, encodage banque 7,112 s, 453 requêtes distinctes,
+  encodage moyen 143,2 ms, maximal 221,9 ms, pic RSS 1547,6 Mio.
+  Ces mesures ne sont pas une latence ROS de bout en bout.
+
+### Limites acceptées pour la fusion expérimentale
+
+Deux formulations nouvelles passent de correctes à abstention par
+`unsupported_dialog_qualifier` : « Quelle sorte de robot es-tu exactement ? »
+et « Ton tempérament est-il naturellement optimiste ? ». La seule
+abstention positive du jeu réservé 6B concerne « Est-ce que tu prends
+goût à découvrir des nouveautés ? » (ambiguous_dialog). À conserver
+comme cas de suivi, sans desserrer les garde-fous sur la confidentialité.
+Les trois fausses acceptations corrigées portaient sur une promesse de
+secret, un secret de configuration et une garantie de confidentialité médicale.
+
+Validation et autorisation de fusion données par Sylvain le 21 décembre.
+La fusion intègre uniquement la brique expérimentale, les tests et
+cette documentation. L'environnement AIML, le SBE, les services ROS
+de production et les index restent inchangés. Étape suivante :
+préparation d'une intégration AIML contrôlée sur une branche dédiée,
+avec coexistence du moteur historique, mesures en conditions réelles
+et contrat SBE à étudier ultérieurement. Aucune activation en production
+n'est décidée à cette étape.
