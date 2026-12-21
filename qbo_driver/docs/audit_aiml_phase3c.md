@@ -124,3 +124,33 @@ prévoir un jeu de validation inédit réservé avant tout choix de seuil.
 et FAISS absents), dont un passage synthétique des 100 cas dans le nouveau
 chemin candidat. Aucun modèle réel téléchargé ni exécuté sur Orin ici ;
 l'essai Qbo reste à réaliser.
+
+## Validation sur Qbo — 21 décembre 2026
+
+63/63 tests réussis (12,920 s). Benchmark réel sur Orin, 100 cas, dont
+69 avec une cible et 31 abstentions attendues. Génération de production
+`3743a7a246534050a1d29ca3c0fb1231` inchangée.
+
+| Mode | Top 1 / 69 | Top 5 / 69 | MRR | Politique / 100 | Diagnostics / 15 |
+|---|---:|---:|---:|---:|---:|
+| E5 anglais CLS (production) | 41 | 54 | 0,6883 | 55 | 15 |
+| E5 anglais mean | 38 | 50 | 0,6376 | 49 | 9 |
+| E5 multilingue mean | 47 | 63 | 0,8024 | 51 | 11 |
+
+Les trois modes respectent les 31 abstentions attendues, sans sélection
+erronée observée. Le multilingue améliore la recherche brute (21 rangs
+améliorés, 10 dégradés par rapport au CLS), notamment sur les paraphrases
+(top 5 : 17/20 contre 11/20) et les lectures techniques (13/15 contre 9/15).
+Il ne suffit cependant pas à améliorer la politique actuelle : 45
+abstentions lexicales non souhaitées persistent et quatre diagnostics
+connus passent sous le seuil 0,88 (B088, B089, B090, B095).
+Temps de chargement / corpus / requêtes : anglais 0,914 / 7,050 / 4,685 s ;
+multilingue 1,540 / 6,246 / 5,765 s. Mesures ponctuelles, non extrapolées.
+
+Décision : fusionner uniquement l'outillage expérimental ; conserver le
+modèle, le pooling, les seuils et les index de production. Phase 3D.1 :
+comparer une recherche déterministe des diagnostics par route, événement
+explicite et sévérité ; ne pas utiliser la similarité vectorielle pour
+valider un événement connu. Tester les rejets et les collisions avant
+une éventuelle intégration ROS. Le venv AIML, le SBE et qbo_home_intent
+restent inchangés.
