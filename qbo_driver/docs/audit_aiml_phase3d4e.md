@@ -97,7 +97,15 @@ mais le package qbo_home_intent n'est pas modifié ici.
 - Non-régression diagnostics : 707/707 statiques, 630/630 wrapper,
   329/329 dynamiques.
 - Ce banc ne valide aucune action réelle et ne charge aucun modèle.
-- En attente de validation sur Qbo avant fusion.
+- Validation Qbo confirmée par Sylvain : 194/194 tests (17,869 s),
+  799/799 cas du rapport aiml_phase3d4e.json, 76 candidats bloqués,
+  723 rejets, aucune exécution.
+- Complément avant fusion : 36 formulations distinctes supplémentaires,
+  attendues indépendamment du registre. 835/835 cas locaux et contrôle
+  d'égalité de l'inventaire couvert (105/105, aucune formulation absente
+  ni inattendue). 192/194 tests locaux, deux ignorés comme précédemment.
+  Ce complément concerne uniquement le banc et ses assertions ; pas de
+  modification du moteur. Il n'a pas été rejoué sur le Jetson avant fusion.
 
 Depuis l'environnement AIML existant, sans compilation :
 
