@@ -60,6 +60,8 @@ class NodeContractTests(unittest.TestCase):
         n.buffer_queue = queue.Queue()
         n.inhibited = 0
         n.last_frame = 1.0
+        n.audio_ready = True
+        n.pulse = None
         self.mod.np.frombuffer = Mock(return_value=Mock())
         p = self.mod.np.frombuffer.return_value.astype.return_value
         p.__truediv__ = Mock(return_value=[0]*320) if not hasattr(p, "__truediv__") else p.__truediv__
@@ -91,6 +93,66 @@ class NodeContractTests(unittest.TestCase):
         self.transcribe()
         self.assertEqual(self.node.inference_failures, 1)
         self.node.result_pub.publish.assert_not_called()
+
+    def test_route_lost_during_inference_rejects(self):
+        from qbo_driver.listen_audio_route import AudioRouteError
+        self.node._verify_capture = Mock(side_effect=[None, AudioRouteError("Microphone lost")])
+        self.node.voice_model.transcribe.return_value = (iter([
+            types.SimpleNamespace(text="Bonjour Qbo", avg_logprob=-0.1)]), None)
+        with self.assertRaises(AudioRouteError):
+            self.transcribe()
+        self.node.result_pub.publish.assert_not_called()
+
+    def test_invalidated_capture_discards_queue_and_generation(self):
+        n = self.node
+        n.segmenter = Mock()
+        n.buffer_queue.put_nowait((0, 1, b"old"))
+        n._invalidate_capture("Microphone lost")
+        self.assertFalse(n.audio_ready)
+        self.assertEqual(n.state, "WAITING_MIC")
+        self.assertFalse(n.gate.valid(0, 10))
+        self.assertTrue(n.buffer_queue.empty())
+        n.segmenter.reset.assert_called_once()
+
+    def test_capture_retries_after_loss_without_reloading_model(self):
+        from qbo_driver.listen_audio_route import AudioRouteError, CaptureRoute
+        n = self.node
+        n.segmenter = Mock()
+        n.pulse = Mock()
+        n.pulse.bind.side_effect = [(CaptureRoute(7, 1, "mic"), False),
+                                    (CaptureRoute(8, 5, "mic"), False)]
+        n.ever_connected = False
+        n.reconnects = 0
+        n.last_error = ""
+        n.audio_retry_s = 0
+        n.blocksize = 320
+        n.input_channels_opened = 2
+        waits = []
+        def bounded_wait(_timeout):
+            waits.append(1)
+            if len(waits) > 2:
+                n.stop_evt.set()
+            return n.stop_evt.is_set()
+        n.stop_evt.wait = bounded_wait
+        self.mod.get_alsa_default_device = Mock(return_value=(24, "default"))
+        from unittest.mock import MagicMock
+        self.mod.sd.RawInputStream = MagicMock()
+        original_model = n.voice_model
+        states = []
+        def capture(_stream):
+            states.append((n.route, n.audio_ready, n.gate.generation))
+            if len(states) == 1:
+                raise AudioRouteError("Microphone lost")
+            n.stop_evt.set()
+        n._capture_stream = capture
+        n._listen_loop()
+        self.assertEqual(len(states), 2)
+        self.assertEqual(states[1][0].source_id, 5)
+        self.assertGreater(states[1][2], states[0][2])
+        self.assertEqual(n.reconnects, 1)
+        self.assertIs(n.voice_model, original_model)
+        self.assertEqual(n.state, "STOPPED")
+        self.mod.WhisperModel.assert_not_called()
 
     def test_shutdown_during_inference_rejects(self):
         def segments():
