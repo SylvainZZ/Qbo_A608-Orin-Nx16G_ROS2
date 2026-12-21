@@ -152,14 +152,15 @@ def finite_number(value):
         return False
 
 
-def read_field(field_id, snapshot, now_s):
+def read_field(field_id, snapshot, now_s, *, fields=None):
     """Validate a preclassified field against a typed, trusted snapshot contract.
     Timestamp and now must use the same local monotonic clock domain.
     A future SBE adapter must establish authenticity; this validates shape only.
     """
-    if not isinstance(field_id, str) or field_id not in FIELDS:
+    fields = FIELDS if fields is None else fields
+    if not isinstance(field_id, str) or field_id not in fields:
         return ReadDecision("unknown_field")
-    spec = FIELDS[field_id]
+    spec = fields[field_id]
     def fail(reason):
         return ReadDecision(reason, field_id)
     if not finite_number(now_s) or now_s < 0:

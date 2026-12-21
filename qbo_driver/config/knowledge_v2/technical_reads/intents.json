@@ -1,0 +1,601 @@
+{
+  "schema_version": 1,
+  "intents": [
+    {
+      "id": "battery.voltage",
+      "family": "technical",
+      "response_contract": "typed_read_v1",
+      "source": "Qboard_3|Battery Controller",
+      "key": "Voltage (V)",
+      "unit": "V",
+      "label": "La tension actuelle de ma batterie",
+      "phrases": [
+        "Quelle est la tension actuelle de la batterie ?",
+        "Quelle est la tension actuelle de ta batterie ?",
+        "Combien de volts possède ta batterie ?",
+        "Quel est le voltage de la batterie",
+        "Tension actuelle batterie",
+        "Donne la tension batterie",
+        "Voltage batterie",
+        "Indique la tension mesurée de ta batterie maintenant",
+        "combien de volts batterie",
+        "niveau de tension batterie"
+      ],
+      "value_type": "number",
+      "minimum": 0,
+      "maximum": null,
+      "max_age_s": 3.0,
+      "static": false,
+      "choices": [],
+      "frame": null
+    },
+    {
+      "id": "battery.nominal_voltage",
+      "family": "technical",
+      "response_contract": "typed_read_v1",
+      "source": "Qboard_3|Battery Controller",
+      "key": "_Nominal Voltage (V)",
+      "unit": "V",
+      "label": "La tension nominale de ma batterie",
+      "phrases": [
+        "Quelle est la tension nominale de ta batterie ?",
+        "Quelle est la tension nominale",
+        "Tension nominale batterie",
+        "Voltage nominal batterie",
+        "Donne la tension nominale et non une mesure instantanée",
+        "nominal voltage batterie"
+      ],
+      "value_type": "number",
+      "minimum": 0.001,
+      "maximum": null,
+      "max_age_s": 3.0,
+      "static": true,
+      "choices": [],
+      "frame": null
+    },
+    {
+      "id": "battery.capacity",
+      "family": "technical",
+      "response_contract": "typed_read_v1",
+      "source": "Qboard_3|Battery Controller",
+      "key": "_Capacity (Ah)",
+      "unit": "Ah",
+      "label": "La capacité nominale de ma batterie",
+      "phrases": [
+        "Quelle est la capacité de ta batterie ?",
+        "Quelle est la capacite batterie",
+        "Capacité batterie",
+        "Combien d'Ah la batterie",
+        "capacity batterie",
+        "combien d ah la batterie"
+      ],
+      "value_type": "number",
+      "minimum": 0.001,
+      "maximum": null,
+      "max_age_s": 3.0,
+      "static": true,
+      "choices": [],
+      "frame": null
+    },
+    {
+      "id": "battery.type",
+      "family": "technical",
+      "response_contract": "typed_read_v1",
+      "source": "Qboard_3|Battery Controller",
+      "key": "_Type",
+      "unit": "",
+      "label": "La technologie de ma batterie",
+      "phrases": [
+        "Quel est le type de batterie",
+        "Quelle technologie utilise ta batterie ?",
+        "Chimie batterie",
+        "type de batterie",
+        "batterie de quel type",
+        "technologie de la batterie"
+      ],
+      "value_type": "text",
+      "minimum": null,
+      "maximum": null,
+      "max_age_s": 3.0,
+      "static": true,
+      "choices": [
+        "LiFePO4",
+        "Li-ion",
+        "NiMH",
+        "Pb"
+      ],
+      "frame": null
+    },
+    {
+      "id": "battery.external_power",
+      "family": "technical",
+      "response_contract": "typed_read_v1",
+      "source": "Qboard_3|Battery Controller",
+      "key": "External Power",
+      "unit": "",
+      "label": "L’alimentation externe",
+      "phrases": [
+        "Es-tu relié à une alimentation secteur externe ?",
+        "Alimentation externe active",
+        "Es-tu branché sur le secteur ?",
+        "external power batterie",
+        "robot branche au secteur",
+        "presence alimentation externe",
+        "etat external power"
+      ],
+      "value_type": "bool",
+      "minimum": null,
+      "maximum": null,
+      "max_age_s": 3.0,
+      "static": false,
+      "choices": [],
+      "frame": null
+    },
+    {
+      "id": "battery.charge_mode",
+      "family": "technical",
+      "response_contract": "typed_read_v1",
+      "source": "Qboard_3|Battery Controller",
+      "key": "Charge Mode Description",
+      "unit": "",
+      "label": "Mon mode de charge",
+      "phrases": [
+        "Quel est le mode de charge",
+        "Description du mode de charge",
+        "Quel est ton mode de charge ?",
+        "mode de charge batterie",
+        "charge mode batterie",
+        "charge mode description",
+        "libelle du mode de charge",
+        "description charge batterie"
+      ],
+      "value_type": "text",
+      "minimum": null,
+      "maximum": null,
+      "max_age_s": 3.0,
+      "static": false,
+      "choices": [
+        "Sur batterie",
+        "Battery operation",
+        "Charge",
+        "Charging",
+        "En charge",
+        "Alimentation externe"
+      ],
+      "frame": null
+    },
+    {
+      "id": "battery.extras",
+      "family": "technical",
+      "response_contract": "typed_read_v1",
+      "source": "Qboard_3|Battery Controller",
+      "key": "Estimated Extras W (W)",
+      "unit": "W",
+      "label": "La puissance additionnelle estimée",
+      "phrases": [
+        "Quelle est la puissance extras",
+        "Combien de watts supplémentaires sont estimés pour les accessoires ?",
+        "estimated extras",
+        "extras batterie",
+        "puissance additionnelle batterie",
+        "consommation extras"
+      ],
+      "value_type": "number",
+      "minimum": 0,
+      "maximum": null,
+      "max_age_s": 3.0,
+      "static": false,
+      "choices": [],
+      "frame": null
+    },
+    {
+      "id": "orin.cpu_temp",
+      "family": "technical",
+      "response_contract": "typed_read_v1",
+      "source": "orin-nx-16g|OrinA608Diag_node: A608 Temp",
+      "key": "CPU °C",
+      "unit": "°C",
+      "label": "La température de mon processeur",
+      "phrases": [
+        "Quelle est la température de ton processeur ?",
+        "Quelle est la température CPU ?"
+      ],
+      "value_type": "number",
+      "minimum": null,
+      "maximum": null,
+      "max_age_s": 3.0,
+      "static": false,
+      "choices": [],
+      "frame": null
+    },
+    {
+      "id": "orin.gpu_temp",
+      "family": "technical",
+      "response_contract": "typed_read_v1",
+      "source": "orin-nx-16g|OrinA608Diag_node: A608 Temp",
+      "key": "GPU °C",
+      "unit": "°C",
+      "label": "La température de mon GPU",
+      "phrases": [
+        "Quelle est la température de ton GPU ?",
+        "Quelle est la température GPU ?"
+      ],
+      "value_type": "number",
+      "minimum": null,
+      "maximum": null,
+      "max_age_s": 3.0,
+      "static": false,
+      "choices": [],
+      "frame": null
+    },
+    {
+      "id": "orin.ram",
+      "family": "technical",
+      "response_contract": "typed_read_v1",
+      "source": "orin-nx-16g|OrinA608Diag_node: A608 Fan/RAM/CPU",
+      "key": "RAM %",
+      "unit": "%",
+      "label": "Mon utilisation de mémoire vive",
+      "phrases": [
+        "Combien de mémoire vive utilises-tu ?",
+        "Quel pourcentage de RAM utilises-tu ?"
+      ],
+      "value_type": "number",
+      "minimum": 0,
+      "maximum": 100,
+      "max_age_s": 3.0,
+      "static": false,
+      "choices": [],
+      "frame": null
+    },
+    {
+      "id": "orin.cpu",
+      "family": "technical",
+      "response_contract": "typed_read_v1",
+      "source": "orin-nx-16g|OrinA608Diag_node: A608 Fan/RAM/CPU",
+      "key": "CPU %",
+      "unit": "%",
+      "label": "Mon utilisation CPU",
+      "phrases": [
+        "Quel est ton taux d'utilisation CPU ?",
+        "Quelle est ta charge CPU ?"
+      ],
+      "value_type": "number",
+      "minimum": 0,
+      "maximum": 100,
+      "max_age_s": 3.0,
+      "static": false,
+      "choices": [],
+      "frame": null
+    },
+    {
+      "id": "orin.gpu",
+      "family": "technical",
+      "response_contract": "typed_read_v1",
+      "source": "orin-nx-16g|OrinA608Diag_node: A608 Fan/RAM/CPU",
+      "key": "GPU %",
+      "unit": "%",
+      "label": "Mon utilisation GPU",
+      "phrases": [
+        "Quel est ton taux d'utilisation GPU ?",
+        "Quelle est ta charge GPU ?"
+      ],
+      "value_type": "number",
+      "minimum": 0,
+      "maximum": 100,
+      "max_age_s": 3.0,
+      "static": false,
+      "choices": [],
+      "frame": null
+    },
+    {
+      "id": "orin.power",
+      "family": "technical",
+      "response_contract": "typed_read_v1",
+      "source": "orin-nx-16g|OrinA608Diag_node: A608 Power",
+      "key": "VDD_IN W",
+      "unit": "W",
+      "label": "La puissance consommée par mon Orin",
+      "phrases": [
+        "Quelle puissance consomme ton Orin ?",
+        "Quelle est la puissance consommée par ton processeur Orin ?"
+      ],
+      "value_type": "number",
+      "minimum": 0,
+      "maximum": null,
+      "max_age_s": 3.0,
+      "static": false,
+      "choices": [],
+      "frame": null
+    },
+    {
+      "id": "orin.fan_rpm",
+      "family": "technical",
+      "response_contract": "typed_read_v1",
+      "source": "orin-nx-16g|OrinA608Diag_node: A608 Fan/RAM/CPU",
+      "key": "FAN RPM",
+      "unit": "tr/min",
+      "label": "La vitesse de mon ventilateur",
+      "phrases": [
+        "À quelle vitesse tourne ton ventilateur ?",
+        "Combien de tours par minute fait ton ventilateur ?"
+      ],
+      "value_type": "number",
+      "minimum": 0,
+      "maximum": null,
+      "max_age_s": 3.0,
+      "static": false,
+      "choices": [],
+      "frame": null
+    },
+    {
+      "id": "base.x",
+      "family": "technical",
+      "response_contract": "typed_read_v1",
+      "source": "/qbo_arduqbo/base_ctrl/odom",
+      "key": "pose.pose.position.x",
+      "unit": "m",
+      "label": "Ma position X dans le repère odom",
+      "phrases": [
+        "Quelle est ta position X dans odom ?"
+      ],
+      "value_type": "number",
+      "minimum": null,
+      "maximum": null,
+      "max_age_s": 0.5,
+      "static": false,
+      "choices": [],
+      "frame": "odom"
+    },
+    {
+      "id": "base.speed",
+      "family": "technical",
+      "response_contract": "typed_read_v1",
+      "source": "/qbo_arduqbo/base_ctrl/odom",
+      "key": "twist.twist.linear.x",
+      "unit": "m/s",
+      "label": "Ma vitesse longitudinale odométrique",
+      "phrases": [
+        "Quelle est ta vitesse longitudinale ?",
+        "À quelle vitesse avances-tu ?"
+      ],
+      "value_type": "number",
+      "minimum": null,
+      "maximum": null,
+      "max_age_s": 0.5,
+      "static": false,
+      "choices": [],
+      "frame": "base_footprint"
+    },
+    {
+      "id": "base.angular_speed",
+      "family": "technical",
+      "response_contract": "typed_read_v1",
+      "source": "/qbo_arduqbo/base_ctrl/odom",
+      "key": "twist.twist.angular.z",
+      "unit": "rad/s",
+      "label": "Ma vitesse angulaire odométrique",
+      "phrases": [
+        "Quelle est ta vitesse angulaire ?"
+      ],
+      "value_type": "number",
+      "minimum": null,
+      "maximum": null,
+      "max_age_s": 0.5,
+      "static": false,
+      "choices": [],
+      "frame": "base_footprint"
+    },
+    {
+      "id": "head.pan.temperature",
+      "family": "technical",
+      "response_contract": "typed_read_v1",
+      "source": "qbo_dynamixel|head_pan_joint",
+      "key": "Temperature",
+      "unit": "°C",
+      "label": "La température de mon moteur horizontal",
+      "phrases": [
+        "Quelle est la température du moteur horizontal de ta tête ?",
+        "Quelle est la température du moteur horizontal ?"
+      ],
+      "value_type": "number",
+      "minimum": null,
+      "maximum": null,
+      "max_age_s": 3.0,
+      "static": false,
+      "choices": [],
+      "frame": null
+    },
+    {
+      "id": "head.pan.voltage",
+      "family": "technical",
+      "response_contract": "typed_read_v1",
+      "source": "qbo_dynamixel|head_pan_joint",
+      "key": "Voltage",
+      "unit": "V",
+      "label": "La tension de mon moteur horizontal",
+      "phrases": [
+        "Quelle est la tension du moteur horizontal de ta tête ?"
+      ],
+      "value_type": "number",
+      "minimum": 0,
+      "maximum": null,
+      "max_age_s": 3.0,
+      "static": false,
+      "choices": [],
+      "frame": null
+    },
+    {
+      "id": "head.pan.position",
+      "family": "technical",
+      "response_contract": "typed_read_v1",
+      "source": "/joint_states|head_pan_joint",
+      "key": "position",
+      "unit": "rad",
+      "label": "La position angulaire de mon moteur horizontal",
+      "phrases": [
+        "Quelle est la position du moteur horizontal de ta tête ?"
+      ],
+      "value_type": "number",
+      "minimum": null,
+      "maximum": null,
+      "max_age_s": 0.5,
+      "static": false,
+      "choices": [],
+      "frame": null
+    },
+    {
+      "id": "head.pan.torque",
+      "family": "technical",
+      "response_contract": "typed_read_v1",
+      "source": "qbo_dynamixel|head_pan_joint",
+      "key": "Torque Enabled",
+      "unit": "",
+      "label": "Le couple de mon moteur horizontal",
+      "phrases": [
+        "Le couple du moteur horizontal est-il activé ?"
+      ],
+      "value_type": "bool",
+      "minimum": null,
+      "maximum": null,
+      "max_age_s": 3.0,
+      "static": false,
+      "choices": [],
+      "frame": null
+    },
+    {
+      "id": "head.tilt.temperature",
+      "family": "technical",
+      "response_contract": "typed_read_v1",
+      "source": "qbo_dynamixel|head_tilt_joint",
+      "key": "Temperature",
+      "unit": "°C",
+      "label": "La température de mon moteur vertical",
+      "phrases": [
+        "Quelle est la température du moteur vertical de ta tête ?",
+        "Quelle est la température du moteur vertical ?"
+      ],
+      "value_type": "number",
+      "minimum": null,
+      "maximum": null,
+      "max_age_s": 3.0,
+      "static": false,
+      "choices": [],
+      "frame": null
+    },
+    {
+      "id": "head.tilt.voltage",
+      "family": "technical",
+      "response_contract": "typed_read_v1",
+      "source": "qbo_dynamixel|head_tilt_joint",
+      "key": "Voltage",
+      "unit": "V",
+      "label": "La tension de mon moteur vertical",
+      "phrases": [
+        "Quelle est la tension du moteur vertical de ta tête ?"
+      ],
+      "value_type": "number",
+      "minimum": 0,
+      "maximum": null,
+      "max_age_s": 3.0,
+      "static": false,
+      "choices": [],
+      "frame": null
+    },
+    {
+      "id": "head.tilt.position",
+      "family": "technical",
+      "response_contract": "typed_read_v1",
+      "source": "/joint_states|head_tilt_joint",
+      "key": "position",
+      "unit": "rad",
+      "label": "La position angulaire de mon moteur vertical",
+      "phrases": [
+        "Quelle est la position du moteur vertical de ta tête ?"
+      ],
+      "value_type": "number",
+      "minimum": null,
+      "maximum": null,
+      "max_age_s": 0.5,
+      "static": false,
+      "choices": [],
+      "frame": null
+    },
+    {
+      "id": "head.tilt.torque",
+      "family": "technical",
+      "response_contract": "typed_read_v1",
+      "source": "qbo_dynamixel|head_tilt_joint",
+      "key": "Torque Enabled",
+      "unit": "",
+      "label": "Le couple de mon moteur vertical",
+      "phrases": [
+        "Le couple du moteur vertical est-il activé ?"
+      ],
+      "value_type": "bool",
+      "minimum": null,
+      "maximum": null,
+      "max_age_s": 3.0,
+      "static": false,
+      "choices": [],
+      "frame": null
+    },
+    {
+      "id": "range.front_left",
+      "family": "technical",
+      "response_contract": "typed_read_v1",
+      "source": "/qbo_arduqbo/sens_ctrl/front_left/range",
+      "key": "range",
+      "unit": "m",
+      "label": "La distance mesurée par mon capteur avant gauche",
+      "phrases": [
+        "Quelle distance mesure ton capteur avant gauche ?"
+      ],
+      "value_type": "number",
+      "minimum": 0.04,
+      "maximum": 1.0,
+      "max_age_s": 1.0,
+      "static": false,
+      "choices": [],
+      "frame": null
+    },
+    {
+      "id": "range.front_right",
+      "family": "technical",
+      "response_contract": "typed_read_v1",
+      "source": "/qbo_arduqbo/sens_ctrl/front_right/range",
+      "key": "range",
+      "unit": "m",
+      "label": "La distance mesurée par mon capteur avant droit",
+      "phrases": [
+        "Quelle distance mesure ton capteur avant droit ?"
+      ],
+      "value_type": "number",
+      "minimum": 0.04,
+      "maximum": 1.0,
+      "max_age_s": 1.0,
+      "static": false,
+      "choices": [],
+      "frame": null
+    },
+    {
+      "id": "range.floor",
+      "family": "technical",
+      "response_contract": "typed_read_v1",
+      "source": "/qbo_arduqbo/sens_ctrl/floor/range",
+      "key": "range",
+      "unit": "m",
+      "label": "La distance mesurée par mon capteur de sol",
+      "phrases": [
+        "Quelle distance mesure ton capteur de sol ?"
+      ],
+      "value_type": "number",
+      "minimum": 0.1,
+      "maximum": 0.8,
+      "max_age_s": 1.0,
+      "static": false,
+      "choices": [],
+      "frame": null
+    }
+  ]
+}
