@@ -102,6 +102,62 @@ class ContractTests(unittest.TestCase):
             self.assertFalse(response.success)
             self.assertEqual(response.response_text, "")
 
+    def _active(self):
+        from qbo_driver.qbo_aiml.index_store import read_corpus
+        from qbo_driver.qbo_aiml.answer_policy import DEFAULT_THRESHOLDS, DEFAULT_MARGIN
+        _, pairs = read_corpus(Path(__file__).resolve().parents[1] / "config/data_pairs")
+        diag = [p for p in pairs if p["entry"]["meta"]["intent_kind"] == "diagnostic"]
+        self.node._activate_bundle(NS(generation="test", pairs={"index": pairs, "diag": diag}))
+        self.node.THRESHOLDS, self.node.margin = DEFAULT_THRESHOLDS, DEFAULT_MARGIN
+        for loader in (self.node.qa_loader, self.node.qa_diag):
+            def search(sentence, k, loader=loader):
+                self.assertEqual(k, len(loader.qa_pairs))
+                return [{"item": p["entry"], "score": .94} for p in loader.qa_pairs]
+            loader.search_topk = search
+
+    def _call(self, text, context="{}", kind="conversation"):
+        class TypedResponse:
+            success = False
+            @property
+            def response_text(self):
+                return self._text
+            @response_text.setter
+            def response_text(self, value):
+                assert isinstance(value, str)
+                self._text = value
+        return self.node.generate_text_callback(NS(type=kind, text=text, context_json=context), TypedResponse())
+
+    def test_ready_conversation_and_missing_data(self):
+        self._active()
+        for text, context, fragment in [
+            ("Qui es-tu ?", "{}", "Qbo"),
+            ("Quelle est la capitale du Japon ?", "{}", "Je ne sais pas"),
+            ("Quelle est la tension actuelle de la batterie ?", "{}", "Je ne dispose pas"),
+            ("Quelle est la tension actuelle de la batterie ?", '{"params":{"voltage":12.63}}', "12.63"),
+        ]:
+            response = self._call(text, context)
+            self.assertTrue(response.success)
+            self.assertIn(fragment, response.response_text)
+            self.assertNotIn("{", response.response_text)
+
+    def test_ready_rejects_malformed_requests(self):
+        self._active()
+        for context in ("{", "[]", '{"params":[]}', '{"params":null}'):
+            self.assertFalse(self._call("Qui es-tu ?", context).success)
+        self.assertFalse(self._call(" ").success)
+        self.assertFalse(self._call("test",kind="unsupported").success)
+
+    def test_ready_diagnostic_routing(self):
+        self._active()
+        import json
+        for axis, fragment in (("pan", "horizontalement"), ("tilt", "verticalement")):
+            ctx = {"key":f"qbo_dynamixel|head_{axis}_joint", "severity":"error", "message":"Register read failed"}
+            response = self._call("",json.dumps(ctx),"diagnostic")
+            self.assertTrue(response.success)
+            self.assertIn(fragment,response.response_text)
+            ctx["message"] = "Register write failed"
+            self.assertFalse(self._call("",json.dumps(ctx),"diagnostic").success)
+
     def test_missing_index_diagnostics(self):
         self.node.publish_diagnostics()
         status = self.published[-1].status[0]
