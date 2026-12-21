@@ -69,7 +69,7 @@ _PKG_DIR = _find_package_dir()
 sys.path.insert(0, str(_PKG_DIR.parent))  # ajoute le parent pour "from qbo_driver..."
 
 DATA_DIR         = str(_PKG_DIR / "config" / "data_pairs")
-INDEX_DIR        = str(_PKG_DIR / "config" / "index")
+INDEX_DIR        = os.path.expanduser("~/.local/share/qbo/aiml/index")
 EMBED_MODEL_NAME = "intfloat/e5-small-v2"
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -566,10 +566,10 @@ def main():
         data_dir=args.data_dir,
         index_dir=args.index_dir,
     )
-    loader.load_latest_index(prefix="index")
+    loaded = loader.load_latest_index(prefix="index")
     print(f"prêt ({time.time()-t0:.1f}s)")
 
-    if not loader.index:
+    if not loaded:
         print(C.fail("\n  ❌ Aucun index FAISS trouvé."))
         print(C.warn("  → Lance d'abord : ros2 service call /aiml/vectorize_index"))
         sys.exit(1)
@@ -607,3 +607,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
