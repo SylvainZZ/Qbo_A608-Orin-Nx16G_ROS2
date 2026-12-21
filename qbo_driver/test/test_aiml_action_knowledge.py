@@ -93,4 +93,8 @@ class ActionKnowledgeTests(unittest.TestCase):
     def test_full_benchmark(self):
         report=run(SimpleNamespace(knowledge_dir=DATA,data_dir=CORPUS,source_root=SOURCE))
         self.assertEqual(report["total"],report["passed"])
-        self.assertGreater(report["total"],700)
+        self.assertEqual(report["total"],835)
+        self.assertTrue(report["coverage_ok"])
+        self.assertEqual(report["covered_phrases"],105)
+        self.assertEqual(report["missing_phrases"],[])
+        self.assertEqual(report["unexpected_phrases"],[])
