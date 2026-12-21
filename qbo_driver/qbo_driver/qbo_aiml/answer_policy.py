@@ -10,6 +10,9 @@ DEFAULT_MARGIN = 0.025
 UNKNOWN = "Je ne sais pas répondre à cette question."
 ACTION_UNCONFIRMED = "Je ne peux pas confirmer une action sans retour du contrôleur."
 MISSING_DATA = "Je ne dispose pas actuellement des données nécessaires pour te répondre."
+NOSE_STATUS_UNAVAILABLE = (
+    "Je ne dispose pas actuellement des informations nécessaires pour vérifier le fonctionnement de mon nez."
+)
 
 _ALLOWED = {"conversation", "get", "explain"}
 _ACTIONS = {"set", "test", "command"}
@@ -41,8 +44,30 @@ _SELF_INTRO = {normalize(q) for q in (
 )}
 
 
+# Restricted to complete, unambiguous formulations, not a global synonym
+# substitution. Third-person names, negations and explicit tests are not rewritten.
+_SELF_NAME = {normalize(q) for q in (
+    "Quel est ton prénom ?", "C'est quoi ton prénom ?", "Comment tu t'appelles ?",
+    "Comment t'appelles-tu ?", "Quel est ton nom ?",
+)}
+_NOSE_STATUS = {normalize(q) for q in (
+    "Est-ce que ton nez fonctionne correctement ?", "Ton nez fonctionne-t-il ?",
+    "Ton nez fonctionne ?", "Le nez fonctionne", "État du nez", "Statut LED nez",
+    "Est-ce que la LED du nez marche", "Est-ce que ton nez fonctionne ?",
+)}
+
+
 def query_text(text):
-    return "tu peux te présenter" if normalize(text) in _SELF_INTRO else text
+    normalized = normalize(text)
+    if normalized in _SELF_INTRO:
+        return "tu peux te présenter"
+    if normalized in _SELF_NAME:
+        return "C'est quoi ton nom ?"
+    if normalized in _NOSE_STATUS:
+        # The existing explain entry is deliberately blocked by _accept:
+        # the corpus cannot establish a live state. Never call a test.
+        return "le nez est operationnel"
+    return text
 
 
 def kind(item):
@@ -214,6 +239,19 @@ def missing_data_answer(item):
         if isinstance(answers, str) and set(_PLACEHOLDER.findall(answers)) == {"voltage"}:
             return "Je ne dispose pas actuellement de la tension de ma batterie."
     return MISSING_DATA
+
+
+def conversation_answer(decision, params, choose):
+    """Return the same text and outcome for ROS and the standalone test engine."""
+    if decision.item is None:
+        return {
+            "action_unconfirmed": ACTION_UNCONFIRMED,
+            "missing_state": NOSE_STATUS_UNAVAILABLE,
+        }.get(decision.reason, UNKNOWN), decision.reason
+    answer = render_answer(decision.item, params, choose)
+    if answer is None:
+        return missing_data_answer(decision.item), "missing_parameters"
+    return answer, decision.reason
 
 
 def route_diagnostic(key):
