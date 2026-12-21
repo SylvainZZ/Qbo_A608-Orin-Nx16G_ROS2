@@ -1,0 +1,2051 @@
+{
+  "schema_version": 1,
+  "source_commit": "06172bc5b5167cfd351aad7057a834b7b56f7f1d",
+  "source_sha256": {
+    "qbo_driver/qbo_driver/hardwareOrinA608.py": "d17b7ebedd7b779cddeeced3b0bacb48bd0bba3ba28dbcd51bb4cb847431afd0",
+    "qbo_driver/qbo_driver/orin_metrics.py": "bf9a1d056050e8f2dd5fd2cc5ce382435eb51922e1f5ca7a1b58c695a53baa46",
+    "qbo_driver/qbo_driver/listen_whisper.py": "fbb507b830231fb284e34f40c91ce6acebf2290f1383e58fd0837820659985d6",
+    "qbo_driver/qbo_driver/listen_audio_route.py": "4359c7bf2fc8fe3d3d42320b736c6a2506ba8c7d082d606eb5c04e6e151f7c1d",
+    "qbo_driver/qbo_driver/listen_segmentation.py": "c16eb7461ab56b31d2f3456301a2d617b0b341e9252182314a730c0770a01edd",
+    "qbo_driver/qbo_driver/tts_pico.py": "1b283fc7413f39e59b897b77e297fde42357d7c0b8fc35bc4619fb9f926fe652",
+    "qbo_driver/qbo_driver/tts_runtime.py": "7fc012ca1cad3dc9033eed19e97ea26878cdc772a3fcd1f5ed922c102aa0e75e",
+    "qbo_driver/config/OrinA608Diag_param.yaml": "85fad1ac744437b59b9007c99020c423227071e5c1dad3f200aa628112ccca46"
+  },
+  "threshold_profile": {
+    "power": [
+      40,
+      60
+    ],
+    "temp": [
+      65,
+      70
+    ],
+    "ram": [
+      80,
+      95
+    ],
+    "cpu": [
+      80,
+      95
+    ],
+    "gpu": [
+      80,
+      95
+    ],
+    "storage": [
+      85,
+      95
+    ]
+  },
+  "routes": [
+    {
+      "hardware": "orin-nx-16g",
+      "status_names": [
+        "OrinA608Diag_node: A608 Power"
+      ],
+      "mode": "composite",
+      "order": [
+        "jtop",
+        "power",
+        "rails"
+      ],
+      "rules": [
+        {
+          "id": "diagnostic.orin_jtop.waiting",
+          "slot": "jtop",
+          "kind": "exact",
+          "pattern": "Waiting for fresh jtop data",
+          "levels": [
+            "warn"
+          ],
+          "response": "J’attends des données récentes de jtop.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/orin_metrics.py",
+              "line": 116,
+              "literal": "\"Waiting for fresh jtop data\""
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.orin_jtop.expired",
+          "slot": "jtop",
+          "kind": "exact",
+          "pattern": "Jtop data expired",
+          "levels": [
+            "error"
+          ],
+          "response": "Les données jtop de mon Orin ont expiré.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/orin_metrics.py",
+              "line": 114,
+              "literal": "\"Jtop data expired\""
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.orin_jtop.disconnected",
+          "slot": "jtop",
+          "kind": "exact",
+          "pattern": "Jtop connection closed",
+          "levels": [
+            "warn",
+            "error"
+          ],
+          "response": "La connexion à jtop a été fermée.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/hardwareOrinA608.py",
+              "line": 145,
+              "literal": "\"Jtop connection closed\""
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.orin_jtop.error",
+          "slot": "jtop",
+          "kind": "opaque",
+          "pattern": "Jtop: ",
+          "levels": [
+            "warn",
+            "error"
+          ],
+          "response": "Mon contrôleur Orin signale une erreur de jtop.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/hardwareOrinA608.py",
+              "line": 147,
+              "literal": "f\"Jtop: {exc}\""
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.orin_power.high",
+          "slot": "power",
+          "kind": "number",
+          "pattern": "High power: ",
+          "levels": [
+            "warn",
+            "error"
+          ],
+          "response": "La puissance de mon Orin est signalée comme élevée. Elle atteint {value} watts.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/hardwareOrinA608.py",
+              "line": 164,
+              "literal": "f\"High {label}: {value:.1f}\""
+            },
+            {
+              "path": "qbo_driver/qbo_driver/hardwareOrinA608.py",
+              "line": 190,
+              "literal": "self._high(\"power\", watts, \"power\", ERROR)"
+            },
+            {
+              "path": "qbo_driver/config/OrinA608Diag_param.yaml",
+              "line": 4,
+              "literal": "power_warning_threshold"
+            },
+            {
+              "path": "qbo_driver/qbo_driver/orin_metrics.py",
+              "line": 25,
+              "literal": "return ERROR if value >= error else WARN if value >= warning else OK"
+            }
+          ],
+          "threshold": "power",
+          "unit": "W",
+          "minimum": 0,
+          "maximum": 10000
+        },
+        {
+          "id": "diagnostic.orin_power.unavailable",
+          "slot": "power",
+          "kind": "exact",
+          "pattern": "power unavailable",
+          "levels": [
+            "error"
+          ],
+          "response": "Je ne dispose pas de la mesure de puissance totale de mon Orin.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/hardwareOrinA608.py",
+              "line": 162,
+              "literal": "f\"{label} unavailable\""
+            },
+            {
+              "path": "qbo_driver/qbo_driver/hardwareOrinA608.py",
+              "line": 190,
+              "literal": "self._high(\"power\", watts, \"power\", ERROR)"
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.orin_power.rails",
+          "slot": "rails",
+          "kind": "exact",
+          "pattern": "Power rail data incomplete",
+          "levels": [
+            "warn"
+          ],
+          "response": "Les données des rails d’alimentation de mon Orin sont incomplètes.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/hardwareOrinA608.py",
+              "line": 192,
+              "literal": "\"Power rail data incomplete\""
+            }
+          ]
+        }
+      ],
+      "jtop_excludes": [
+        "power",
+        "rails"
+      ]
+    },
+    {
+      "hardware": "orin-nx-16g",
+      "status_names": [
+        "OrinA608Diag_node: A608 Temp"
+      ],
+      "mode": "composite",
+      "order": [
+        "jtop",
+        "cpu",
+        "gpu"
+      ],
+      "rules": [
+        {
+          "id": "diagnostic.orin_jtop.waiting",
+          "slot": "jtop",
+          "kind": "exact",
+          "pattern": "Waiting for fresh jtop data",
+          "levels": [
+            "warn"
+          ],
+          "response": "J’attends des données récentes de jtop.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/orin_metrics.py",
+              "line": 116,
+              "literal": "\"Waiting for fresh jtop data\""
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.orin_jtop.expired",
+          "slot": "jtop",
+          "kind": "exact",
+          "pattern": "Jtop data expired",
+          "levels": [
+            "error"
+          ],
+          "response": "Les données jtop de mon Orin ont expiré.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/orin_metrics.py",
+              "line": 114,
+              "literal": "\"Jtop data expired\""
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.orin_jtop.disconnected",
+          "slot": "jtop",
+          "kind": "exact",
+          "pattern": "Jtop connection closed",
+          "levels": [
+            "warn",
+            "error"
+          ],
+          "response": "La connexion à jtop a été fermée.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/hardwareOrinA608.py",
+              "line": 145,
+              "literal": "\"Jtop connection closed\""
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.orin_jtop.error",
+          "slot": "jtop",
+          "kind": "opaque",
+          "pattern": "Jtop: ",
+          "levels": [
+            "warn",
+            "error"
+          ],
+          "response": "Mon contrôleur Orin signale une erreur de jtop.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/hardwareOrinA608.py",
+              "line": 147,
+              "literal": "f\"Jtop: {exc}\""
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.orin_temperature.cpu_high",
+          "slot": "cpu",
+          "kind": "number",
+          "pattern": "High CPU temperature: ",
+          "levels": [
+            "warn",
+            "error"
+          ],
+          "response": "La température de mon processeur est élevée. Elle atteint {value} degrés Celsius.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/hardwareOrinA608.py",
+              "line": 164,
+              "literal": "f\"High {label}: {value:.1f}\""
+            },
+            {
+              "path": "qbo_driver/qbo_driver/hardwareOrinA608.py",
+              "line": 208,
+              "literal": "self._high(\"temp\", value, f\"{label} temperature\", ERROR)"
+            },
+            {
+              "path": "qbo_driver/config/OrinA608Diag_param.yaml",
+              "line": 6,
+              "literal": "temp_warning_threshold"
+            },
+            {
+              "path": "qbo_driver/qbo_driver/orin_metrics.py",
+              "line": 25,
+              "literal": "return ERROR if value >= error else WARN if value >= warning else OK"
+            }
+          ],
+          "threshold": "temp",
+          "unit": "°C",
+          "minimum": -40,
+          "maximum": 200
+        },
+        {
+          "id": "diagnostic.orin_temperature.cpu_unavailable",
+          "slot": "cpu",
+          "kind": "exact",
+          "pattern": "CPU temperature unavailable",
+          "levels": [
+            "error"
+          ],
+          "response": "Je ne dispose pas de la température de mon processeur.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/hardwareOrinA608.py",
+              "line": 162,
+              "literal": "f\"{label} unavailable\""
+            },
+            {
+              "path": "qbo_driver/qbo_driver/hardwareOrinA608.py",
+              "line": 208,
+              "literal": "self._high(\"temp\", value, f\"{label} temperature\", ERROR)"
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.orin_temperature.gpu_high",
+          "slot": "gpu",
+          "kind": "number",
+          "pattern": "High GPU temperature: ",
+          "levels": [
+            "warn",
+            "error"
+          ],
+          "response": "La température de mon processeur graphique est élevée. Elle atteint {value} degrés Celsius.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/hardwareOrinA608.py",
+              "line": 164,
+              "literal": "f\"High {label}: {value:.1f}\""
+            },
+            {
+              "path": "qbo_driver/qbo_driver/hardwareOrinA608.py",
+              "line": 208,
+              "literal": "self._high(\"temp\", value, f\"{label} temperature\", ERROR)"
+            },
+            {
+              "path": "qbo_driver/config/OrinA608Diag_param.yaml",
+              "line": 6,
+              "literal": "temp_warning_threshold"
+            },
+            {
+              "path": "qbo_driver/qbo_driver/orin_metrics.py",
+              "line": 25,
+              "literal": "return ERROR if value >= error else WARN if value >= warning else OK"
+            }
+          ],
+          "threshold": "temp",
+          "unit": "°C",
+          "minimum": -40,
+          "maximum": 200
+        },
+        {
+          "id": "diagnostic.orin_temperature.gpu_unavailable",
+          "slot": "gpu",
+          "kind": "exact",
+          "pattern": "GPU temperature unavailable",
+          "levels": [
+            "error"
+          ],
+          "response": "Je ne dispose pas de la température de mon processeur graphique.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/hardwareOrinA608.py",
+              "line": 162,
+              "literal": "f\"{label} unavailable\""
+            },
+            {
+              "path": "qbo_driver/qbo_driver/hardwareOrinA608.py",
+              "line": 208,
+              "literal": "self._high(\"temp\", value, f\"{label} temperature\", ERROR)"
+            }
+          ]
+        }
+      ],
+      "jtop_excludes": [
+        "cpu",
+        "gpu"
+      ]
+    },
+    {
+      "hardware": "orin-nx-16g",
+      "status_names": [
+        "OrinA608Diag_node: A608 Fan/RAM/CPU"
+      ],
+      "mode": "composite",
+      "order": [
+        "jtop",
+        "fan",
+        "ram",
+        "cpu",
+        "gpu"
+      ],
+      "rules": [
+        {
+          "id": "diagnostic.orin_jtop.waiting",
+          "slot": "jtop",
+          "kind": "exact",
+          "pattern": "Waiting for fresh jtop data",
+          "levels": [
+            "warn"
+          ],
+          "response": "J’attends des données récentes de jtop.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/orin_metrics.py",
+              "line": 116,
+              "literal": "\"Waiting for fresh jtop data\""
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.orin_jtop.expired",
+          "slot": "jtop",
+          "kind": "exact",
+          "pattern": "Jtop data expired",
+          "levels": [
+            "error"
+          ],
+          "response": "Les données jtop de mon Orin ont expiré.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/orin_metrics.py",
+              "line": 114,
+              "literal": "\"Jtop data expired\""
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.orin_jtop.disconnected",
+          "slot": "jtop",
+          "kind": "exact",
+          "pattern": "Jtop connection closed",
+          "levels": [
+            "warn",
+            "error"
+          ],
+          "response": "La connexion à jtop a été fermée.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/hardwareOrinA608.py",
+              "line": 145,
+              "literal": "\"Jtop connection closed\""
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.orin_jtop.error",
+          "slot": "jtop",
+          "kind": "opaque",
+          "pattern": "Jtop: ",
+          "levels": [
+            "warn",
+            "error"
+          ],
+          "response": "Mon contrôleur Orin signale une erreur de jtop.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/hardwareOrinA608.py",
+              "line": 147,
+              "literal": "f\"Jtop: {exc}\""
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.orin_resources.fan_feedback",
+          "slot": "fan",
+          "kind": "exact",
+          "pattern": "Fan feedback unavailable",
+          "levels": [
+            "warn"
+          ],
+          "response": "Le retour de ventilation de mon Orin est indisponible.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/orin_metrics.py",
+              "line": 52,
+              "literal": "\"Fan feedback unavailable\""
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.orin_resources.fan_stall",
+          "slot": "fan",
+          "kind": "exact",
+          "pattern": "Fan commanded but not rotating",
+          "levels": [
+            "error"
+          ],
+          "response": "Le ventilateur de mon Orin est commandé mais aucune rotation n’est détectée.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/orin_metrics.py",
+              "line": 59,
+              "literal": "\"Fan commanded but not rotating\""
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.orin_resources.fan_wait",
+          "slot": "fan",
+          "kind": "exact",
+          "pattern": "Waiting for fan rotation",
+          "levels": [
+            "warn"
+          ],
+          "response": "Mon contrôleur attend le retour de rotation du ventilateur.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/orin_metrics.py",
+              "line": 60,
+              "literal": "\"Waiting for fan rotation\""
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.orin_resources.ram_high",
+          "slot": "ram",
+          "kind": "number",
+          "pattern": "High RAM: ",
+          "levels": [
+            "warn",
+            "error"
+          ],
+          "response": "Mon utilisation moyenne de mémoire vive est élevée. Elle atteint {value} pour cent.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/hardwareOrinA608.py",
+              "line": 164,
+              "literal": "f\"High {label}: {value:.1f}\""
+            },
+            {
+              "path": "qbo_driver/qbo_driver/hardwareOrinA608.py",
+              "line": 243,
+              "literal": "self._high(key, avg if value is not None else None, key.upper())"
+            },
+            {
+              "path": "qbo_driver/config/OrinA608Diag_param.yaml",
+              "line": 8,
+              "literal": "ram_warning_threshold"
+            },
+            {
+              "path": "qbo_driver/qbo_driver/orin_metrics.py",
+              "line": 25,
+              "literal": "return ERROR if value >= error else WARN if value >= warning else OK"
+            }
+          ],
+          "threshold": "ram",
+          "unit": "%",
+          "minimum": 0,
+          "maximum": 100
+        },
+        {
+          "id": "diagnostic.orin_resources.ram_unavailable",
+          "slot": "ram",
+          "kind": "exact",
+          "pattern": "RAM unavailable",
+          "levels": [
+            "warn"
+          ],
+          "response": "Le taux d’utilisation de ma mémoire vive est indisponible.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/hardwareOrinA608.py",
+              "line": 162,
+              "literal": "f\"{label} unavailable\""
+            },
+            {
+              "path": "qbo_driver/qbo_driver/hardwareOrinA608.py",
+              "line": 243,
+              "literal": "self._high(key, avg if value is not None else None, key.upper())"
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.orin_resources.cpu_high",
+          "slot": "cpu",
+          "kind": "number",
+          "pattern": "High CPU: ",
+          "levels": [
+            "warn",
+            "error"
+          ],
+          "response": "Mon processeur présente une utilisation moyenne élevée de {value} pour cent.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/hardwareOrinA608.py",
+              "line": 164,
+              "literal": "f\"High {label}: {value:.1f}\""
+            },
+            {
+              "path": "qbo_driver/qbo_driver/hardwareOrinA608.py",
+              "line": 243,
+              "literal": "self._high(key, avg if value is not None else None, key.upper())"
+            },
+            {
+              "path": "qbo_driver/config/OrinA608Diag_param.yaml",
+              "line": 10,
+              "literal": "cpu_warning_threshold"
+            },
+            {
+              "path": "qbo_driver/qbo_driver/orin_metrics.py",
+              "line": 25,
+              "literal": "return ERROR if value >= error else WARN if value >= warning else OK"
+            }
+          ],
+          "threshold": "cpu",
+          "unit": "%",
+          "minimum": 0,
+          "maximum": 100
+        },
+        {
+          "id": "diagnostic.orin_resources.cpu_unavailable",
+          "slot": "cpu",
+          "kind": "exact",
+          "pattern": "CPU unavailable",
+          "levels": [
+            "warn"
+          ],
+          "response": "Le taux d’utilisation de mon processeur est indisponible.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/hardwareOrinA608.py",
+              "line": 162,
+              "literal": "f\"{label} unavailable\""
+            },
+            {
+              "path": "qbo_driver/qbo_driver/hardwareOrinA608.py",
+              "line": 243,
+              "literal": "self._high(key, avg if value is not None else None, key.upper())"
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.orin_resources.gpu_high",
+          "slot": "gpu",
+          "kind": "number",
+          "pattern": "High GPU: ",
+          "levels": [
+            "warn",
+            "error"
+          ],
+          "response": "Mon processeur graphique présente une utilisation moyenne élevée de {value} pour cent.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/hardwareOrinA608.py",
+              "line": 164,
+              "literal": "f\"High {label}: {value:.1f}\""
+            },
+            {
+              "path": "qbo_driver/qbo_driver/hardwareOrinA608.py",
+              "line": 243,
+              "literal": "self._high(key, avg if value is not None else None, key.upper())"
+            },
+            {
+              "path": "qbo_driver/config/OrinA608Diag_param.yaml",
+              "line": 12,
+              "literal": "gpu_warning_threshold"
+            },
+            {
+              "path": "qbo_driver/qbo_driver/orin_metrics.py",
+              "line": 25,
+              "literal": "return ERROR if value >= error else WARN if value >= warning else OK"
+            }
+          ],
+          "threshold": "gpu",
+          "unit": "%",
+          "minimum": 0,
+          "maximum": 100
+        },
+        {
+          "id": "diagnostic.orin_resources.gpu_unavailable",
+          "slot": "gpu",
+          "kind": "exact",
+          "pattern": "GPU unavailable",
+          "levels": [
+            "warn"
+          ],
+          "response": "Le taux d’utilisation de mon processeur graphique est indisponible.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/hardwareOrinA608.py",
+              "line": 162,
+              "literal": "f\"{label} unavailable\""
+            },
+            {
+              "path": "qbo_driver/qbo_driver/hardwareOrinA608.py",
+              "line": 243,
+              "literal": "self._high(key, avg if value is not None else None, key.upper())"
+            }
+          ]
+        }
+      ],
+      "jtop_excludes": [
+        "fan",
+        "gpu"
+      ]
+    },
+    {
+      "hardware": "orin-nx-16g",
+      "status_names": [
+        "OrinA608Diag_node: A608 System"
+      ],
+      "mode": "composite",
+      "order": [
+        "jtop",
+        "system"
+      ],
+      "rules": [
+        {
+          "id": "diagnostic.orin_jtop.waiting",
+          "slot": "jtop",
+          "kind": "exact",
+          "pattern": "Waiting for fresh jtop data",
+          "levels": [
+            "warn"
+          ],
+          "response": "J’attends des données récentes de jtop.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/orin_metrics.py",
+              "line": 116,
+              "literal": "\"Waiting for fresh jtop data\""
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.orin_jtop.expired",
+          "slot": "jtop",
+          "kind": "exact",
+          "pattern": "Jtop data expired",
+          "levels": [
+            "error"
+          ],
+          "response": "Les données jtop de mon Orin ont expiré.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/orin_metrics.py",
+              "line": 114,
+              "literal": "\"Jtop data expired\""
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.orin_jtop.disconnected",
+          "slot": "jtop",
+          "kind": "exact",
+          "pattern": "Jtop connection closed",
+          "levels": [
+            "warn",
+            "error"
+          ],
+          "response": "La connexion à jtop a été fermée.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/hardwareOrinA608.py",
+              "line": 145,
+              "literal": "\"Jtop connection closed\""
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.orin_jtop.error",
+          "slot": "jtop",
+          "kind": "opaque",
+          "pattern": "Jtop: ",
+          "levels": [
+            "warn",
+            "error"
+          ],
+          "response": "Mon contrôleur Orin signale une erreur de jtop.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/hardwareOrinA608.py",
+              "line": 147,
+              "literal": "f\"Jtop: {exc}\""
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.orin_system.incomplete",
+          "slot": "system",
+          "kind": "exact",
+          "pattern": "System data incomplete",
+          "levels": [
+            "warn"
+          ],
+          "response": "Les données système de mon Orin sont incomplètes.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/hardwareOrinA608.py",
+              "line": 281,
+              "literal": "\"System data incomplete\""
+            }
+          ]
+        }
+      ],
+      "jtop_excludes": []
+    },
+    {
+      "hardware": "orin-nx-16g",
+      "status_names": [
+        "OrinA608Diag_node: A608 Storage"
+      ],
+      "mode": "single",
+      "order": [
+        "storage"
+      ],
+      "rules": [
+        {
+          "id": "diagnostic.orin_storage.high",
+          "slot": "storage",
+          "kind": "number",
+          "pattern": "High storage: ",
+          "levels": [
+            "warn",
+            "error"
+          ],
+          "response": "Mon espace de stockage est fortement occupé. Il est utilisé à {value} pour cent.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/hardwareOrinA608.py",
+              "line": 164,
+              "literal": "f\"High {label}: {value:.1f}\""
+            },
+            {
+              "path": "qbo_driver/qbo_driver/hardwareOrinA608.py",
+              "line": 264,
+              "literal": "self._high(\"storage\", number(usage.percent, upper=100)"
+            },
+            {
+              "path": "qbo_driver/config/OrinA608Diag_param.yaml",
+              "line": 14,
+              "literal": "storage_warning_threshold"
+            },
+            {
+              "path": "qbo_driver/qbo_driver/orin_metrics.py",
+              "line": 25,
+              "literal": "return ERROR if value >= error else WARN if value >= warning else OK"
+            }
+          ],
+          "threshold": "storage",
+          "unit": "%",
+          "minimum": 0,
+          "maximum": 100
+        },
+        {
+          "id": "diagnostic.orin_storage.unavailable",
+          "slot": "storage",
+          "kind": "exact",
+          "pattern": "storage unavailable",
+          "levels": [
+            "warn"
+          ],
+          "response": "Je ne dispose pas du taux d’occupation de mon stockage.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/hardwareOrinA608.py",
+              "line": 162,
+              "literal": "f\"{label} unavailable\""
+            },
+            {
+              "path": "qbo_driver/qbo_driver/hardwareOrinA608.py",
+              "line": 264,
+              "literal": "self._high(\"storage\", number(usage.percent, upper=100)"
+            }
+          ]
+        }
+      ],
+      "jtop_excludes": []
+    },
+    {
+      "hardware": "reSpeaker_XVF3800",
+      "status_names": [
+        "qbo_listen"
+      ],
+      "mode": "single",
+      "order": [
+        "audio"
+      ],
+      "rules": [
+        {
+          "id": "diagnostic.listen.mic_missing",
+          "slot": "audio",
+          "kind": "exact",
+          "pattern": "Audio capture: Configured microphone unavailable",
+          "levels": [
+            "error"
+          ],
+          "response": "Le microphone configuré pour mon écoute est indisponible.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/listen_whisper.py",
+              "line": 433,
+              "literal": "f\"Audio capture: {exc}\""
+            },
+            {
+              "path": "qbo_driver/qbo_driver/listen_audio_route.py",
+              "line": 50,
+              "literal": "\"Configured microphone unavailable\""
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.listen.mic_ambiguous",
+          "slot": "audio",
+          "kind": "exact",
+          "pattern": "Audio capture: Configured microphone is ambiguous",
+          "levels": [
+            "error"
+          ],
+          "response": "Plusieurs sources correspondent à mon microphone configuré.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/listen_whisper.py",
+              "line": 433,
+              "literal": "f\"Audio capture: {exc}\""
+            },
+            {
+              "path": "qbo_driver/qbo_driver/listen_audio_route.py",
+              "line": 52,
+              "literal": "\"Configured microphone is ambiguous\""
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.listen.stream_unique",
+          "slot": "audio",
+          "kind": "exact",
+          "pattern": "Audio capture: Cannot identify unique Listen capture stream",
+          "levels": [
+            "error"
+          ],
+          "response": "Mon contrôleur ne peut pas identifier un flux de capture unique.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/listen_whisper.py",
+              "line": 433,
+              "literal": "f\"Audio capture: {exc}\""
+            },
+            {
+              "path": "qbo_driver/qbo_driver/listen_audio_route.py",
+              "line": 71,
+              "literal": "\"Cannot identify unique Listen capture stream\""
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.listen.source_missing",
+          "slot": "audio",
+          "kind": "exact",
+          "pattern": "Audio capture: Active capture source unavailable",
+          "levels": [
+            "error"
+          ],
+          "response": "La source de capture audio active est indisponible.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/listen_whisper.py",
+              "line": 433,
+              "literal": "f\"Audio capture: {exc}\""
+            },
+            {
+              "path": "qbo_driver/qbo_driver/listen_audio_route.py",
+              "line": 79,
+              "literal": "\"Active capture source unavailable\""
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.listen.route_changed",
+          "slot": "audio",
+          "kind": "exact",
+          "pattern": "Audio capture: Capture stream or microphone changed",
+          "levels": [
+            "error"
+          ],
+          "response": "Mon flux de capture ou mon microphone a changé.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/listen_whisper.py",
+              "line": 433,
+              "literal": "f\"Audio capture: {exc}\""
+            },
+            {
+              "path": "qbo_driver/qbo_driver/listen_audio_route.py",
+              "line": 88,
+              "literal": "\"Capture stream or microphone changed\""
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.listen.device_missing",
+          "slot": "audio",
+          "kind": "exact",
+          "pattern": "Audio capture: Audio input device unavailable",
+          "levels": [
+            "error"
+          ],
+          "response": "Mon périphérique d’entrée audio est indisponible.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/listen_whisper.py",
+              "line": 433,
+              "literal": "f\"Audio capture: {exc}\""
+            },
+            {
+              "path": "qbo_driver/qbo_driver/listen_whisper.py",
+              "line": 397,
+              "literal": "\"Audio input device unavailable\""
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.listen.stream_stale",
+          "slot": "audio",
+          "kind": "exact",
+          "pattern": "Audio capture: Audio stream inactive or frames stale",
+          "levels": [
+            "error"
+          ],
+          "response": "Mon flux audio est inactif ou ses trames sont périmées.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/listen_whisper.py",
+              "line": 433,
+              "literal": "f\"Audio capture: {exc}\""
+            },
+            {
+              "path": "qbo_driver/qbo_driver/listen_whisper.py",
+              "line": 460,
+              "literal": "\"Audio stream inactive or frames stale\""
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.listen.stream_inactive",
+          "slot": "audio",
+          "kind": "exact",
+          "pattern": "Audio capture: Audio stream inactive",
+          "levels": [
+            "error"
+          ],
+          "response": "Mon flux audio est inactif.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/listen_whisper.py",
+              "line": 433,
+              "literal": "f\"Audio capture: {exc}\""
+            },
+            {
+              "path": "qbo_driver/qbo_driver/listen_whisper.py",
+              "line": 472,
+              "literal": "\"Audio stream inactive\""
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.listen.wrong_source",
+          "slot": "audio",
+          "kind": "token",
+          "pattern": "Audio capture: Incorrect capture source: ",
+          "levels": [
+            "error"
+          ],
+          "response": "Ma capture audio utilise une source incorrecte.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/listen_whisper.py",
+              "line": 433,
+              "literal": "f\"Audio capture: {exc}\""
+            },
+            {
+              "path": "qbo_driver/qbo_driver/listen_audio_route.py",
+              "line": 86,
+              "literal": "f\"Incorrect capture source: {route.source_name}\""
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.listen.pulse",
+          "slot": "audio",
+          "kind": "opaque",
+          "pattern": "Audio capture: PulseAudio unavailable: ",
+          "levels": [
+            "error"
+          ],
+          "response": "Mon contrôleur de capture signale que PulseAudio est indisponible.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/listen_whisper.py",
+              "line": 433,
+              "literal": "f\"Audio capture: {exc}\""
+            },
+            {
+              "path": "qbo_driver/qbo_driver/listen_audio_route.py",
+              "line": 34,
+              "literal": "f\"PulseAudio unavailable: {exc}\""
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.listen.invalid_sources",
+          "slot": "audio",
+          "kind": "opaque",
+          "pattern": "Audio capture: Invalid PulseAudio sources response: ",
+          "levels": [
+            "error"
+          ],
+          "response": "Mon contrôleur de capture a reçu une réponse PulseAudio invalide.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/listen_whisper.py",
+              "line": 433,
+              "literal": "f\"Audio capture: {exc}\""
+            },
+            {
+              "path": "qbo_driver/qbo_driver/listen_audio_route.py",
+              "line": 43,
+              "literal": "f\"Invalid PulseAudio {kind} response: {exc}\""
+            },
+            {
+              "path": "qbo_driver/qbo_driver/listen_audio_route.py",
+              "line": 56,
+              "literal": "_list(\"sources\")"
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.listen.invalid_source_outputs",
+          "slot": "audio",
+          "kind": "opaque",
+          "pattern": "Audio capture: Invalid PulseAudio source-outputs response: ",
+          "levels": [
+            "error"
+          ],
+          "response": "Mon contrôleur de capture a reçu une réponse PulseAudio invalide.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/listen_whisper.py",
+              "line": 433,
+              "literal": "f\"Audio capture: {exc}\""
+            },
+            {
+              "path": "qbo_driver/qbo_driver/listen_audio_route.py",
+              "line": 43,
+              "literal": "f\"Invalid PulseAudio {kind} response: {exc}\""
+            },
+            {
+              "path": "qbo_driver/qbo_driver/listen_audio_route.py",
+              "line": 75,
+              "literal": "_list(\"source-outputs\")"
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.listen.invalid_clients",
+          "slot": "audio",
+          "kind": "opaque",
+          "pattern": "Audio capture: Invalid PulseAudio clients response: ",
+          "levels": [
+            "error"
+          ],
+          "response": "Mon contrôleur de capture a reçu une réponse PulseAudio invalide.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/listen_whisper.py",
+              "line": 433,
+              "literal": "f\"Audio capture: {exc}\""
+            },
+            {
+              "path": "qbo_driver/qbo_driver/listen_audio_route.py",
+              "line": 43,
+              "literal": "f\"Invalid PulseAudio {kind} response: {exc}\""
+            },
+            {
+              "path": "qbo_driver/qbo_driver/listen_audio_route.py",
+              "line": 67,
+              "literal": "_list(\"clients\")"
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.listen.whisper",
+          "slot": "audio",
+          "kind": "opaque",
+          "pattern": "Whisper error: ",
+          "levels": [
+            "error"
+          ],
+          "response": "Mon moteur de reconnaissance vocale signale une erreur.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/listen_whisper.py",
+              "line": 520,
+              "literal": "f\"Whisper error: {exc}\""
+            }
+          ]
+        }
+      ],
+      "jtop_excludes": []
+    },
+    {
+      "hardware": "PicoTTS",
+      "status_names": [
+        "qbo_tts_pico: TTS Status",
+        "talk_pico: TTS Status"
+      ],
+      "mode": "single",
+      "order": [
+        "tts"
+      ],
+      "rules": [
+        {
+          "id": "diagnostic.tts.sink",
+          "slot": "tts",
+          "kind": "token",
+          "pattern": "Pulse sink unavailable: ",
+          "levels": [
+            "warn",
+            "error"
+          ],
+          "response": "La sortie PulseAudio choisie pour ma synthèse vocale est indisponible.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/tts_pico.py",
+              "line": 197,
+              "literal": "f\"Pulse sink unavailable: {sink}\""
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.tts.backend",
+          "slot": "tts",
+          "kind": "opaque",
+          "pattern": "Unknown audio backend: ",
+          "levels": [
+            "error"
+          ],
+          "response": "Le type de sortie audio configuré pour ma synthèse vocale n’est pas reconnu.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/tts_pico.py",
+              "line": 205,
+              "literal": "f\"Unknown audio backend: {backend}\""
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.tts.alsa_missing",
+          "slot": "tts",
+          "kind": "exact",
+          "pattern": "alsa playback tool unavailable",
+          "levels": [
+            "error"
+          ],
+          "response": "Le programme de lecture audio ALSA est indisponible.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/tts_pico.py",
+              "line": 207,
+              "literal": "f\"{backend} playback tool unavailable\""
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.tts.alsa_volume",
+          "slot": "tts",
+          "kind": "exact",
+          "pattern": "Pulse sink volume not applicable to ALSA",
+          "levels": [
+            "warn"
+          ],
+          "response": "Le réglage du volume PulseAudio ne s’applique pas à ALSA.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/tts_pico.py",
+              "line": 374,
+              "literal": "\"Pulse sink volume not applicable to ALSA\""
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.tts.expired",
+          "slot": "tts",
+          "kind": "exact",
+          "pattern": "TTS request expired or cancelled",
+          "levels": [
+            "error"
+          ],
+          "response": "Une demande de synthèse vocale a expiré ou a été annulée.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/tts_runtime.py",
+              "line": 39,
+              "literal": "\"TTS request expired or cancelled\""
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.tts.shutdown",
+          "slot": "tts",
+          "kind": "exact",
+          "pattern": "TTS shutting down",
+          "levels": [
+            "error"
+          ],
+          "response": "Mon contrôleur de synthèse vocale est en cours d’arrêt.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/tts_runtime.py",
+              "line": 37,
+              "literal": "\"TTS shutting down\""
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.tts.wav_invalid",
+          "slot": "tts",
+          "kind": "exact",
+          "pattern": "Empty or invalid WAV",
+          "levels": [
+            "error"
+          ],
+          "response": "Le fichier audio de synthèse est vide ou invalide.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/tts_runtime.py",
+              "line": 80,
+              "literal": "\"Empty or invalid WAV\""
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.tts.wav_truncated",
+          "slot": "tts",
+          "kind": "exact",
+          "pattern": "Truncated WAV",
+          "levels": [
+            "error"
+          ],
+          "response": "Le fichier audio de synthèse est incomplet.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/tts_runtime.py",
+              "line": 83,
+              "literal": "\"Truncated WAV\""
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.tts.pico2wave_exit",
+          "slot": "tts",
+          "kind": "exit",
+          "pattern": "pico2wave exit ",
+          "levels": [
+            "error"
+          ],
+          "response": "Le programme pico2wave utilisé par ma synthèse vocale a échoué.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/tts_runtime.py",
+              "line": 63,
+              "literal": "f\"{cmd[0]} exit {proc.returncode}:"
+            },
+            {
+              "path": "qbo_driver/qbo_driver/tts_pico.py",
+              "line": 151,
+              "literal": "shutil.which(\"pico2wave\")"
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.tts.pico2wave_timeout",
+          "slot": "tts",
+          "kind": "exact",
+          "pattern": "pico2wave timed out",
+          "levels": [
+            "error"
+          ],
+          "response": "Le programme pico2wave utilisé par ma synthèse vocale a dépassé son délai.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/tts_runtime.py",
+              "line": 55,
+              "literal": "f\"{cmd[0]} timed out\""
+            },
+            {
+              "path": "qbo_driver/qbo_driver/tts_pico.py",
+              "line": 151,
+              "literal": "shutil.which(\"pico2wave\")"
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.tts.pico2wave_exit",
+          "slot": "tts",
+          "kind": "exit",
+          "pattern": "/usr/bin/pico2wave exit ",
+          "levels": [
+            "error"
+          ],
+          "response": "Le programme pico2wave utilisé par ma synthèse vocale a échoué.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/tts_runtime.py",
+              "line": 63,
+              "literal": "f\"{cmd[0]} exit {proc.returncode}:"
+            },
+            {
+              "path": "qbo_driver/qbo_driver/tts_pico.py",
+              "line": 151,
+              "literal": "shutil.which(\"pico2wave\")"
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.tts.pico2wave_timeout",
+          "slot": "tts",
+          "kind": "exact",
+          "pattern": "/usr/bin/pico2wave timed out",
+          "levels": [
+            "error"
+          ],
+          "response": "Le programme pico2wave utilisé par ma synthèse vocale a dépassé son délai.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/tts_runtime.py",
+              "line": 55,
+              "literal": "f\"{cmd[0]} timed out\""
+            },
+            {
+              "path": "qbo_driver/qbo_driver/tts_pico.py",
+              "line": 151,
+              "literal": "shutil.which(\"pico2wave\")"
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.tts.pico2wave_exit",
+          "slot": "tts",
+          "kind": "exit",
+          "pattern": "/usr/local/bin/pico2wave exit ",
+          "levels": [
+            "error"
+          ],
+          "response": "Le programme pico2wave utilisé par ma synthèse vocale a échoué.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/tts_runtime.py",
+              "line": 63,
+              "literal": "f\"{cmd[0]} exit {proc.returncode}:"
+            },
+            {
+              "path": "qbo_driver/qbo_driver/tts_pico.py",
+              "line": 151,
+              "literal": "shutil.which(\"pico2wave\")"
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.tts.pico2wave_timeout",
+          "slot": "tts",
+          "kind": "exact",
+          "pattern": "/usr/local/bin/pico2wave timed out",
+          "levels": [
+            "error"
+          ],
+          "response": "Le programme pico2wave utilisé par ma synthèse vocale a dépassé son délai.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/tts_runtime.py",
+              "line": 55,
+              "literal": "f\"{cmd[0]} timed out\""
+            },
+            {
+              "path": "qbo_driver/qbo_driver/tts_pico.py",
+              "line": 151,
+              "literal": "shutil.which(\"pico2wave\")"
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.tts.sox_exit",
+          "slot": "tts",
+          "kind": "exit",
+          "pattern": "sox exit ",
+          "levels": [
+            "error"
+          ],
+          "response": "Le programme sox utilisé par ma synthèse vocale a échoué.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/tts_runtime.py",
+              "line": 63,
+              "literal": "f\"{cmd[0]} exit {proc.returncode}:"
+            },
+            {
+              "path": "qbo_driver/qbo_driver/tts_pico.py",
+              "line": 152,
+              "literal": "shutil.which(\"sox\")"
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.tts.sox_timeout",
+          "slot": "tts",
+          "kind": "exact",
+          "pattern": "sox timed out",
+          "levels": [
+            "error"
+          ],
+          "response": "Le programme sox utilisé par ma synthèse vocale a dépassé son délai.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/tts_runtime.py",
+              "line": 55,
+              "literal": "f\"{cmd[0]} timed out\""
+            },
+            {
+              "path": "qbo_driver/qbo_driver/tts_pico.py",
+              "line": 152,
+              "literal": "shutil.which(\"sox\")"
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.tts.sox_exit",
+          "slot": "tts",
+          "kind": "exit",
+          "pattern": "/usr/bin/sox exit ",
+          "levels": [
+            "error"
+          ],
+          "response": "Le programme sox utilisé par ma synthèse vocale a échoué.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/tts_runtime.py",
+              "line": 63,
+              "literal": "f\"{cmd[0]} exit {proc.returncode}:"
+            },
+            {
+              "path": "qbo_driver/qbo_driver/tts_pico.py",
+              "line": 152,
+              "literal": "shutil.which(\"sox\")"
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.tts.sox_timeout",
+          "slot": "tts",
+          "kind": "exact",
+          "pattern": "/usr/bin/sox timed out",
+          "levels": [
+            "error"
+          ],
+          "response": "Le programme sox utilisé par ma synthèse vocale a dépassé son délai.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/tts_runtime.py",
+              "line": 55,
+              "literal": "f\"{cmd[0]} timed out\""
+            },
+            {
+              "path": "qbo_driver/qbo_driver/tts_pico.py",
+              "line": 152,
+              "literal": "shutil.which(\"sox\")"
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.tts.sox_exit",
+          "slot": "tts",
+          "kind": "exit",
+          "pattern": "/usr/local/bin/sox exit ",
+          "levels": [
+            "error"
+          ],
+          "response": "Le programme sox utilisé par ma synthèse vocale a échoué.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/tts_runtime.py",
+              "line": 63,
+              "literal": "f\"{cmd[0]} exit {proc.returncode}:"
+            },
+            {
+              "path": "qbo_driver/qbo_driver/tts_pico.py",
+              "line": 152,
+              "literal": "shutil.which(\"sox\")"
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.tts.sox_timeout",
+          "slot": "tts",
+          "kind": "exact",
+          "pattern": "/usr/local/bin/sox timed out",
+          "levels": [
+            "error"
+          ],
+          "response": "Le programme sox utilisé par ma synthèse vocale a dépassé son délai.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/tts_runtime.py",
+              "line": 55,
+              "literal": "f\"{cmd[0]} timed out\""
+            },
+            {
+              "path": "qbo_driver/qbo_driver/tts_pico.py",
+              "line": 152,
+              "literal": "shutil.which(\"sox\")"
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.tts.paplay_exit",
+          "slot": "tts",
+          "kind": "exit",
+          "pattern": "paplay exit ",
+          "levels": [
+            "error"
+          ],
+          "response": "Le programme paplay utilisé par ma synthèse vocale a échoué.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/tts_runtime.py",
+              "line": 63,
+              "literal": "f\"{cmd[0]} exit {proc.returncode}:"
+            },
+            {
+              "path": "qbo_driver/qbo_driver/tts_pico.py",
+              "line": 153,
+              "literal": "shutil.which(\"paplay\")"
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.tts.paplay_timeout",
+          "slot": "tts",
+          "kind": "exact",
+          "pattern": "paplay timed out",
+          "levels": [
+            "error"
+          ],
+          "response": "Le programme paplay utilisé par ma synthèse vocale a dépassé son délai.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/tts_runtime.py",
+              "line": 55,
+              "literal": "f\"{cmd[0]} timed out\""
+            },
+            {
+              "path": "qbo_driver/qbo_driver/tts_pico.py",
+              "line": 153,
+              "literal": "shutil.which(\"paplay\")"
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.tts.paplay_exit",
+          "slot": "tts",
+          "kind": "exit",
+          "pattern": "/usr/bin/paplay exit ",
+          "levels": [
+            "error"
+          ],
+          "response": "Le programme paplay utilisé par ma synthèse vocale a échoué.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/tts_runtime.py",
+              "line": 63,
+              "literal": "f\"{cmd[0]} exit {proc.returncode}:"
+            },
+            {
+              "path": "qbo_driver/qbo_driver/tts_pico.py",
+              "line": 153,
+              "literal": "shutil.which(\"paplay\")"
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.tts.paplay_timeout",
+          "slot": "tts",
+          "kind": "exact",
+          "pattern": "/usr/bin/paplay timed out",
+          "levels": [
+            "error"
+          ],
+          "response": "Le programme paplay utilisé par ma synthèse vocale a dépassé son délai.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/tts_runtime.py",
+              "line": 55,
+              "literal": "f\"{cmd[0]} timed out\""
+            },
+            {
+              "path": "qbo_driver/qbo_driver/tts_pico.py",
+              "line": 153,
+              "literal": "shutil.which(\"paplay\")"
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.tts.paplay_exit",
+          "slot": "tts",
+          "kind": "exit",
+          "pattern": "/usr/local/bin/paplay exit ",
+          "levels": [
+            "error"
+          ],
+          "response": "Le programme paplay utilisé par ma synthèse vocale a échoué.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/tts_runtime.py",
+              "line": 63,
+              "literal": "f\"{cmd[0]} exit {proc.returncode}:"
+            },
+            {
+              "path": "qbo_driver/qbo_driver/tts_pico.py",
+              "line": 153,
+              "literal": "shutil.which(\"paplay\")"
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.tts.paplay_timeout",
+          "slot": "tts",
+          "kind": "exact",
+          "pattern": "/usr/local/bin/paplay timed out",
+          "levels": [
+            "error"
+          ],
+          "response": "Le programme paplay utilisé par ma synthèse vocale a dépassé son délai.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/tts_runtime.py",
+              "line": 55,
+              "literal": "f\"{cmd[0]} timed out\""
+            },
+            {
+              "path": "qbo_driver/qbo_driver/tts_pico.py",
+              "line": 153,
+              "literal": "shutil.which(\"paplay\")"
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.tts.aplay_exit",
+          "slot": "tts",
+          "kind": "exit",
+          "pattern": "aplay exit ",
+          "levels": [
+            "error"
+          ],
+          "response": "Le programme aplay utilisé par ma synthèse vocale a échoué.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/tts_runtime.py",
+              "line": 63,
+              "literal": "f\"{cmd[0]} exit {proc.returncode}:"
+            },
+            {
+              "path": "qbo_driver/qbo_driver/tts_pico.py",
+              "line": 154,
+              "literal": "shutil.which(\"aplay\")"
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.tts.aplay_timeout",
+          "slot": "tts",
+          "kind": "exact",
+          "pattern": "aplay timed out",
+          "levels": [
+            "error"
+          ],
+          "response": "Le programme aplay utilisé par ma synthèse vocale a dépassé son délai.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/tts_runtime.py",
+              "line": 55,
+              "literal": "f\"{cmd[0]} timed out\""
+            },
+            {
+              "path": "qbo_driver/qbo_driver/tts_pico.py",
+              "line": 154,
+              "literal": "shutil.which(\"aplay\")"
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.tts.aplay_exit",
+          "slot": "tts",
+          "kind": "exit",
+          "pattern": "/usr/bin/aplay exit ",
+          "levels": [
+            "error"
+          ],
+          "response": "Le programme aplay utilisé par ma synthèse vocale a échoué.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/tts_runtime.py",
+              "line": 63,
+              "literal": "f\"{cmd[0]} exit {proc.returncode}:"
+            },
+            {
+              "path": "qbo_driver/qbo_driver/tts_pico.py",
+              "line": 154,
+              "literal": "shutil.which(\"aplay\")"
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.tts.aplay_timeout",
+          "slot": "tts",
+          "kind": "exact",
+          "pattern": "/usr/bin/aplay timed out",
+          "levels": [
+            "error"
+          ],
+          "response": "Le programme aplay utilisé par ma synthèse vocale a dépassé son délai.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/tts_runtime.py",
+              "line": 55,
+              "literal": "f\"{cmd[0]} timed out\""
+            },
+            {
+              "path": "qbo_driver/qbo_driver/tts_pico.py",
+              "line": 154,
+              "literal": "shutil.which(\"aplay\")"
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.tts.aplay_exit",
+          "slot": "tts",
+          "kind": "exit",
+          "pattern": "/usr/local/bin/aplay exit ",
+          "levels": [
+            "error"
+          ],
+          "response": "Le programme aplay utilisé par ma synthèse vocale a échoué.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/tts_runtime.py",
+              "line": 63,
+              "literal": "f\"{cmd[0]} exit {proc.returncode}:"
+            },
+            {
+              "path": "qbo_driver/qbo_driver/tts_pico.py",
+              "line": 154,
+              "literal": "shutil.which(\"aplay\")"
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.tts.aplay_timeout",
+          "slot": "tts",
+          "kind": "exact",
+          "pattern": "/usr/local/bin/aplay timed out",
+          "levels": [
+            "error"
+          ],
+          "response": "Le programme aplay utilisé par ma synthèse vocale a dépassé son délai.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/tts_runtime.py",
+              "line": 55,
+              "literal": "f\"{cmd[0]} timed out\""
+            },
+            {
+              "path": "qbo_driver/qbo_driver/tts_pico.py",
+              "line": 154,
+              "literal": "shutil.which(\"aplay\")"
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.tts.pactl_exit",
+          "slot": "tts",
+          "kind": "exit",
+          "pattern": "pactl exit ",
+          "levels": [
+            "warn",
+            "error"
+          ],
+          "response": "Le programme pactl utilisé par ma synthèse vocale a échoué.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/tts_runtime.py",
+              "line": 63,
+              "literal": "f\"{cmd[0]} exit {proc.returncode}:"
+            },
+            {
+              "path": "qbo_driver/qbo_driver/tts_pico.py",
+              "line": 155,
+              "literal": "shutil.which(\"pactl\")"
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.tts.pactl_timeout",
+          "slot": "tts",
+          "kind": "exact",
+          "pattern": "pactl timed out",
+          "levels": [
+            "warn",
+            "error"
+          ],
+          "response": "Le programme pactl utilisé par ma synthèse vocale a dépassé son délai.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/tts_runtime.py",
+              "line": 55,
+              "literal": "f\"{cmd[0]} timed out\""
+            },
+            {
+              "path": "qbo_driver/qbo_driver/tts_pico.py",
+              "line": 155,
+              "literal": "shutil.which(\"pactl\")"
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.tts.pactl_exit",
+          "slot": "tts",
+          "kind": "exit",
+          "pattern": "/usr/bin/pactl exit ",
+          "levels": [
+            "warn",
+            "error"
+          ],
+          "response": "Le programme pactl utilisé par ma synthèse vocale a échoué.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/tts_runtime.py",
+              "line": 63,
+              "literal": "f\"{cmd[0]} exit {proc.returncode}:"
+            },
+            {
+              "path": "qbo_driver/qbo_driver/tts_pico.py",
+              "line": 155,
+              "literal": "shutil.which(\"pactl\")"
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.tts.pactl_timeout",
+          "slot": "tts",
+          "kind": "exact",
+          "pattern": "/usr/bin/pactl timed out",
+          "levels": [
+            "warn",
+            "error"
+          ],
+          "response": "Le programme pactl utilisé par ma synthèse vocale a dépassé son délai.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/tts_runtime.py",
+              "line": 55,
+              "literal": "f\"{cmd[0]} timed out\""
+            },
+            {
+              "path": "qbo_driver/qbo_driver/tts_pico.py",
+              "line": 155,
+              "literal": "shutil.which(\"pactl\")"
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.tts.pactl_exit",
+          "slot": "tts",
+          "kind": "exit",
+          "pattern": "/usr/local/bin/pactl exit ",
+          "levels": [
+            "warn",
+            "error"
+          ],
+          "response": "Le programme pactl utilisé par ma synthèse vocale a échoué.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/tts_runtime.py",
+              "line": 63,
+              "literal": "f\"{cmd[0]} exit {proc.returncode}:"
+            },
+            {
+              "path": "qbo_driver/qbo_driver/tts_pico.py",
+              "line": 155,
+              "literal": "shutil.which(\"pactl\")"
+            }
+          ]
+        },
+        {
+          "id": "diagnostic.tts.pactl_timeout",
+          "slot": "tts",
+          "kind": "exact",
+          "pattern": "/usr/local/bin/pactl timed out",
+          "levels": [
+            "warn",
+            "error"
+          ],
+          "response": "Le programme pactl utilisé par ma synthèse vocale a dépassé son délai.",
+          "evidence": [
+            {
+              "path": "qbo_driver/qbo_driver/tts_runtime.py",
+              "line": 55,
+              "literal": "f\"{cmd[0]} timed out\""
+            },
+            {
+              "path": "qbo_driver/qbo_driver/tts_pico.py",
+              "line": 155,
+              "literal": "shutil.which(\"pactl\")"
+            }
+          ]
+        }
+      ],
+      "jtop_excludes": []
+    }
+  ]
+}
