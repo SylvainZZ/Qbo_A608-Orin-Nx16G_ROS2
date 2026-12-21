@@ -109,7 +109,11 @@ d'enveloppes. Prérequis : benchmark action 835/835 et synthèse 105/105.
 
 20 tests unitaires nouveaux, total attendu 240 sur Qbo. Local : 240
 exécutés, 238 réussis et 2 ignorés (ROS Humble/FAISS indisponibles).
-La validation physique Qbo de cette branche reste à effectuer.
+Validation Qbo confirmée par Sylvain : 240/240 tests et 1 574/1 574
+vérifications (aiml_phase3d5b.json). Rapport intégralement identique
+au rapport local. Les 105 synthèses sont identiques au rapport Qbo
+3D.5A final ; aucune action autorisée ou exécutée. Les 36 observations
+hors corpus reproduisent exactement la limite du routage déterministe.
 
 **Limite volontaire :** cette première couche déterministe n'est pas
 le routeur sémantique de production. Les 36 requêtes inédites de
