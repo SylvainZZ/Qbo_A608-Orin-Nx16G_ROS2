@@ -1,0 +1,205 @@
+{
+  "schema": 1,
+  "sources": {
+    "qbo_msgs/msg/Nose.msg": {
+      "sha256": "40759b149781f6fdb6eb11259f1deb66e522aa17b068ab5b334fe046070841e3",
+      "witnesses": [
+        "uint8 color",
+        "# 0 = Off",
+        "# 7 = White (RGB on)"
+      ]
+    },
+    "qbo_msgs/srv/TestLeds.srv": {
+      "sha256": "9b3ef6c16ae621f2f9d12877343e07429bb166c6e36de1c6e4b8558d03adbb08",
+      "witnesses": [
+        "bool success",
+        "string message"
+      ]
+    },
+    "qbo_arduqbo/src/controllers/nose_controller.cpp": {
+      "sha256": "ecd4f8e0d1fd3bb8e9a5795df5455ffa5896783bc42fcb7fa28b17228a90a5aa",
+      "witnesses": [
+        "last_color_ = msg->color;",
+        "int code = driver_->setNose(msg->color);",
+        "res->message = \"Nose test sent, no response expected\";",
+        "stat.add(\"color_code\", static_cast<int>(last_color_));"
+      ]
+    }
+  },
+  "colors": {
+    "off": "éteint",
+    "red": "rouge",
+    "blue": "bleu",
+    "violet": "violet",
+    "green": "vert",
+    "yellow": "jaune",
+    "magenta": "magenta",
+    "white": "blanc"
+  },
+  "set_color": {
+    "fixed": [
+      {
+        "phrase": "mets le nez en rouge",
+        "color": "red"
+      },
+      {
+        "phrase": "allume le nez en rouge",
+        "color": "red"
+      },
+      {
+        "phrase": "passe la led du nez en rouge",
+        "color": "red"
+      },
+      {
+        "phrase": "je veux le nez rouge",
+        "color": "red"
+      },
+      {
+        "phrase": "mets le nez en vert",
+        "color": "green"
+      },
+      {
+        "phrase": "allume le nez en vert",
+        "color": "green"
+      },
+      {
+        "phrase": "passe la couleur du nez en vert",
+        "color": "green"
+      },
+      {
+        "phrase": "je veux le nez vert",
+        "color": "green"
+      },
+      {
+        "phrase": "mets le nez en bleu",
+        "color": "blue"
+      },
+      {
+        "phrase": "allume le nez en bleu",
+        "color": "blue"
+      },
+      {
+        "phrase": "passe la led du nez en bleu",
+        "color": "blue"
+      },
+      {
+        "phrase": "je veux le nez bleu",
+        "color": "blue"
+      },
+      {
+        "phrase": "mets le nez en jaune",
+        "color": "yellow"
+      },
+      {
+        "phrase": "allume le nez en jaune",
+        "color": "yellow"
+      },
+      {
+        "phrase": "passe la couleur du nez en jaune",
+        "color": "yellow"
+      },
+      {
+        "phrase": "je veux le nez jaune",
+        "color": "yellow"
+      },
+      {
+        "phrase": "mets le nez en violet",
+        "color": "violet"
+      },
+      {
+        "phrase": "allume le nez en violet",
+        "color": "violet"
+      },
+      {
+        "phrase": "passe la led du nez en violet",
+        "color": "violet"
+      },
+      {
+        "phrase": "je veux le nez violet",
+        "color": "violet"
+      },
+      {
+        "phrase": "mets le nez en blanc",
+        "color": "white"
+      },
+      {
+        "phrase": "allume le nez en blanc",
+        "color": "white"
+      },
+      {
+        "phrase": "passe la couleur du nez en blanc",
+        "color": "white"
+      },
+      {
+        "phrase": "je veux le nez blanc",
+        "color": "white"
+      },
+      {
+        "phrase": "mets le nez en magenta",
+        "color": "magenta"
+      },
+      {
+        "phrase": "allume le nez en magenta",
+        "color": "magenta"
+      },
+      {
+        "phrase": "passe la led du nez en magenta",
+        "color": "magenta"
+      },
+      {
+        "phrase": "je veux le nez magenta",
+        "color": "magenta"
+      },
+      {
+        "phrase": "éteins le nez",
+        "color": "off"
+      },
+      {
+        "phrase": "coupe la led du nez",
+        "color": "off"
+      },
+      {
+        "phrase": "désactive la lumière du nez",
+        "color": "off"
+      },
+      {
+        "phrase": "mets le nez off",
+        "color": "off"
+      },
+      {
+        "phrase": "éteins ton nez",
+        "color": "off"
+      },
+      {
+        "phrase": "coupe la lumière de ton nez",
+        "color": "off"
+      },
+      {
+        "phrase": "peux-tu éteindre ton nez",
+        "color": "off"
+      }
+    ],
+    "templates": [
+      "mets le nez en couleur {color}",
+      "passe le nez en {color}",
+      "allume le nez en {color}",
+      "change la led du nez en {color}",
+      "je veux la couleur {color} sur le nez",
+      "mets ton nez en {color}",
+      "peux-tu mettre ton nez en {color}",
+      "allume ton nez en {color}",
+      "mets ton nez en {color} s'il te plaît",
+      "mets le nez en {color}",
+      "passe ton nez en {color}"
+    ]
+  },
+  "test_leds": [
+    "lance le test des leds du nez",
+    "teste la led du nez",
+    "fais un self test du nez",
+    "teste les leds de ton nez",
+    "peux-tu tester les leds de ton nez",
+    "lance le test des leds de ton nez",
+    "fais le test des leds du nez"
+  ]
+}
