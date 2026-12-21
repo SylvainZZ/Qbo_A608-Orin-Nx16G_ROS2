@@ -139,3 +139,15 @@ diagnostic par le contrat structuré 3D.1. 3D.3C : diversification
 contrôlée des formulations, préservation des faits, aucune réécriture
 libre des mesures. Les phrases diagnostiques historiques seront
 actualisées après inventaire des contrôleurs et validation des niveaux.
+
+## Validation sur Qbo — 21/12/2026
+
+99 tests OK confirmés par Sylvain. Rapport aiml_phase3d3a.json : 77 requêtes, 50 positives, 27 sans cible, 690 passages, 229 candidats distincts. Génération active inchangée : 3743a7a246534050a1d29ca3c0fb1231 ; corpus inchangé.
+
+| Modèle / pooling | Famille top1 | Cible top1 | Top3 | Top5 | MRR |
+|---|---:|---:|---:|---:|---:|
+| E5 anglais CLS | 38/50 | 22/50 | 31/50 | 35/50 | 0.5577 |
+| E5 anglais mean | 44/50 | 23/50 | 32/50 | 38/50 | 0.5782 |
+| E5 multilingue mean | 49/50 | 33/50 | 44/50 | 46/50 | 0.7746 |
+
+Technique multilingue : famille 27/28, cible top1 18/28, top3 25/28, top5 27/28. Conversation top1 10/16, action 5/6. L'acceptation brute à 0.88 donne 20 bonnes cibles, 5 mauvaises cibles positives et 12 faux positifs négatifs ; ajouter une marge 0.025 ne laisse qu'une bonne cible. Le score n'est donc pas une autorisation métier. Négation et référents externes restent problématiques. Mesures CPU multilingue : chargement 1.478 s, passages 6.808 s, requêtes 5.463 s. Le multilingue est retenu uniquement comme candidat expérimental ; aucun changement de production. Prochaine phase : sélection métier, abstention, validation indépendante et inventaire QA.
