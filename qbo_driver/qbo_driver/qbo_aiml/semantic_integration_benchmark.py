@@ -147,7 +147,7 @@ def hashes_under(path):
             for p in sorted(path.rglob("*")) if p.is_file()}
 
 
-def run(args):
+def run(args, *, evaluate_fn=evaluate):
     os.environ["HF_HUB_OFFLINE"] = "1"
     os.environ["TRANSFORMERS_OFFLINE"] = "1"
     path = snapshot_path(args.candidate_dir)
@@ -188,7 +188,7 @@ def run(args):
         ["passage: "+p.phrase for p in router.bank], args.batch_size)
     if passages["mean"].shape != (len(router.bank), 384):
         raise ValueError("Unexpected passage shape")
-    report = evaluate(args, router)
+    report = evaluate_fn(args, router)
     unchanged = ((index_root/"current.json").read_bytes()==pointer
                  and active_generation(index_root, hashes)==generation
                  and hashes_under(index_root/generation)==index_before
