@@ -11,7 +11,8 @@
     #   Le node ouvre ensuite le device ALSA "default" qui est route par PulseAudio.
     # - Si vide (""): utilise le device par defaut du systeme.
     #
-    # Note: Si la source n'est pas trouvee, le node s'arrete avec une erreur.
+    # Le flux reel est verifie via pactl; si le micro manque ou change,
+    # la capture est suspendue puis reouverte automatiquement, sans recharger Whisper.
     pulseaudio_source_pattern: "reSpeaker_XVF3800"
 
     # Frequence d'echantillonnage d'entree (Hz).
