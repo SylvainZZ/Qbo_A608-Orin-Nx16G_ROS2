@@ -93,3 +93,7 @@ du node de production requis. Le rapport contient les classements, les
 raisons d'abstention, les temps d'encodage, la mémoire maximale du processus
 et les contrôles d'intégrité. Transmettre le JSON même si le benchmark
 retourne 1 pour un contrôle de sélection/utilité non satisfait.
+
+## Validation finale sur Qbo — 21 décembre 2026
+
+262/262 tests unitaires confirmés par Sylvain ; 1574/1574 scénarios déterministes inchangés. Sur 304 essais sémantiques réels : 69/157 sélections positives correctes, 88 abstentions positives, 147/147 négatifs rejetés, zéro mauvaise sélection, zéro erreur d'embedding et zéro autorisation/exécution. Jeu réservé : 6/16 positifs reconnus et 16/16 négatifs rejetés. Les deux contrôles safety_gate et utility_smoke sont vrais. Génération 3743a7a246534050a1d29ca3c0fb1231 et empreintes inchangées. CPU : chargement 2,212 s, passages 6,787 s, moyenne requête 147 ms, maximum 221 ms ; RSS maximal du processus 1546,8 MiB. Validation du candidat expérimental uniquement, pas du service ROS de production. Les 88 abstentions restent un axe d'amélioration (59 bonnes intentions déjà Top 1, 79 Top 5). Phase suivante : désambiguïsation technique par critères explicites, sans baisse globale des seuils ni modification du SBE ou du venv.
