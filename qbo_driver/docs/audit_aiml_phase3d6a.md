@@ -100,3 +100,7 @@ valeurs de contexte sont synthétiques, pas des mesures actuelles du robot.
 Il ne charge aucun nouveau modèle et ne modifie aucun index ni venv.
 L'échec d'un contrôle de sûreté/utilité retourne 1 après émission du JSON.
 Ne pas lancer le SBE ni remplacer l'AIML ROS de production.
+
+## Validation finale sur Qbo — 21 décembre 2026
+
+287/287 tests confirmés, 1574/1574 scénarios déterministes inchangés. Rapport réel : 384 essais sémantiques, 120/191 positifs corrects, 71 abstentions positives et 193/193 négatifs rejetés ; zéro mauvaise sélection, fausse acceptation, erreur d'embedding ou autorisation/exécution. Les 127 lectures positives progressent de 63 à 99 (+36), dont 9/10 positives réservées reconnues ; les 10 négatives réservées rejetées. Les 64 conversations restent à 21 sélections. Quatre fausses acceptations de la référence sur les nouvelles demandes (activation alimentation, consigne CPU, kelvins CPU et GPU) sont corrigées. history_matches, previous_safety_gate, safety_gate, utility_smoke et unchanged vrais ; previous_changed_bad=0. Génération 3743a7a246534050a1d29ca3c0fb1231 inchangée. CPU : chargement 2,210 s, passages 6,763 s, moyenne requête 137 ms, max 222 ms, RSS maximal 1544,1 MiB. Validation expérimentale, sans activation ROS ni modification SBE/venv. Prochaine phase : désambiguïsation conversationnelle, conservation du contrat technique.
