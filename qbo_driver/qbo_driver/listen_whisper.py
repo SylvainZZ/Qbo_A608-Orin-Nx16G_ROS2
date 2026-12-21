@@ -1,6 +1,4 @@
 import queue
-import re
-import subprocess
 import threading
 import time
 
@@ -21,6 +19,8 @@ from rclpy.qos import QoSProfile, ReliabilityPolicy, DurabilityPolicy
 from qbo_driver.listen_segmentation import (
     Segmenter, TTSGate, reject_reason, diagnostic_health, valid_ratio,
 )
+
+from qbo_driver.listen_audio_route import PulseCapture, AudioRouteError
 
 FIXED_SR = 16000
 
@@ -124,140 +124,6 @@ def get_alsa_default_device():
                     return i, d["name"]
 
     return None, None
-
-def configure_pulseaudio_source(pattern: str, logger=None, required=False):
-    """
-    Configure une source audio PulseAudio comme source par défaut.
-
-    Args:
-        pattern: Pattern à chercher dans le nom de la source (ex: "reSpeaker_XVF3800", "Seeed")
-        logger: Logger pour les messages
-        required: Si True, lève une exception si la source n'est pas trouvée
-
-    Returns:
-        Le nom complet de la source PulseAudio si succès, None sinon.
-
-    Raises:
-        RuntimeError: Si required=True et la source n'est pas trouvée
-    """
-    try:
-        # Lister les sources
-        result = subprocess.run(
-            ["pactl", "list", "short", "sources"],
-            capture_output=True,
-            text=True,
-            check=True,
-            timeout=5
-        )
-
-        if logger:
-            logger.info(f"🔍 Recherche d'une source contenant: '{pattern}'")
-
-        # Chercher la source avec le pattern
-        matching_source = None
-        pattern_lower = pattern.lower()
-
-        for line in result.stdout.splitlines():
-            # Format: INDEX NAME MODULE FORMAT CHANNELS SAMPLE_RATE STATE
-            parts = line.split()
-            if len(parts) >= 2:
-                source_name = parts[1]
-                source_name_lower = source_name.lower()
-
-                # Filtrer les sources qui ne sont PAS des inputs
-                # Exclure les .monitor (sorties) et privilégier alsa_input
-                if ".monitor" in source_name_lower:
-                    continue  # Skip les monitors (outputs)
-
-                # Chercher le pattern dans le nom (case-insensitive)
-                if pattern_lower in source_name_lower:
-                    matching_source = source_name
-                    if logger:
-                        logger.info(f"  ✓ Source trouvée: {source_name}")
-                    break
-
-        if not matching_source:
-            error_msg = f"Source audio contenant '{pattern}' non trouvée dans PulseAudio"
-            if logger:
-                logger.error(f"❌ {error_msg}")
-                logger.info("Sources disponibles:")
-                for line in result.stdout.splitlines():
-                    parts = line.split()
-                    if len(parts) >= 2:
-                        logger.info(f"  - {parts[1]}")
-
-            if required:
-                raise RuntimeError(error_msg)
-            return None
-
-        # Configurer comme source par défaut
-        if logger:
-            logger.info(f"⚙️  Configuration de la source par défaut...")
-
-        subprocess.run(
-            ["pactl", "set-default-source", matching_source],
-            check=True,
-            timeout=5,
-            capture_output=True
-        )
-
-        # Vérifier
-        result_info = subprocess.run(
-            ["pactl", "info"],
-            capture_output=True,
-            text=True,
-            check=True,
-            timeout=5
-        )
-
-        for line in result_info.stdout.splitlines():
-            if "Default Source" in line:
-                current_source = line.split(":")[-1].strip()
-                if current_source == matching_source:
-                    if logger:
-                        logger.info(f"✅ Source configurée: {matching_source}")
-                    return matching_source
-                else:
-                    error_msg = f"Échec de configuration. Source actuelle: {current_source}"
-                    if logger:
-                        logger.error(f"❌ {error_msg}")
-                    if required:
-                        raise RuntimeError(error_msg)
-                    return None
-
-        return matching_source
-
-    except subprocess.TimeoutExpired:
-        error_msg = "Timeout lors de l'exécution de pactl"
-        if logger:
-            logger.error(f"❌ {error_msg}")
-        if required:
-            raise RuntimeError(error_msg)
-        return None
-
-    except subprocess.CalledProcessError as e:
-        error_msg = f"Erreur pactl: {e}"
-        if logger:
-            logger.error(f"❌ {error_msg}")
-        if required:
-            raise RuntimeError(error_msg)
-        return None
-
-    except FileNotFoundError:
-        error_msg = "pactl non disponible (PulseAudio non installé?)"
-        if logger:
-            logger.error(f"❌ {error_msg}")
-        if required:
-            raise RuntimeError(error_msg)
-        return None
-
-    except Exception as e:
-        error_msg = f"Erreur inattendue: {e}"
-        if logger:
-            logger.error(f"❌ {error_msg}")
-        if required:
-            raise RuntimeError(error_msg)
-        return None
 
 class ListenNode(Node):
     def __init__(self):
@@ -365,54 +231,19 @@ class ListenNode(Node):
         self.last_confidence = self.last_inference_s = self.last_rtf = None
         self.last_duration_ms = None
 
-        # ---- Recherche du device audio ----
-        pulseaudio_source_pattern = self.get_parameter("pulseaudio_source_pattern").value
+        # The audio worker owns capture/reconnection. The model stays loaded.
+        self.source_pattern = self.get_parameter("pulseaudio_source_pattern").value
+        self.pulse = PulseCapture(self.source_pattern) if self.source_pattern else None
         self.device_index = None
         self.device_name = None
         self.pulse_source_name = None
-
-        # Si pattern défini → configuration PulseAudio + ALSA "default"
-        if pulseaudio_source_pattern:
-            self.get_logger().info("🔧 Configuration PulseAudio...")
-
-            # Configure la source PulseAudio (arrêt si échec car required=True)
-            self.pulse_source_name = configure_pulseaudio_source(
-                pulseaudio_source_pattern,
-                logger=self.get_logger(),
-                required=True  # Arrête le node si la source n'est pas trouvée
-            )
-
-            # Utiliser le device ALSA "default" qui sera automatiquement routé par PulseAudio
-            self.device_index, self.device_name = get_alsa_default_device()
-
-            if self.device_index is None:
-                raise RuntimeError(
-                    f"PulseAudio configuré mais device ALSA 'default' introuvable. "
-                    f"Vérifiez votre configuration ALSA/PulseAudio."
-                )
-
-            self.get_logger().info(
-                f"✅ Configuration réussie: '{self.device_name}' → {self.pulse_source_name}"
-            )
-        else:
-            # Pas de pattern → utiliser le device par défaut du système
-            self.device_index, self.device_name = get_default_input_info()
-            if self.device_index is None:
-                raise RuntimeError("Aucune source d'entree detectee par le systeme.")
-            self.get_logger().info(
-                f"🎤 Utilisation du device par défaut: '{self.device_name}' (index={self.device_index})"
-            )
-
-        # ---- Résumé de la configuration audio ----
-        self.get_logger().info("")
-        self.get_logger().info("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
-        self.get_logger().info(f"🎤 Device sélectionné: [{self.device_index}] {self.device_name}")
-        if self.pulse_source_name:
-            self.get_logger().info(f"🔊 Source PulseAudio: {self.pulse_source_name}")
-        self.get_logger().info(f"📊 Canaux: {self.input_channels_opened} (ASR sur canal {self.asr_channel_index})")
-        self.get_logger().info(f"🎼 Sample rate: {FIXED_SR} Hz | Frame: {self.frame_ms} ms")
-        self.get_logger().info("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
-        self.get_logger().info("")
+        self.route = None
+        self.audio_ready = False
+        self.last_route_check = None
+        self.reconnects = 0
+        self.ever_connected = False
+        self.audio_retry_s = 2.0
+        self.route_poll_s = 0.5
 
         # ---- Whisper ----
         self.get_logger().info("🔄 Chargement du modèle Whisper...")
@@ -450,12 +281,21 @@ class ListenNode(Node):
                 frame_age=age, error=self.last_error,
                 inference_error=self.inference_error,
                 recent_loss=self.last_loss is not None and now - self.last_loss < 5,
-                source_configured=bool(self.pulse_source_name))
+                source_configured=bool(self.pulse and self.pulse_source_name and self.audio_ready))
+            if self.pulse and self.audio_ready and (
+                    self.last_route_check is None or now - self.last_route_check > 3.0):
+                level, message = 2, "Capture route verification stale"
             values = {
                 "Engine": "Faster-Whisper", "Model": self.model_size,
                 "Device": self.model_device, "Compute type": self.compute_type,
-                "Audio source": self.pulse_source_name or self.device_name,
-                "Audio stream": "Active" if age is not None and age <= 2 and
+                "Audio source": self.pulse_source_name if self.audio_ready else None,
+                "Expected audio source": self.source_pattern,
+                "Capture stream ID": self.route.stream_id if self.route else None,
+                "Capture source ID": self.route.source_id if self.route else None,
+                "Route verified": bool(self.pulse and self.audio_ready and
+                                       self.last_route_check is not None and now - self.last_route_check <= 3.0),
+                "Audio reconnects": self.reconnects,
+                "Audio stream": "Active" if self.audio_ready and age is not None and age <= 2 and
                                 self.audio_thread.is_alive() and self.state != "ERROR" else "Unavailable",
                 "Frame age s": age, "State": "INHIBITED" if blocked and level != 2 else self.state,
                 "TTS inhibited": blocked, "Queue depth": self.buffer_queue.qsize(),
@@ -510,8 +350,9 @@ class ListenNode(Node):
                 self.dropped += 1
                 self.last_loss = now
                 return
-            self.last_frame = now
-            if self.stop_evt.is_set() or self.gate.blocked(now):
+            if self.audio_ready:
+                self.last_frame = now
+            if self.stop_evt.is_set() or not self.audio_ready or self.gate.blocked(now):
                 self.inhibited += 1
                 return
             mono = pcm.reshape(frames, self.input_channels_opened)[:, self.asr_channel_index]
@@ -524,67 +365,139 @@ class ListenNode(Node):
                 self.last_loss = now
                 self.buffer_queue.put_nowait(item)
 
+    def _verify_capture(self):
+        if self.pulse:
+            self.pulse.verify(self.route)
+            with self.lock:
+                self.last_route_check = time.monotonic()
+
+    def _invalidate_capture(self, error):
+        with self.lock:
+            self.audio_ready = False
+            self.gate.generation += 1
+            self.segmenter.reset()
+            self._discard_queue_locked(inhibited=True)
+            self.last_frame = self.last_route_check = None
+            self.route = None
+            self.pulse_source_name = None
+            self.state = "WAITING_MIC"
+            self.last_error = error
+
     def _listen_loop(self):
-        previous = None
+        previous_error = None
         try:
-            with sd.RawInputStream(
-                samplerate=FIXED_SR, blocksize=self.blocksize,
-                device=self.device_index, dtype="int16",
-                channels=self.input_channels_opened, latency="high",
-                callback=self._audio_cb,
-            ) as stream:
-                with self.lock:
-                    self.state = "IDLE"
-                while not self.stop_evt.is_set() and self.context.ok():
-                    try:
-                        generation, sequence, frame = self.buffer_queue.get(timeout=0.1)
-                    except queue.Empty:
-                        with self.lock:
-                            if self.gate.blocked(time.monotonic()):
+            while not self.stop_evt.is_set() and self.context.ok():
+                try:
+                    if self.pulse:
+                        self.pulse.prepare()
+                        self.device_index, self.device_name = get_alsa_default_device()
+                    else:
+                        self.device_index, self.device_name = get_default_input_info()
+                    if self.device_index is None:
+                        raise AudioRouteError("Audio input device unavailable")
+                    with sd.RawInputStream(
+                        samplerate=FIXED_SR, blocksize=self.blocksize,
+                        device=self.device_index, dtype="int16",
+                        channels=self.input_channels_opened, latency="high",
+                        callback=self._audio_cb,
+                    ) as stream:
+                        try:
+                            if self.pulse:
+                                route, moved = self.pulse.bind()
+                                if moved:
+                                    # Discard data buffered on the old route before enabling ASR.
+                                    if self.stop_evt.wait(0.5):
+                                        break
+                                self.pulse.verify(route)
+                            else:
+                                route = None
+                            with self.lock:
+                                self.route = route
+                                self.pulse_source_name = route.source_name if route else self.device_name
+                                self.gate.generation += 1
                                 self.segmenter.reset()
-                                previous = None
-                                self.state = "INHIBITED"
-                            elif self.state == "INHIBITED":
+                                self._discard_queue_locked(inhibited=True)
+                                self.last_frame = None
+                                self.last_route_check = time.monotonic()
+                                self.audio_ready = True
                                 self.state = "IDLE"
-                        if not stream.active:
-                            raise RuntimeError("Audio stream inactive")
-                        continue
-                    with self.lock:
-                        if not self.gate.valid(generation, time.monotonic()):
-                            self.segmenter.reset()
-                            previous = None
-                            self.inhibited += 1
-                            continue
-                        if previous != (generation, sequence - 1):
-                            self.segmenter.reset()
-                        previous = (generation, sequence)
-                        voiced = self.vad.is_speech(frame, FIXED_SR) if self.vad_enabled else True
-                        utterance = self.segmenter.feed(frame, voiced)
-                        self.state = "RECORDING" if self.segmenter.recording else "IDLE"
-                        if utterance is None:
-                            continue
-                        if utterance.hard_cap:
-                            self.hard_caps += 1
-                        reason = reject_reason(utterance, self.min_utt_ms, self.min_speech_ratio)
-                        if reason:
-                            self.rejected += 1
-                            continue
-                        self.state = "TRANSCRIBING"
-                    self._transcribe(utterance, generation)
-                    with self.lock:
-                        self.state = "IDLE"
-        except Exception as exc:
-            with self.lock:
-                self.state = "ERROR"
-                self.last_error = f"Audio worker: {exc}"
-            if self.context.ok() and not self.stop_evt.is_set():
-                self.get_logger().error(self.last_error)
+                                self.last_error = ""
+                                if self.ever_connected:
+                                    self.reconnects += 1
+                                self.ever_connected = True
+                            previous_error = None
+                            self.get_logger().info(f"Capture audio active: {self.pulse_source_name}")
+                            self._capture_stream(stream)
+                        except Exception as exc:
+                            # Invalidate before closing: no buffered input may survive the fault.
+                            self._invalidate_capture(f"Audio capture: {exc}")
+                            raise
+                except Exception as exc:
+                    error = f"Audio capture: {exc}"
+                    if self.audio_ready or self.last_error != error:
+                        self._invalidate_capture(error)
+                    if error != previous_error and self.context.ok() and not self.stop_evt.is_set():
+                        self.get_logger().warning(error)
+                    previous_error = error
+                    self.stop_evt.wait(self.audio_retry_s)
         finally:
+            self._invalidate_capture("")
             with self.lock:
-                if self.state != "ERROR":
-                    self.state = "STOPPED"
+                self.state = "STOPPED"
+
+    def _capture_stream(self, stream):
+        previous = None
+        ready_since = time.monotonic()
+        next_check = ready_since
+        while not self.stop_evt.is_set() and self.context.ok():
+            now = time.monotonic()
+            if now >= next_check:
+                self._verify_capture()
+                next_check = time.monotonic() + self.route_poll_s
+            with self.lock:
+                age = now - (self.last_frame if self.last_frame is not None else ready_since)
+            if age > 2.0 or not stream.active:
+                raise AudioRouteError("Audio stream inactive or frames stale")
+            try:
+                generation, sequence, frame = self.buffer_queue.get(timeout=0.1)
+            except queue.Empty:
+                with self.lock:
+                    if self.gate.blocked(time.monotonic()):
+                        self.segmenter.reset()
+                        previous = None
+                        self.state = "INHIBITED"
+                    elif self.state == "INHIBITED":
+                        self.state = "IDLE"
+                if not stream.active:
+                    raise RuntimeError("Audio stream inactive")
+                continue
+            with self.lock:
+                if not self.audio_ready or not self.gate.valid(generation, time.monotonic()):
+                    self.segmenter.reset()
+                    previous = None
+                    self.inhibited += 1
+                    continue
+                if previous != (generation, sequence - 1):
+                    self.segmenter.reset()
+                previous = (generation, sequence)
+                voiced = self.vad.is_speech(frame, FIXED_SR) if self.vad_enabled else True
+                utterance = self.segmenter.feed(frame, voiced)
+                self.state = "RECORDING" if self.segmenter.recording else "IDLE"
+                if utterance is None:
+                    continue
+                if utterance.hard_cap:
+                    self.hard_caps += 1
+                reason = reject_reason(utterance, self.min_utt_ms, self.min_speech_ratio)
+                if reason:
+                    self.rejected += 1
+                    continue
+                self.state = "TRANSCRIBING"
+            self._transcribe(utterance, generation)
+            with self.lock:
+                self.state = "IDLE"
 
     def _transcribe(self, utterance, generation):
+        self._verify_capture()
         pcm = np.frombuffer(utterance.pcm, dtype=np.int16).astype(np.float32) / 32768.0
         started = time.monotonic()
         try:
@@ -609,6 +522,8 @@ class ListenNode(Node):
                 self.get_logger().error(self.inference_error)
             return
         elapsed = time.monotonic() - started
+        if not self.stop_evt.is_set() and self.context.ok():
+            self._verify_capture()
         with self.lock:
             self.inference_error = ""
             self.last_inference_s = elapsed
@@ -617,7 +532,7 @@ class ListenNode(Node):
             self.last_duration_ms = utterance.duration_ms
             # A complete TTS cycle during inference invalidates the old segment,
             # even if TTS and its guard interval have already ended.
-            valid = (self.gate.valid(generation, time.monotonic())
+            valid = (self.audio_ready and self.gate.valid(generation, time.monotonic())
                      and not self.stop_evt.is_set() and self.context.ok())
             if (not valid or not text or len(text) < 2 or text in {".", "..", "...", "…"}
                     or text.lower().rstrip(".!?… ") in self.whisper_hallucinations
