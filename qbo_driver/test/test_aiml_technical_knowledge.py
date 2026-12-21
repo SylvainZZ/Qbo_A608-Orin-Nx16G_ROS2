@@ -1,10 +1,16 @@
 import json
+import os
+import sys
 from pathlib import Path
 import shutil
 import tempfile
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
+import numpy as np
+
+from qbo_driver.qbo_aiml import technical_knowledge_benchmark as benchmark
 from qbo_driver.qbo_aiml import technical_knowledge as tk
 from qbo_driver.qbo_aiml import technical_reads as tr
 from qbo_driver.qbo_aiml.technical_knowledge_benchmark import contract_cases, prepare, CASES
@@ -60,6 +66,57 @@ class TechnicalKnowledgeTests(unittest.TestCase):
                          [p for p in c if p.family not in ("technical","legacy_read")])
         self.assertEqual({p.candidate_id for p in c if p.family=="technical"},set(tr.FIELDS))
         self.assertTrue(all(any(p.phrase==r["phrase"] and p.family=="legacy_read" for p in c) for r in k["excluded"]))
+
+    def test_complete_benchmark_with_fake_embeddings(self):
+        # Exercise the actual run() path, including tuple/list fixture merging,
+        # both banks, report serialization and unchanged index verification.
+        # Only model loading and embedding inference are substituted.
+        from qbo_driver.qbo_aiml.multilingual_benchmark import REVISION, REQUIRED_FILES
+        from qbo_driver.qbo_aiml.index_store import read_corpus
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)/"index"
+            generation="a"*32
+            (root/generation).mkdir(parents=True)
+            hashes,_=read_corpus(DATA)
+            pointer=root/"current.json"
+            manifest=root/generation/"manifest.json"
+            pointer.write_text(json.dumps({"generation":generation}))
+            manifest.write_text(json.dumps({"generation":generation,"corpus":hashes}))
+            model_dir=Path(tmp)/"models--intfloat--multilingual-e5-small"/"snapshots"/REVISION
+            model_dir.mkdir(parents=True)
+            for name in REQUIRED_FILES:
+                (model_dir/name).write_text("test fixture, not model weights")
+            args=SimpleNamespace(data_dir=DATA,knowledge_dir=ROOT/"knowledge_v2"/"conversation",
+                                 technical_dir=TECH,index_dir=root,candidate_dir=model_dir,batch_size=32)
+            model=SimpleNamespace(config=SimpleNamespace(hidden_size=384))
+            model.cpu=lambda: model
+            model.eval=lambda: model
+            transformers=SimpleNamespace(__version__="test",
+                AutoModel=SimpleNamespace(from_pretrained=lambda *a,**kw:model),
+                AutoTokenizer=SimpleNamespace(from_pretrained=lambda *a,**kw:SimpleNamespace(is_fast=True)))
+            calls=[]
+            def fake_encode(model,tokenizer,texts,batch_size):
+                calls.append(list(texts))
+                return {"mean":np.zeros((len(texts),384),dtype=np.float32)},0.0
+            before=pointer.read_bytes(),manifest.read_bytes()
+            with patch.dict(sys.modules,{"transformers":transformers,"torch":SimpleNamespace(__version__="test")}), \
+                 patch.dict(os.environ,{}),patch.object(benchmark.kb,"encode_both",side_effect=fake_encode):
+                report=benchmark.run(args)
+            self.assertEqual(len(calls),2)
+            self.assertEqual(len(calls[1]),202)
+            self.assertEqual(calls[1][-28:],["query: "+c["query"] for c in CASES])
+            self.assertEqual((report["regression_count"],report["heldout_count"]),(174,28))
+            self.assertEqual(report["contract"]["total"],408)
+            self.assertTrue(report["contract"]["passed"])
+            for bank in ("baseline","candidate"):
+                self.assertEqual(report[bank]["summary"]["all"]["cases"],202)
+                self.assertEqual(len(report[bank]["cases"]),202)
+                self.assertEqual([r["target_ids"] for r in report[bank]["cases"][-28:]],
+                                 [[f] for _,f in benchmark.POSITIVE]+[[] for _ in benchmark.NEGATIVE])
+            self.assertEqual(len(report["comparison"]["cases"]),202)
+            self.assertTrue(report["pointer_and_manifest_unchanged"])
+            self.assertEqual((pointer.read_bytes(),manifest.read_bytes()),before)
+            json.dumps(report,ensure_ascii=False,allow_nan=False)
 
     def alter(self,filename,modify):
         with tempfile.TemporaryDirectory() as tmp:
