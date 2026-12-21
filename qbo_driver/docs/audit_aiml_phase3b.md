@@ -97,3 +97,42 @@ Le jeu de 100 cas et ses cibles sont validés sur le corpus du dépôt.
 Les 100 cas avec le modèle réel et FAISS restent à mesurer sur Qbo ;
 aucune conclusion de performance ou de changement de seuil n'en est
 tirée avant cet essai.
+
+## Résultats matériels — 21 décembre 2026
+
+Sylvain confirme 58/58 tests unitaires (8,891 s) sur Orin. Benchmark
+100 scénarios, génération 3743a7a246534050a1d29ca3c0fb1231 intacte et
+revalidée, fixture SHA256
+7f3e837c4f66cfe882a95b41b8af5f8e6813743689e2856e232895b3fbefe3f7.
+
+| Groupe | CLS top1 | Mean top1 | CLS top5 | Mean top5 | CLS politique | Mean politique |
+|---|---:|---:|---:|---:|---:|---:|
+| Total | 41/69 | 38/69 | 54/69 | 50/69 | 55/100 | 49/100 |
+| Exact | 10/10 | 10/10 | 10/10 | 10/10 | 10/10 | 10/10 |
+| Reformulation | 9/20 | 8/20 | 11/20 | 10/20 | 1/20 | 1/20 |
+| Technique | 6/15 | 6/15 | 9/15 | 8/15 | 0/15 | 0/15 |
+| Contrastes | 7/11 | 4/11 | 11/11 | 9/11 | 4/15 | 4/15 |
+| Hors corpus | — | — | — | — | 15/15 | 15/15 |
+| Actions | 3/3 | 3/3 | 3/3 | 3/3 | 10/10 | 10/10 |
+| Diagnostics | 6/10 | 7/10 | 10/10 | 10/10 | 15/15 | 9/15 |
+
+MRR total 0,688305 (CLS) contre 0,637619 (Mean). Les 31 abstentions
+attendues sont respectées par chaque méthode ; aucune mauvaise sélection
+ni réponse incorrecte observée sur ces cas, ce qui ne constitue pas une
+preuve de sûreté générale. CLS : 45 abstentions non souhaitées, toutes
+`no_lexical_support`. Mean : les mêmes 45, plus 6 diagnostics connus
+rejetés `below_threshold` (B088, B089, B091, B092, B094, B095).
+Les temps mesurés modèle/corpus/requêtes sont 0,915/7,694/5,678 s.
+
+Décision : conserver CLS en production ; ne pas baisser arbitrairement
+les seuils. Le filtre lexical bloque la couverture même quand FAISS
+retrouve la bonne intention. Sur les 46 cas à cible des groupes paraphrase,
+technique, contraste, CLS retrouve 22 top1, Mean 18 : supprimer simplement
+le filtre serait mal justifié. Phase 3C : comparer E5 multilingue
+à pooling/préfixes identiques, avant calibration. Puis différencier
+conversation, lecture technique, diagnostic structuré et commande ;
+les diagnostics connus pourraient devenir déterministes (route/message/
+sévérité uniques). Conserver refus des ambiguïtés et validation des données
+et confirmations d'action. Les principes d'évaluation sont réutilisables
+pour qbo_home_intent, sans modifier ce package à ce stade.
+Aucun changement des index, du corpus, du venv AIML ou du SBE.
