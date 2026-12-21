@@ -129,7 +129,7 @@
             "warn",
             "error"
           ],
-          "response": "Mon Orin signale une puissance élevée : {value} watts.",
+          "response": "La puissance de mon Orin est signalée comme élevée. Elle atteint {value} watts.",
           "evidence": [
             {
               "path": "qbo_driver/qbo_driver/hardwareOrinA608.py",
@@ -293,7 +293,7 @@
             "warn",
             "error"
           ],
-          "response": "Mon processeur est signalé à une température élevée : {value} degrés Celsius.",
+          "response": "La température de mon processeur est élevée. Elle atteint {value} degrés Celsius.",
           "evidence": [
             {
               "path": "qbo_driver/qbo_driver/hardwareOrinA608.py",
@@ -352,7 +352,7 @@
             "warn",
             "error"
           ],
-          "response": "Mon processeur graphique est signalé à une température élevée : {value} degrés Celsius.",
+          "response": "La température de mon processeur graphique est élevée. Elle atteint {value} degrés Celsius.",
           "evidence": [
             {
               "path": "qbo_driver/qbo_driver/hardwareOrinA608.py",
@@ -552,7 +552,7 @@
             "warn",
             "error"
           ],
-          "response": "Mon diagnostic indique une utilisation moyenne élevée de ma mémoire vive : {value} pour cent.",
+          "response": "Mon utilisation moyenne de mémoire vive est élevée. Elle atteint {value} pour cent.",
           "evidence": [
             {
               "path": "qbo_driver/qbo_driver/hardwareOrinA608.py",
@@ -611,7 +611,7 @@
             "warn",
             "error"
           ],
-          "response": "Mon diagnostic indique une utilisation moyenne élevée de mon processeur : {value} pour cent.",
+          "response": "Mon processeur présente une utilisation moyenne élevée de {value} pour cent.",
           "evidence": [
             {
               "path": "qbo_driver/qbo_driver/hardwareOrinA608.py",
@@ -670,7 +670,7 @@
             "warn",
             "error"
           ],
-          "response": "Mon diagnostic indique une utilisation moyenne élevée de mon processeur graphique : {value} pour cent.",
+          "response": "Mon processeur graphique présente une utilisation moyenne élevée de {value} pour cent.",
           "evidence": [
             {
               "path": "qbo_driver/qbo_driver/hardwareOrinA608.py",
@@ -846,7 +846,7 @@
             "warn",
             "error"
           ],
-          "response": "Mon espace de stockage est fortement occupé : {value} pour cent.",
+          "response": "Mon espace de stockage est fortement occupé. Il est utilisé à {value} pour cent.",
           "evidence": [
             {
               "path": "qbo_driver/qbo_driver/hardwareOrinA608.py",
