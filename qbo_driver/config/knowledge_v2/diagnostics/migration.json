@@ -1,0 +1,935 @@
+{
+  "schema_version": 1,
+  "legacy_sha256": {
+    "qa_base.json": "2353394b990fb7c8a41dd4a2fa323c3ad4b7c552e9a9bcc8dacc3e460b62826e",
+    "qa_battery_ch.json": "8e9de7afea7c7c0ae0fa226e02a236ad805bec3b329cba2805f558d7439b310c",
+    "qa_dynamixel.json": "8bae6d91c5fb876b5b0fd750da3619e442c0bc2d3bf0257061afba3acdc57647",
+    "qa_imu.json": "71ab306e8deaa0900441f681b5ef9e3821a34babe3a748db6b72f11adc2a770b",
+    "qa_lcd.json": "58352bf34fd9d4f4cd1226fb9306cc61004652508c4e18c849695d3bfa10af42",
+    "qa_mouth.json": "dcb20e225403fd229eeb08834a16293b221bfb92cb31c2e9db8b12e5f0f2530b",
+    "qa_orinA608.json": "016544f8a95a6b20a72dafa3b60e9eb124fdde97777c3b422227842095ca21b5",
+    "qa_sensor.json": "479388d26b234bea291ebda9cff800b41b559bb2d7a487631f8aa77ef4915be8"
+  },
+  "variants": [
+    {
+      "file": "qa_base.json",
+      "row": 0,
+      "variant": 0,
+      "domain": "motor",
+      "severity": "warn",
+      "message": "Odometry read failed",
+      "target": "diagnostic.motor.odometry",
+      "quarantine": null
+    },
+    {
+      "file": "qa_base.json",
+      "row": 0,
+      "variant": 1,
+      "domain": "motor",
+      "severity": "warn",
+      "message": "odometry read failed",
+      "target": "diagnostic.motor.odometry",
+      "quarantine": null
+    },
+    {
+      "file": "qa_base.json",
+      "row": 1,
+      "variant": 0,
+      "domain": "motor",
+      "severity": "error",
+      "message": "Motor error detected",
+      "target": "diagnostic.motor.motor_error",
+      "quarantine": null
+    },
+    {
+      "file": "qa_base.json",
+      "row": 1,
+      "variant": 1,
+      "domain": "motor",
+      "severity": "error",
+      "message": "motor communication error",
+      "target": "diagnostic.motor.communication",
+      "quarantine": null
+    },
+    {
+      "file": "qa_base.json",
+      "row": 1,
+      "variant": 2,
+      "domain": "motor",
+      "severity": "error",
+      "message": "erreur moteur détectée",
+      "target": null,
+      "quarantine": "no_exact_current_event"
+    },
+    {
+      "file": "qa_base.json",
+      "row": 1,
+      "variant": 3,
+      "domain": "motor",
+      "severity": "error",
+      "message": "erreur communication moteur",
+      "target": null,
+      "quarantine": "no_exact_current_event"
+    },
+    {
+      "file": "qa_base.json",
+      "row": 1,
+      "variant": 4,
+      "domain": "motor",
+      "severity": "error",
+      "message": "error base motor",
+      "target": null,
+      "quarantine": "no_exact_current_event"
+    },
+    {
+      "file": "qa_battery_ch.json",
+      "row": 23,
+      "variant": 0,
+      "domain": "battery",
+      "severity": "warn",
+      "message": "Battery Controller: Low battery",
+      "target": "diagnostic.battery.low",
+      "quarantine": null
+    },
+    {
+      "file": "qa_battery_ch.json",
+      "row": 24,
+      "variant": 0,
+      "domain": "battery",
+      "severity": "error",
+      "message": "Battery Controller: Power PC Off",
+      "target": "diagnostic.battery.pc_off",
+      "quarantine": null
+    },
+    {
+      "file": "qa_battery_ch.json",
+      "row": 25,
+      "variant": 0,
+      "domain": "battery",
+      "severity": "error",
+      "message": "Battery Controller: Empty battery",
+      "target": "diagnostic.battery.empty",
+      "quarantine": null
+    },
+    {
+      "file": "qa_dynamixel.json",
+      "row": 0,
+      "variant": 0,
+      "domain": "head_pan_joint",
+      "severity": "error",
+      "message": "Register read failed",
+      "target": "diagnostic.head_pan_joint.register",
+      "quarantine": null
+    },
+    {
+      "file": "qa_dynamixel.json",
+      "row": 0,
+      "variant": 1,
+      "domain": "head_pan_joint",
+      "severity": "error",
+      "message": "register read failed",
+      "target": "diagnostic.head_pan_joint.register",
+      "quarantine": null
+    },
+    {
+      "file": "qa_dynamixel.json",
+      "row": 1,
+      "variant": 0,
+      "domain": "head_tilt_joint",
+      "severity": "error",
+      "message": "Register read failed",
+      "target": "diagnostic.head_tilt_joint.register",
+      "quarantine": null
+    },
+    {
+      "file": "qa_dynamixel.json",
+      "row": 1,
+      "variant": 1,
+      "domain": "head_tilt_joint",
+      "severity": "error",
+      "message": "register read failed",
+      "target": "diagnostic.head_tilt_joint.register",
+      "quarantine": null
+    },
+    {
+      "file": "qa_dynamixel.json",
+      "row": 2,
+      "variant": 0,
+      "domain": "head_pan_joint",
+      "severity": "warn",
+      "message": "High temperature",
+      "target": "diagnostic.head_pan_joint.temperature",
+      "quarantine": null
+    },
+    {
+      "file": "qa_dynamixel.json",
+      "row": 2,
+      "variant": 1,
+      "domain": "head_pan_joint",
+      "severity": "warn",
+      "message": "high temperature",
+      "target": "diagnostic.head_pan_joint.temperature",
+      "quarantine": null
+    },
+    {
+      "file": "qa_dynamixel.json",
+      "row": 3,
+      "variant": 0,
+      "domain": "head_tilt_joint",
+      "severity": "warn",
+      "message": "High temperature",
+      "target": "diagnostic.head_tilt_joint.temperature",
+      "quarantine": null
+    },
+    {
+      "file": "qa_dynamixel.json",
+      "row": 3,
+      "variant": 1,
+      "domain": "head_tilt_joint",
+      "severity": "warn",
+      "message": "high temperature",
+      "target": "diagnostic.head_tilt_joint.temperature",
+      "quarantine": null
+    },
+    {
+      "file": "qa_dynamixel.json",
+      "row": 4,
+      "variant": 0,
+      "domain": "head_pan_joint",
+      "severity": "warn",
+      "message": "Voltage out of range",
+      "target": "diagnostic.head_pan_joint.voltage",
+      "quarantine": null
+    },
+    {
+      "file": "qa_dynamixel.json",
+      "row": 4,
+      "variant": 1,
+      "domain": "head_pan_joint",
+      "severity": "warn",
+      "message": "voltage out of range",
+      "target": "diagnostic.head_pan_joint.voltage",
+      "quarantine": null
+    },
+    {
+      "file": "qa_dynamixel.json",
+      "row": 5,
+      "variant": 0,
+      "domain": "head_tilt_joint",
+      "severity": "warn",
+      "message": "Voltage out of range",
+      "target": "diagnostic.head_tilt_joint.voltage",
+      "quarantine": null
+    },
+    {
+      "file": "qa_dynamixel.json",
+      "row": 5,
+      "variant": 1,
+      "domain": "head_tilt_joint",
+      "severity": "warn",
+      "message": "voltage out of range",
+      "target": "diagnostic.head_tilt_joint.voltage",
+      "quarantine": null
+    },
+    {
+      "file": "qa_dynamixel.json",
+      "row": 6,
+      "variant": 0,
+      "domain": "head_pan_joint",
+      "severity": "warn",
+      "message": "High position error",
+      "target": "diagnostic.head_pan_joint.position",
+      "quarantine": null
+    },
+    {
+      "file": "qa_dynamixel.json",
+      "row": 6,
+      "variant": 1,
+      "domain": "head_pan_joint",
+      "severity": "warn",
+      "message": "high position error",
+      "target": "diagnostic.head_pan_joint.position",
+      "quarantine": null
+    },
+    {
+      "file": "qa_dynamixel.json",
+      "row": 7,
+      "variant": 0,
+      "domain": "head_tilt_joint",
+      "severity": "warn",
+      "message": "High position error",
+      "target": "diagnostic.head_tilt_joint.position",
+      "quarantine": null
+    },
+    {
+      "file": "qa_dynamixel.json",
+      "row": 7,
+      "variant": 1,
+      "domain": "head_tilt_joint",
+      "severity": "warn",
+      "message": "high position error",
+      "target": "diagnostic.head_tilt_joint.position",
+      "quarantine": null
+    },
+    {
+      "file": "qa_dynamixel.json",
+      "row": 8,
+      "variant": 0,
+      "domain": "head_pan_joint",
+      "severity": "warn",
+      "message": "High power consumption",
+      "target": null,
+      "quarantine": "ax_power_not_measured"
+    },
+    {
+      "file": "qa_dynamixel.json",
+      "row": 8,
+      "variant": 1,
+      "domain": "head_pan_joint",
+      "severity": "warn",
+      "message": "high power consumption",
+      "target": null,
+      "quarantine": "ax_power_not_measured"
+    },
+    {
+      "file": "qa_dynamixel.json",
+      "row": 9,
+      "variant": 0,
+      "domain": "head_tilt_joint",
+      "severity": "warn",
+      "message": "High power consumption",
+      "target": null,
+      "quarantine": "ax_power_not_measured"
+    },
+    {
+      "file": "qa_dynamixel.json",
+      "row": 9,
+      "variant": 1,
+      "domain": "head_tilt_joint",
+      "severity": "warn",
+      "message": "high power consumption",
+      "target": null,
+      "quarantine": "ax_power_not_measured"
+    },
+    {
+      "file": "qa_dynamixel.json",
+      "row": 10,
+      "variant": 0,
+      "domain": "head_pan_joint",
+      "severity": "ok",
+      "message": "Torque disabled (idle)",
+      "target": "diagnostic.head_pan_joint.idle",
+      "quarantine": null
+    },
+    {
+      "file": "qa_dynamixel.json",
+      "row": 10,
+      "variant": 1,
+      "domain": "head_pan_joint",
+      "severity": "ok",
+      "message": "torque disabled (idle)",
+      "target": "diagnostic.head_pan_joint.idle",
+      "quarantine": null
+    },
+    {
+      "file": "qa_dynamixel.json",
+      "row": 11,
+      "variant": 0,
+      "domain": "head_tilt_joint",
+      "severity": "ok",
+      "message": "Torque disabled (idle)",
+      "target": "diagnostic.head_tilt_joint.idle",
+      "quarantine": null
+    },
+    {
+      "file": "qa_dynamixel.json",
+      "row": 11,
+      "variant": 1,
+      "domain": "head_tilt_joint",
+      "severity": "ok",
+      "message": "torque disabled (idle)",
+      "target": "diagnostic.head_tilt_joint.idle",
+      "quarantine": null
+    },
+    {
+      "file": "qa_imu.json",
+      "row": 0,
+      "variant": 0,
+      "domain": "imu",
+      "severity": "error",
+      "message": "IMU hardware incomplete",
+      "target": "diagnostic.imu.incomplete",
+      "quarantine": null
+    },
+    {
+      "file": "qa_imu.json",
+      "row": 0,
+      "variant": 1,
+      "domain": "imu",
+      "severity": "error",
+      "message": "imu hardware incomplete",
+      "target": "diagnostic.imu.incomplete",
+      "quarantine": null
+    },
+    {
+      "file": "qa_imu.json",
+      "row": 1,
+      "variant": 0,
+      "domain": "imu",
+      "severity": "error",
+      "message": "Gyroscope missing",
+      "target": null,
+      "quarantine": "no_exact_current_event"
+    },
+    {
+      "file": "qa_imu.json",
+      "row": 1,
+      "variant": 1,
+      "domain": "imu",
+      "severity": "error",
+      "message": "gyroscope missing",
+      "target": null,
+      "quarantine": "no_exact_current_event"
+    },
+    {
+      "file": "qa_imu.json",
+      "row": 2,
+      "variant": 0,
+      "domain": "imu",
+      "severity": "error",
+      "message": "Accelerometer missing",
+      "target": null,
+      "quarantine": "no_exact_current_event"
+    },
+    {
+      "file": "qa_imu.json",
+      "row": 2,
+      "variant": 1,
+      "domain": "imu",
+      "severity": "error",
+      "message": "accelerometer missing",
+      "target": null,
+      "quarantine": "no_exact_current_event"
+    },
+    {
+      "file": "qa_imu.json",
+      "row": 3,
+      "variant": 0,
+      "domain": "imu",
+      "severity": "error",
+      "message": "Gyroscope missing & Accelerometer missing",
+      "target": null,
+      "quarantine": "no_exact_current_event"
+    },
+    {
+      "file": "qa_imu.json",
+      "row": 3,
+      "variant": 1,
+      "domain": "imu",
+      "severity": "error",
+      "message": "gyroscope missing & accelerometer missing",
+      "target": null,
+      "quarantine": "no_exact_current_event"
+    },
+    {
+      "file": "qa_imu.json",
+      "row": 4,
+      "variant": 0,
+      "domain": "imu",
+      "severity": "warn",
+      "message": "IMU not calibrated",
+      "target": "diagnostic.imu.not_calibrated",
+      "quarantine": null
+    },
+    {
+      "file": "qa_imu.json",
+      "row": 4,
+      "variant": 1,
+      "domain": "imu",
+      "severity": "warn",
+      "message": "imu not calibrated",
+      "target": "diagnostic.imu.not_calibrated",
+      "quarantine": null
+    },
+    {
+      "file": "qa_lcd.json",
+      "row": 0,
+      "variant": 0,
+      "domain": "lcd",
+      "severity": "error",
+      "message": "LCD missing",
+      "target": null,
+      "quarantine": "no_exact_current_event"
+    },
+    {
+      "file": "qa_lcd.json",
+      "row": 0,
+      "variant": 1,
+      "domain": "lcd",
+      "severity": "error",
+      "message": "lcd missing",
+      "target": null,
+      "quarantine": "no_exact_current_event"
+    },
+    {
+      "file": "qa_lcd.json",
+      "row": 1,
+      "variant": 0,
+      "domain": "lcd",
+      "severity": "error",
+      "message": "LCD I2C check failed at startup",
+      "target": "diagnostic.lcd.startup_error",
+      "quarantine": null
+    },
+    {
+      "file": "qa_lcd.json",
+      "row": 1,
+      "variant": 1,
+      "domain": "lcd",
+      "severity": "error",
+      "message": "lcd i2c check failed at startup",
+      "target": "diagnostic.lcd.startup_error",
+      "quarantine": null
+    },
+    {
+      "file": "qa_lcd.json",
+      "row": 2,
+      "variant": 0,
+      "domain": "lcd",
+      "severity": "ok",
+      "message": "LCD Operational",
+      "target": "diagnostic.lcd.startup_ok",
+      "quarantine": null
+    },
+    {
+      "file": "qa_lcd.json",
+      "row": 2,
+      "variant": 1,
+      "domain": "lcd",
+      "severity": "ok",
+      "message": "lcd operational",
+      "target": "diagnostic.lcd.startup_ok",
+      "quarantine": null
+    },
+    {
+      "file": "qa_mouth.json",
+      "row": 0,
+      "variant": 0,
+      "domain": "mouth",
+      "severity": "warn",
+      "message": "Mouth controller test failed",
+      "target": null,
+      "quarantine": "qboard2_pending"
+    },
+    {
+      "file": "qa_mouth.json",
+      "row": 0,
+      "variant": 1,
+      "domain": "mouth",
+      "severity": "warn",
+      "message": "mouth controller test failed",
+      "target": null,
+      "quarantine": "qboard2_pending"
+    },
+    {
+      "file": "qa_mouth.json",
+      "row": 1,
+      "variant": 0,
+      "domain": "mouth",
+      "severity": "ok",
+      "message": "Mouth controller operational",
+      "target": null,
+      "quarantine": "qboard2_pending"
+    },
+    {
+      "file": "qa_mouth.json",
+      "row": 1,
+      "variant": 1,
+      "domain": "mouth",
+      "severity": "ok",
+      "message": "mouth controller operational",
+      "target": null,
+      "quarantine": "qboard2_pending"
+    },
+    {
+      "file": "qa_orinA608.json",
+      "row": 0,
+      "variant": 0,
+      "domain": "hardware",
+      "severity": "error",
+      "message": "Power data unavailable",
+      "target": null,
+      "quarantine": "orin_contract_changed"
+    },
+    {
+      "file": "qa_orinA608.json",
+      "row": 0,
+      "variant": 1,
+      "domain": "hardware",
+      "severity": "error",
+      "message": "power data unavailable",
+      "target": null,
+      "quarantine": "orin_contract_changed"
+    },
+    {
+      "file": "qa_orinA608.json",
+      "row": 1,
+      "variant": 0,
+      "domain": "hardware",
+      "severity": "error",
+      "message": "Power overload",
+      "target": null,
+      "quarantine": "orin_contract_changed"
+    },
+    {
+      "file": "qa_orinA608.json",
+      "row": 1,
+      "variant": 1,
+      "domain": "hardware",
+      "severity": "error",
+      "message": "power overload",
+      "target": null,
+      "quarantine": "orin_contract_changed"
+    },
+    {
+      "file": "qa_orinA608.json",
+      "row": 2,
+      "variant": 0,
+      "domain": "hardware",
+      "severity": "error",
+      "message": "Temperature data unavailable",
+      "target": null,
+      "quarantine": "orin_contract_changed"
+    },
+    {
+      "file": "qa_orinA608.json",
+      "row": 2,
+      "variant": 1,
+      "domain": "hardware",
+      "severity": "error",
+      "message": "temperature data unavailable",
+      "target": null,
+      "quarantine": "orin_contract_changed"
+    },
+    {
+      "file": "qa_orinA608.json",
+      "row": 3,
+      "variant": 0,
+      "domain": "hardware",
+      "severity": "error",
+      "message": "Overheat",
+      "target": null,
+      "quarantine": "orin_contract_changed"
+    },
+    {
+      "file": "qa_orinA608.json",
+      "row": 3,
+      "variant": 1,
+      "domain": "hardware",
+      "severity": "error",
+      "message": "overheat",
+      "target": null,
+      "quarantine": "orin_contract_changed"
+    },
+    {
+      "file": "qa_orinA608.json",
+      "row": 4,
+      "variant": 0,
+      "domain": "hardware",
+      "severity": "error",
+      "message": "Fan speed unavailable",
+      "target": null,
+      "quarantine": "orin_contract_changed"
+    },
+    {
+      "file": "qa_orinA608.json",
+      "row": 4,
+      "variant": 1,
+      "domain": "hardware",
+      "severity": "error",
+      "message": "fan speed unavailable",
+      "target": null,
+      "quarantine": "orin_contract_changed"
+    },
+    {
+      "file": "qa_orinA608.json",
+      "row": 5,
+      "variant": 0,
+      "domain": "hardware",
+      "severity": "error",
+      "message": "Fan not running!",
+      "target": null,
+      "quarantine": "orin_contract_changed"
+    },
+    {
+      "file": "qa_orinA608.json",
+      "row": 5,
+      "variant": 1,
+      "domain": "hardware",
+      "severity": "error",
+      "message": "fan not running!",
+      "target": null,
+      "quarantine": "orin_contract_changed"
+    },
+    {
+      "file": "qa_orinA608.json",
+      "row": 6,
+      "variant": 0,
+      "domain": "hardware",
+      "severity": "error",
+      "message": "RAM avg (error)",
+      "target": null,
+      "quarantine": "orin_contract_changed"
+    },
+    {
+      "file": "qa_orinA608.json",
+      "row": 6,
+      "variant": 1,
+      "domain": "hardware",
+      "severity": "error",
+      "message": "ram avg (error)",
+      "target": null,
+      "quarantine": "orin_contract_changed"
+    },
+    {
+      "file": "qa_orinA608.json",
+      "row": 7,
+      "variant": 0,
+      "domain": "hardware",
+      "severity": "error",
+      "message": "CPU avg (error)",
+      "target": null,
+      "quarantine": "orin_contract_changed"
+    },
+    {
+      "file": "qa_orinA608.json",
+      "row": 7,
+      "variant": 1,
+      "domain": "hardware",
+      "severity": "error",
+      "message": "cpu avg (error)",
+      "target": null,
+      "quarantine": "orin_contract_changed"
+    },
+    {
+      "file": "qa_orinA608.json",
+      "row": 8,
+      "variant": 0,
+      "domain": "hardware",
+      "severity": "error",
+      "message": "GPU avg (error)",
+      "target": null,
+      "quarantine": "orin_contract_changed"
+    },
+    {
+      "file": "qa_orinA608.json",
+      "row": 8,
+      "variant": 1,
+      "domain": "hardware",
+      "severity": "error",
+      "message": "gpu avg (error)",
+      "target": null,
+      "quarantine": "orin_contract_changed"
+    },
+    {
+      "file": "qa_orinA608.json",
+      "row": 9,
+      "variant": 0,
+      "domain": "hardware",
+      "severity": "warn",
+      "message": "High power",
+      "target": null,
+      "quarantine": "orin_contract_changed"
+    },
+    {
+      "file": "qa_orinA608.json",
+      "row": 9,
+      "variant": 1,
+      "domain": "hardware",
+      "severity": "warn",
+      "message": "high power",
+      "target": null,
+      "quarantine": "orin_contract_changed"
+    },
+    {
+      "file": "qa_orinA608.json",
+      "row": 10,
+      "variant": 0,
+      "domain": "hardware",
+      "severity": "warn",
+      "message": "High temp",
+      "target": null,
+      "quarantine": "orin_contract_changed"
+    },
+    {
+      "file": "qa_orinA608.json",
+      "row": 10,
+      "variant": 1,
+      "domain": "hardware",
+      "severity": "warn",
+      "message": "high temp",
+      "target": null,
+      "quarantine": "orin_contract_changed"
+    },
+    {
+      "file": "qa_orinA608.json",
+      "row": 11,
+      "variant": 0,
+      "domain": "hardware",
+      "severity": "warn",
+      "message": "Fan speed low",
+      "target": null,
+      "quarantine": "orin_contract_changed"
+    },
+    {
+      "file": "qa_orinA608.json",
+      "row": 11,
+      "variant": 1,
+      "domain": "hardware",
+      "severity": "warn",
+      "message": "fan speed low",
+      "target": null,
+      "quarantine": "orin_contract_changed"
+    },
+    {
+      "file": "qa_orinA608.json",
+      "row": 12,
+      "variant": 0,
+      "domain": "hardware",
+      "severity": "warn",
+      "message": "RAM avg (warn)",
+      "target": null,
+      "quarantine": "orin_contract_changed"
+    },
+    {
+      "file": "qa_orinA608.json",
+      "row": 12,
+      "variant": 1,
+      "domain": "hardware",
+      "severity": "warn",
+      "message": "ram avg (warn)",
+      "target": null,
+      "quarantine": "orin_contract_changed"
+    },
+    {
+      "file": "qa_orinA608.json",
+      "row": 13,
+      "variant": 0,
+      "domain": "hardware",
+      "severity": "warn",
+      "message": "CPU avg (warn)",
+      "target": null,
+      "quarantine": "orin_contract_changed"
+    },
+    {
+      "file": "qa_orinA608.json",
+      "row": 13,
+      "variant": 1,
+      "domain": "hardware",
+      "severity": "warn",
+      "message": "cpu avg (warn)",
+      "target": null,
+      "quarantine": "orin_contract_changed"
+    },
+    {
+      "file": "qa_orinA608.json",
+      "row": 14,
+      "variant": 0,
+      "domain": "hardware",
+      "severity": "warn",
+      "message": "GPU avg (warn)",
+      "target": null,
+      "quarantine": "orin_contract_changed"
+    },
+    {
+      "file": "qa_orinA608.json",
+      "row": 14,
+      "variant": 1,
+      "domain": "hardware",
+      "severity": "warn",
+      "message": "gpu avg (warn)",
+      "target": null,
+      "quarantine": "orin_contract_changed"
+    },
+    {
+      "file": "qa_orinA608.json",
+      "row": 15,
+      "variant": 0,
+      "domain": "hardware",
+      "severity": "warn",
+      "message": "No network or no internet access",
+      "target": null,
+      "quarantine": "orin_contract_changed"
+    },
+    {
+      "file": "qa_orinA608.json",
+      "row": 15,
+      "variant": 1,
+      "domain": "hardware",
+      "severity": "warn",
+      "message": "no network or no internet access",
+      "target": null,
+      "quarantine": "orin_contract_changed"
+    },
+    {
+      "file": "qa_sensor.json",
+      "row": 0,
+      "variant": 0,
+      "domain": "sensors",
+      "severity": "warn",
+      "message": "No sensors configured",
+      "target": "diagnostic.sensors.none",
+      "quarantine": null
+    },
+    {
+      "file": "qa_sensor.json",
+      "row": 0,
+      "variant": 1,
+      "domain": "sensors",
+      "severity": "warn",
+      "message": "no sensors configured",
+      "target": "diagnostic.sensors.none",
+      "quarantine": null
+    },
+    {
+      "file": "qa_sensor.json",
+      "row": 1,
+      "variant": 0,
+      "domain": "sensors",
+      "severity": "warn",
+      "message": "One or more sensors not responding",
+      "target": "diagnostic.sensors.missing",
+      "quarantine": null
+    },
+    {
+      "file": "qa_sensor.json",
+      "row": 1,
+      "variant": 1,
+      "domain": "sensors",
+      "severity": "warn",
+      "message": "one or more sensors not responding",
+      "target": "diagnostic.sensors.missing",
+      "quarantine": null
+    },
+    {
+      "file": "qa_sensor.json",
+      "row": 2,
+      "variant": 0,
+      "domain": "sensors",
+      "severity": "ok",
+      "message": "Sensors operational",
+      "target": "diagnostic.sensors.legacy_ok",
+      "quarantine": null
+    },
+    {
+      "file": "qa_sensor.json",
+      "row": 2,
+      "variant": 1,
+      "domain": "sensors",
+      "severity": "ok",
+      "message": "sensors operational",
+      "target": "diagnostic.sensors.legacy_ok",
+      "quarantine": null
+    }
+  ]
+}
