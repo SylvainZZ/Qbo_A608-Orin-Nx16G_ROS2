@@ -20,8 +20,8 @@ from qbo_driver.qbo_aiml.qa_loader import QALoader
 from qbo_driver.qbo_aiml.index_store import DEFAULT_INDEX_DIR, IndexStore
 from qbo_driver.qbo_aiml.llm_engine import LLMEngine
 from qbo_driver.qbo_aiml.answer_policy import (
-    DEFAULT_MARGIN, UNKNOWN, ACTION_UNCONFIRMED, MISSING_DATA,
-    query_text, select_conversation, select_diagnostic, render_answer, missing_data_answer,
+    DEFAULT_MARGIN,
+    query_text, select_conversation, select_diagnostic, render_answer, conversation_answer,
     normalize_severity,
 )
 
@@ -244,17 +244,10 @@ class AIMLNode(Node):
                     query_text(sentence).lower(), k=len(self.qa_loader.qa_pairs))
                 decision = select_conversation(candidates, sentence, self.THRESHOLDS, self.margin)
                 self.get_logger().info(f"Conversation match: {decision.reason} score={decision.score:.3f}")
-                if decision.item is None:
-                    response.response_text = {
-                        "action_unconfirmed": ACTION_UNCONFIRMED,
-                        "missing_state": MISSING_DATA,
-                    }.get(decision.reason, UNKNOWN)
-                else:
-                    answer = render_answer(decision.item, params, random.choice)
-                    if answer is None:
-                        answer = missing_data_answer(decision.item)
-                        self.get_logger().info("Conversation match: missing or invalid response parameters")
-                    response.response_text = answer
+                answer, outcome = conversation_answer(decision, params, random.choice)
+                response.response_text = answer
+                if outcome == "missing_parameters":
+                    self.get_logger().info("Conversation match: missing or invalid response parameters")
                 # A useful conversational abstention is a valid response, not an
                 # infrastructure success when indexes are unavailable.
                 response.success = True
