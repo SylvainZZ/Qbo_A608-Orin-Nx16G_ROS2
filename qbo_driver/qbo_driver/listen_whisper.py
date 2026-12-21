@@ -1,9 +1,6 @@
 import queue
-import re
-import subprocess
 import threading
 import time
-from collections import deque
 
 import numpy as np
 import math
@@ -13,10 +10,17 @@ from faster_whisper.transcribe import WhisperModel
 
 import rclpy
 from rclpy.node import Node
+from rclpy.executors import ExternalShutdownException
 from std_msgs.msg import Bool
 from qbo_msgs.msg import ListenResult
 from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus, KeyValue
 from rclpy.qos import QoSProfile, ReliabilityPolicy, DurabilityPolicy
+
+from qbo_driver.listen_segmentation import (
+    Segmenter, TTSGate, reject_reason, diagnostic_health, valid_ratio,
+)
+
+from qbo_driver.listen_audio_route import PulseCapture, AudioRouteError
 
 FIXED_SR = 16000
 
@@ -35,7 +39,9 @@ def logprob_to_conf(avg_logprob: float) -> float:
     x = float(avg_logprob)
     k = 3.0   # pente (plus grand = plus tranché)
     x0 = -1.0 # centre
-    return clamp01(1.0 / (1.0 + math.exp(-k * (x - x0))))
+    if not math.isfinite(x):
+        return 0.0
+    return clamp01(1.0 / (1.0 + math.exp(max(-700.0, min(700.0, -k * (x - x0))))))
 
 def segment_confidence(seg, debug: bool = False, logger=None) -> float:
     """
@@ -119,140 +125,6 @@ def get_alsa_default_device():
 
     return None, None
 
-def configure_pulseaudio_source(pattern: str, logger=None, required=False):
-    """
-    Configure une source audio PulseAudio comme source par défaut.
-
-    Args:
-        pattern: Pattern à chercher dans le nom de la source (ex: "reSpeaker_XVF3800", "Seeed")
-        logger: Logger pour les messages
-        required: Si True, lève une exception si la source n'est pas trouvée
-
-    Returns:
-        Le nom complet de la source PulseAudio si succès, None sinon.
-
-    Raises:
-        RuntimeError: Si required=True et la source n'est pas trouvée
-    """
-    try:
-        # Lister les sources
-        result = subprocess.run(
-            ["pactl", "list", "short", "sources"],
-            capture_output=True,
-            text=True,
-            check=True,
-            timeout=5
-        )
-
-        if logger:
-            logger.info(f"🔍 Recherche d'une source contenant: '{pattern}'")
-
-        # Chercher la source avec le pattern
-        matching_source = None
-        pattern_lower = pattern.lower()
-
-        for line in result.stdout.splitlines():
-            # Format: INDEX NAME MODULE FORMAT CHANNELS SAMPLE_RATE STATE
-            parts = line.split()
-            if len(parts) >= 2:
-                source_name = parts[1]
-                source_name_lower = source_name.lower()
-
-                # Filtrer les sources qui ne sont PAS des inputs
-                # Exclure les .monitor (sorties) et privilégier alsa_input
-                if ".monitor" in source_name_lower:
-                    continue  # Skip les monitors (outputs)
-
-                # Chercher le pattern dans le nom (case-insensitive)
-                if pattern_lower in source_name_lower:
-                    matching_source = source_name
-                    if logger:
-                        logger.info(f"  ✓ Source trouvée: {source_name}")
-                    break
-
-        if not matching_source:
-            error_msg = f"Source audio contenant '{pattern}' non trouvée dans PulseAudio"
-            if logger:
-                logger.error(f"❌ {error_msg}")
-                logger.info("Sources disponibles:")
-                for line in result.stdout.splitlines():
-                    parts = line.split()
-                    if len(parts) >= 2:
-                        logger.info(f"  - {parts[1]}")
-
-            if required:
-                raise RuntimeError(error_msg)
-            return None
-
-        # Configurer comme source par défaut
-        if logger:
-            logger.info(f"⚙️  Configuration de la source par défaut...")
-
-        subprocess.run(
-            ["pactl", "set-default-source", matching_source],
-            check=True,
-            timeout=5,
-            capture_output=True
-        )
-
-        # Vérifier
-        result_info = subprocess.run(
-            ["pactl", "info"],
-            capture_output=True,
-            text=True,
-            check=True,
-            timeout=5
-        )
-
-        for line in result_info.stdout.splitlines():
-            if "Default Source" in line:
-                current_source = line.split(":")[-1].strip()
-                if current_source == matching_source:
-                    if logger:
-                        logger.info(f"✅ Source configurée: {matching_source}")
-                    return matching_source
-                else:
-                    error_msg = f"Échec de configuration. Source actuelle: {current_source}"
-                    if logger:
-                        logger.error(f"❌ {error_msg}")
-                    if required:
-                        raise RuntimeError(error_msg)
-                    return None
-
-        return matching_source
-
-    except subprocess.TimeoutExpired:
-        error_msg = "Timeout lors de l'exécution de pactl"
-        if logger:
-            logger.error(f"❌ {error_msg}")
-        if required:
-            raise RuntimeError(error_msg)
-        return None
-
-    except subprocess.CalledProcessError as e:
-        error_msg = f"Erreur pactl: {e}"
-        if logger:
-            logger.error(f"❌ {error_msg}")
-        if required:
-            raise RuntimeError(error_msg)
-        return None
-
-    except FileNotFoundError:
-        error_msg = "pactl non disponible (PulseAudio non installé?)"
-        if logger:
-            logger.error(f"❌ {error_msg}")
-        if required:
-            raise RuntimeError(error_msg)
-        return None
-
-    except Exception as e:
-        error_msg = f"Erreur inattendue: {e}"
-        if logger:
-            logger.error(f"❌ {error_msg}")
-        if required:
-            raise RuntimeError(error_msg)
-        return None
-
 class ListenNode(Node):
     def __init__(self):
         super().__init__("qbo_listen")
@@ -269,9 +141,9 @@ class ListenNode(Node):
         self.declare_parameter("hard_stop_frames", 40)  # silence OBLIGATOIRE après timeout (40*20ms=800ms)
         self.declare_parameter("pre_roll_frames", 15)  # contexte avant détection (frames)
         self.declare_parameter("min_utt_ms", 300)  # durée minimale (réduit pour phrases courtes)
-        self.declare_parameter("tts_ignore_ms", 250)  # ignore window après fin TTS
+        self.declare_parameter("tts_ignore_ms", 500)  # ignore window après fin TTS
         self.declare_parameter("max_utt_ms", 10000)  # timeout souple (attendra hard_stop si parole continue)
-        self.declare_parameter("min_speech_ratio", 0.25)
+        self.declare_parameter("min_speech_ratio", 0.15)
 
         self.declare_parameter("system_lang", "fr")
         self.declare_parameter("whisper_model", "small")
@@ -302,7 +174,7 @@ class ListenNode(Node):
 
         if sr != FIXED_SR:
             self.get_logger().warning(
-                f"sample_rate demandé={sr}, mais Jabra impose {FIXED_SR}. Forçage à {FIXED_SR}."
+                f"sample_rate demandé={sr}, mais le traitement impose {FIXED_SR}. Forçage à {FIXED_SR}."
             )
 
         self.vad_enabled = bool(self.get_parameter("vad_enabled").value)
@@ -334,70 +206,57 @@ class ListenNode(Node):
         # ---- ROS I/O ----
         self.result_pub = self.create_publisher(ListenResult, "/listen", 10)
         self.diagnostic_pub = self.create_publisher(DiagnosticArray, "/diagnostics", 10)
-        qos = QoSProfile(depth=1)
+        qos = QoSProfile(depth=10)
         qos.reliability = ReliabilityPolicy.RELIABLE
         qos.durability = DurabilityPolicy.TRANSIENT_LOCAL
         self.create_subscription(Bool, "/tts_active", self._on_tts_active, qos)
 
-        self.tts_active = False
-        self.ignore_until = 0.0  # timestamp jusqu'auquel on ignore (fin TTS + marge)
+        self.lock = threading.Lock()
+        self.gate = TTSGate(self.tts_ignore_ms)
+        self.segmenter = Segmenter(self.frame_ms, self.pre_roll_frames,
+                                   self.silence_frames_end, self.hard_stop_frames,
+                                   self.max_utt_ms)
+        if (not 0 <= self.vad_mode <= 3 or not 0 <= self.min_utt_ms <= self.max_utt_ms
+                or not valid_ratio(self.min_speech_ratio)
+                or not valid_ratio(self.min_confidence)):
+            raise ValueError("Invalid Listen configuration")
+        self.stop_evt = threading.Event()
+        self.state = "STARTING"
+        self.last_frame = None
+        self.last_loss = None
+        self.sequence = 0
+        self.dropped = self.inhibited = self.accepted = self.rejected = 0
+        self.inference_failures = self.hard_caps = 0
+        self.last_error = self.inference_error = ""
+        self.last_confidence = self.last_inference_s = self.last_rtf = None
+        self.last_duration_ms = None
 
-        # ---- Recherche du device audio ----
-        pulseaudio_source_pattern = self.get_parameter("pulseaudio_source_pattern").value
+        # The audio worker owns capture/reconnection. The model stays loaded.
+        self.source_pattern = self.get_parameter("pulseaudio_source_pattern").value
+        self.pulse = PulseCapture(self.source_pattern) if self.source_pattern else None
         self.device_index = None
         self.device_name = None
         self.pulse_source_name = None
-
-        # Si pattern défini → configuration PulseAudio + ALSA "default"
-        if pulseaudio_source_pattern:
-            self.get_logger().info("🔧 Configuration PulseAudio...")
-
-            # Configure la source PulseAudio (arrêt si échec car required=True)
-            self.pulse_source_name = configure_pulseaudio_source(
-                pulseaudio_source_pattern,
-                logger=self.get_logger(),
-                required=True  # Arrête le node si la source n'est pas trouvée
-            )
-
-            # Utiliser le device ALSA "default" qui sera automatiquement routé par PulseAudio
-            self.device_index, self.device_name = get_alsa_default_device()
-
-            if self.device_index is None:
-                raise RuntimeError(
-                    f"PulseAudio configuré mais device ALSA 'default' introuvable. "
-                    f"Vérifiez votre configuration ALSA/PulseAudio."
-                )
-
-            self.get_logger().info(
-                f"✅ Configuration réussie: '{self.device_name}' → {self.pulse_source_name}"
-            )
-        else:
-            # Pas de pattern → utiliser le device par défaut du système
-            self.device_index, self.device_name = get_default_input_info()
-            if self.device_index is None:
-                raise RuntimeError("Aucune source d'entree detectee par le systeme.")
-            self.get_logger().info(
-                f"🎤 Utilisation du device par défaut: '{self.device_name}' (index={self.device_index})"
-            )
-
-        # ---- Résumé de la configuration audio ----
-        self.get_logger().info("")
-        self.get_logger().info("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
-        self.get_logger().info(f"🎤 Device sélectionné: [{self.device_index}] {self.device_name}")
-        if self.pulse_source_name:
-            self.get_logger().info(f"🔊 Source PulseAudio: {self.pulse_source_name}")
-        self.get_logger().info(f"📊 Canaux: {self.input_channels_opened} (ASR sur canal {self.asr_channel_index})")
-        self.get_logger().info(f"🎼 Sample rate: {FIXED_SR} Hz | Frame: {self.frame_ms} ms")
-        self.get_logger().info("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
-        self.get_logger().info("")
+        self.route = None
+        self.audio_ready = False
+        self.last_route_check = None
+        self.reconnects = 0
+        self.ever_connected = False
+        self.audio_retry_s = 2.0
+        self.route_poll_s = 0.5
 
         # ---- Whisper ----
         self.get_logger().info("🔄 Chargement du modèle Whisper...")
+        model_started = time.monotonic()
         self.voice_model = WhisperModel(
             model_size,
             device=str(whisper_device),
             compute_type="int8_float16",
         )
+        self.model_load_s = time.monotonic() - model_started
+        self.model_size = str(model_size)
+        self.model_device = str(self.voice_model.model.device)
+        self.compute_type = str(self.voice_model.model.compute_type)
         self.get_logger().info("✅ Modèle Whisper prêt.")
 
         # ---- Audio stream config ----
@@ -405,327 +264,310 @@ class ListenNode(Node):
         self.frame_bytes_expected = self.blocksize * 2  # int16 mono
 
         self.vad = webrtcvad.Vad(self.vad_mode)
-        self.buffer_queue: "queue.Queue[bytes]" = queue.Queue(maxsize=300)
-
-        self.stop_evt = threading.Event()
+        # Bounded FIFO: preserve speech arriving during inference, discard oldest
+        # on overflow and reset segmentation on any sequence discontinuity.
+        self.buffer_queue = queue.Queue(maxsize=300)
         self.audio_thread = threading.Thread(target=self._listen_loop, daemon=True)
+        self.diagnostic_timer = self.create_timer(1.0, self._publish_diagnostic)
         self.audio_thread.start()
 
-        # ---- Diagnostic minimal : hardware_id + OK ----
-        self._publish_diagnostic_minimal()
-
-        # ---- Timer pour heartbeat diagnostic (toutes les 10 secondes) ----
-        self.diagnostic_timer = self.create_timer(10.0, self._publish_diagnostic_minimal)
-
-    def _publish_diagnostic_minimal(self):
-        """Publie un diagnostic minimal : hardware_id depuis YAML, OK si actif, ERROR sinon."""
-        try:
-            # Hardware_id = pattern attendu depuis le YAML
-            expected_pattern = self.get_parameter("pulseaudio_source_pattern").value
-            hardware_id = expected_pattern if expected_pattern else "unknown"
-
-            # Vérifier si le hardware attendu est bien actif
-            if self.pulse_source_name and expected_pattern:
-                # Vérifier si le pattern est présent dans la source active (case-insensitive)
-                if expected_pattern.lower() in self.pulse_source_name.lower():
-                    level = DiagnosticStatus.OK
-                    message = "System input listening (source active)"
-                else:
-                    level = DiagnosticStatus.ERROR
-                    message = f"Incorrect hardware: {self.pulse_source_name}"
-            else:
-                # Pas de pattern défini ou pas de source → WARNING
-                level = DiagnosticStatus.WARN
-                message = "Audio configuration not defined"
-
-            # Créer et publier le diagnostic
-            diag_array = DiagnosticArray()
-            diag_array.header.stamp = self.get_clock().now().to_msg()
-
-            status = DiagnosticStatus()
-            status.level = level
-            status.name = "qbo_listen"
-            status.message = message
-            status.hardware_id = hardware_id
-
-            diag_array.status = [status]
-            self.diagnostic_pub.publish(diag_array)
-
-            # Log adapté au niveau
-            if not hasattr(self, '_diagnostic_published'):
-                if level == DiagnosticStatus.OK:
-                    self.get_logger().info(f"📊 Diagnostic: {hardware_id} [OK]")
-                elif level == DiagnosticStatus.ERROR:
-                    self.get_logger().error(f"📊 Diagnostic: {hardware_id} [ERROR] - {message}")
-                else:
-                    self.get_logger().warn(f"📊 Diagnostic: {hardware_id} [WARN] - {message}")
-                self._diagnostic_published = True
-            else:
-                self.get_logger().debug(f"Heartbeat: {hardware_id} [niveau={level}]")
-        except Exception as e:
-            self.get_logger().warning(f"Erreur publication diagnostic: {e}")
-
-    def _on_tts_active(self, msg: Bool):
+    def _publish_diagnostic(self):
         now = time.monotonic()
-        if msg.data:
-            self.tts_active = True
-        else:
-            self.tts_active = False
-            self.ignore_until = now + (self.tts_ignore_ms / 1000.0)
+        with self.lock:
+            age = None if self.last_frame is None else now - self.last_frame
+            blocked = self.gate.blocked(now)
+            level, message = diagnostic_health(
+                state=self.state, worker_alive=self.audio_thread.is_alive(),
+                frame_age=age, error=self.last_error,
+                inference_error=self.inference_error,
+                recent_loss=self.last_loss is not None and now - self.last_loss < 5,
+                source_configured=bool(self.pulse and self.pulse_source_name and self.audio_ready))
+            if self.pulse and self.audio_ready and (
+                    self.last_route_check is None or now - self.last_route_check > 3.0):
+                level, message = 2, "Capture route verification stale"
+            values = {
+                "Engine": "Faster-Whisper", "Model": self.model_size,
+                "Device": self.model_device, "Compute type": self.compute_type,
+                "Audio source": self.pulse_source_name if self.audio_ready else None,
+                "Expected audio source": self.source_pattern,
+                "Capture stream ID": self.route.stream_id if self.route else None,
+                "Capture source ID": self.route.source_id if self.route else None,
+                "Route verified": bool(self.pulse and self.audio_ready and
+                                       self.last_route_check is not None and now - self.last_route_check <= 3.0),
+                "Audio reconnects": self.reconnects,
+                "Audio stream": "Active" if self.audio_ready and age is not None and age <= 2 and
+                                self.audio_thread.is_alive() and self.state != "ERROR" else "Unavailable",
+                "Frame age s": age, "State": "INHIBITED" if blocked and level != 2 else self.state,
+                "TTS inhibited": blocked, "Queue depth": self.buffer_queue.qsize(),
+                "Dropped frames": self.dropped, "Inhibited frames": self.inhibited,
+                "Accepted utterances": self.accepted, "Rejected utterances": self.rejected,
+                "Inference failures": self.inference_failures, "Hard caps": self.hard_caps,
+                "Last confidence": self.last_confidence,
+                "Last inference s": self.last_inference_s,
+                "Last real-time factor": self.last_rtf,
+                "Last duration ms": self.last_duration_ms,
+                "Model load s": self.model_load_s,
+                "Last error": self.last_error or self.inference_error or "None",
+            }
+        status = DiagnosticStatus()
+        status.level = bytes([level])  # ROS 2 Humble: byte, not int
+        status.name = "qbo_listen"
+        status.message = message
+        status.hardware_id = self.get_parameter("pulseaudio_source_pattern").value or "unknown"
+        status.values = [KeyValue(key=k, value="n/a" if v is None else
+                                  f"{v:.3f}" if isinstance(v, float) else str(v))
+                         for k, v in values.items()]
+        array = DiagnosticArray()
+        array.header.stamp = self.get_clock().now().to_msg()
+        array.status = [status]
+        if self.context.ok() and not self.stop_evt.is_set():
+            self.diagnostic_pub.publish(array)
+
+    def _on_tts_active(self, msg):
+        with self.lock:
+            self.gate.update(bool(msg.data), time.monotonic())
+            if self.gate.blocked(time.monotonic()):
+                self._discard_queue_locked(inhibited=True)
+
+    def _discard_queue_locked(self, inhibited=False):
+        while True:
+            try:
+                self.buffer_queue.get_nowait()
+                if inhibited:
+                    self.inhibited += 1
+                else:
+                    self.dropped += 1
+            except queue.Empty:
+                return
 
     def _audio_cb(self, indata, frames, t, status):
-        if status:
-            self.get_logger().warning(f"Audio status: {status}")
-
+        now = time.monotonic()
         pcm = np.frombuffer(indata, dtype=np.int16)
+        with self.lock:
+            self.sequence += 1
+            if (status or frames != self.blocksize
+                    or pcm.size != frames * self.input_channels_opened):
+                self.dropped += 1
+                self.last_loss = now
+                return
+            if self.audio_ready:
+                self.last_frame = now
+            if self.stop_evt.is_set() or not self.audio_ready or self.gate.blocked(now):
+                self.inhibited += 1
+                return
+            mono = pcm.reshape(frames, self.input_channels_opened)[:, self.asr_channel_index]
+            item = (self.gate.generation, self.sequence, mono.tobytes())
+            try:
+                self.buffer_queue.put_nowait(item)
+            except queue.Full:
+                # A partially captured phrase must never bridge lost samples.
+                self._discard_queue_locked()
+                self.last_loss = now
+                self.buffer_queue.put_nowait(item)
 
-        # frames * channels doit matcher
-        exp = frames * self.input_channels_opened
-        if pcm.size != exp:
-            return
+    def _verify_capture(self):
+        if self.pulse:
+            self.pulse.verify(self.route)
+            with self.lock:
+                self.last_route_check = time.monotonic()
 
-        pcm = pcm.reshape(frames, self.input_channels_opened)
-        mono = pcm[:, self.asr_channel_index]
-
-        try:
-            self.buffer_queue.put_nowait(mono.tobytes())
-        except queue.Full:
-            pass
+    def _invalidate_capture(self, error):
+        with self.lock:
+            self.audio_ready = False
+            self.gate.generation += 1
+            self.segmenter.reset()
+            self._discard_queue_locked(inhibited=True)
+            self.last_frame = self.last_route_check = None
+            self.route = None
+            self.pulse_source_name = None
+            self.state = "WAITING_MIC"
+            self.last_error = error
 
     def _listen_loop(self):
-        self.get_logger().info(
-            f"Ecoute active sur: {self.device_name}"
-        )
-
-        pre_roll = deque(maxlen=self.pre_roll_frames)  # contexte avant détection
-
-        self.get_logger().info(
-            f"⚙️  Pre-roll: {self.pre_roll_frames * self.frame_ms}ms | "
-            f"Silence end: {self.silence_frames_end * self.frame_ms}ms | "
-            f"Hard stop: {self.hard_stop_frames * self.frame_ms}ms | "
-            f"Max utt: {self.max_utt_ms}ms"
-        )
-
-        def drain_queue(max_items=5000):
-            """Vide la queue rapidement pour éviter de traiter du backlog."""
-            drained = 0
-            while drained < max_items:
+        previous_error = None
+        try:
+            while not self.stop_evt.is_set() and self.context.ok():
                 try:
-                    self.buffer_queue.get_nowait()
-                    drained += 1
-                except queue.Empty:
-                    break
-            return drained
-
-        with sd.RawInputStream(
-            samplerate=FIXED_SR,
-            blocksize=self.blocksize,
-            device=self.device_index,
-            dtype="int16",
-            channels=self.input_channels_opened,
-            latency="high",
-            callback=self._audio_cb,
-        ):
-            while not self.stop_evt.is_set():
-
-                # ---------- Ignore TTS / ignore window (drain + reset) ----------
-                now = time.monotonic()
-                if self.tts_active or now < self.ignore_until:
-                    drained = drain_queue()
-                    pre_roll.clear()
-                    # petite pause pour ne pas boucler à vide
-                    if drained:
-                        self.get_logger().debug(
-                            f"⏭️ Ignoring audio (TTS/ignore). Drained {drained} frames"
-                        )
-                    time.sleep(0.02)
-                    continue
-
-                audio_frames = deque()
-                pre_roll.clear()
-                silent = 0
-                speaking = False
-                start_t = None
-                speech_frames = 0
-                total_frames = 0
-                seg_start = time.monotonic()
-                timeout_reached = False
-
-                # ----------------- CAPTURE SEGMENT -----------------
-                while not self.stop_evt.is_set():
-
-                    # Re-check TTS inside capture loop too (important!)
-                    now = time.monotonic()
-                    if self.tts_active or now < self.ignore_until:
-                        drained = drain_queue()
-                        audio_frames.clear()
-                        pre_roll.clear()
-                        silent = 0
-                        speaking = False
-                        if drained:
-                            self.get_logger().debug(
-                                f"⏭️ TTS started mid-segment. Drained {drained} frames, abort segment"
-                            )
-                        break  # abandonner ce segment et revenir au while externe
-
-                    try:
-                        frame = self.buffer_queue.get(timeout=1.0)
-                    except queue.Empty:
-                        continue
-
-                    if len(frame) < self.frame_bytes_expected:
-                        continue
-
-                    total_frames += 1
-                    pre_roll.append(frame)
-
-                    if self.vad_enabled:
-                        try:
-                            is_speech = self.vad.is_speech(frame, FIXED_SR)  # OK car stream FIXED_SR
-                        except Exception:
-                            continue
+                    if self.pulse:
+                        self.pulse.prepare()
+                        self.device_index, self.device_name = get_alsa_default_device()
                     else:
-                        is_speech = True
+                        self.device_index, self.device_name = get_default_input_info()
+                    if self.device_index is None:
+                        raise AudioRouteError("Audio input device unavailable")
+                    with sd.RawInputStream(
+                        samplerate=FIXED_SR, blocksize=self.blocksize,
+                        device=self.device_index, dtype="int16",
+                        channels=self.input_channels_opened, latency="high",
+                        callback=self._audio_cb,
+                    ) as stream:
+                        try:
+                            if self.pulse:
+                                route, moved = self.pulse.bind()
+                                if moved:
+                                    # Discard data buffered on the old route before enabling ASR.
+                                    if self.stop_evt.wait(0.5):
+                                        break
+                                self.pulse.verify(route)
+                            else:
+                                route = None
+                            with self.lock:
+                                self.route = route
+                                self.pulse_source_name = route.source_name if route else self.device_name
+                                self.gate.generation += 1
+                                self.segmenter.reset()
+                                self._discard_queue_locked(inhibited=True)
+                                self.last_frame = None
+                                self.last_route_check = time.monotonic()
+                                self.audio_ready = True
+                                self.state = "IDLE"
+                                self.last_error = ""
+                                if self.ever_connected:
+                                    self.reconnects += 1
+                                self.ever_connected = True
+                            previous_error = None
+                            self.get_logger().info(f"Capture audio active: {self.pulse_source_name}")
+                            self._capture_stream(stream)
+                        except Exception as exc:
+                            # Invalidate before closing: no buffered input may survive the fault.
+                            self._invalidate_capture(f"Audio capture: {exc}")
+                            raise
+                except Exception as exc:
+                    error = f"Audio capture: {exc}"
+                    if self.audio_ready or self.last_error != error:
+                        self._invalidate_capture(error)
+                    if error != previous_error and self.context.ok() and not self.stop_evt.is_set():
+                        self.get_logger().warning(error)
+                    previous_error = error
+                    self.stop_evt.wait(self.audio_retry_s)
+        finally:
+            self._invalidate_capture("")
+            with self.lock:
+                self.state = "STOPPED"
 
-                    if is_speech:
-                        speech_frames += 1
-                        if not speaking:
-                            speaking = True
-                            start_t = time.monotonic()
-                            audio_frames.extend(pre_roll)  # pré-roll
-                        audio_frames.append(frame)
-                        silent = 0
-                    elif speaking:
-                        silent += 1
-
-                        # Logique de fin : dépend si timeout atteint ou non
-                        if timeout_reached:
-                            # Après timeout : besoin de silence LONG (hard_stop) pour forcer la fin
-                            if silent >= self.hard_stop_frames:
-                                self.get_logger().debug(
-                                    f"🛑 Hard stop après timeout (silence={silent*self.frame_ms}ms)"
-                                )
-                                break
-                        else:
-                            # Avant timeout : silence court suffit (comportement normal)
-                            if silent >= self.silence_frames_end:
-                                break
-
-                    # ---- Timeout souple : marquer mais continuer si parole active ----
-                    elapsed_ms = int((time.monotonic() - seg_start) * 1000)
-                    if elapsed_ms >= self.max_utt_ms and not timeout_reached:
-                        timeout_reached = True
-                        self.get_logger().debug(
-                            f"⏱️  Timeout atteint ({elapsed_ms}ms), attente hard_stop..."
-                        )
-                        # Ne pas break ! Continuer jusqu'à hard_stop si parole continue
-
-                    # ---- Hard cap absolu : 15 secondes max (sécurité) ----
-                    if elapsed_ms >= 15000:
-                        self.get_logger().warning(
-                            f"⚠️  Hard cap absolu atteint (15s), arrêt forcé"
-                        )
-                        break
-
-                # si on a abort parce que TTS, recommencer direct
-                if self.tts_active or time.monotonic() < self.ignore_until:
+    def _capture_stream(self, stream):
+        previous = None
+        ready_since = time.monotonic()
+        next_check = ready_since
+        while not self.stop_evt.is_set() and self.context.ok():
+            now = time.monotonic()
+            if now >= next_check:
+                self._verify_capture()
+                next_check = time.monotonic() + self.route_poll_s
+            with self.lock:
+                age = now - (self.last_frame if self.last_frame is not None else ready_since)
+            if age > 2.0 or not stream.active:
+                raise AudioRouteError("Audio stream inactive or frames stale")
+            try:
+                generation, sequence, frame = self.buffer_queue.get(timeout=0.1)
+            except queue.Empty:
+                with self.lock:
+                    if self.gate.blocked(time.monotonic()):
+                        self.segmenter.reset()
+                        previous = None
+                        self.state = "INHIBITED"
+                    elif self.state == "INHIBITED":
+                        self.state = "IDLE"
+                if not stream.active:
+                    raise RuntimeError("Audio stream inactive")
+                continue
+            with self.lock:
+                if not self.audio_ready or not self.gate.valid(generation, time.monotonic()):
+                    self.segmenter.reset()
+                    previous = None
+                    self.inhibited += 1
                     continue
-
-                if not audio_frames:
+                if previous != (generation, sequence - 1):
+                    self.segmenter.reset()
+                previous = (generation, sequence)
+                voiced = self.vad.is_speech(frame, FIXED_SR) if self.vad_enabled else True
+                utterance = self.segmenter.feed(frame, voiced)
+                self.state = "RECORDING" if self.segmenter.recording else "IDLE"
+                if utterance is None:
                     continue
-
-                utt_ms = int((time.monotonic() - (start_t or time.monotonic())) * 1000)
-                if utt_ms < self.min_utt_ms:
+                if utterance.hard_cap:
+                    self.hard_caps += 1
+                reason = reject_reason(utterance, self.min_utt_ms, self.min_speech_ratio)
+                if reason:
+                    self.rejected += 1
                     continue
+                self.state = "TRANSCRIBING"
+            self._transcribe(utterance, generation)
+            with self.lock:
+                self.state = "IDLE"
 
-                # ----------------- FILTRAGE BRUIT (uniquement segments très courts + ratio très bas) -----------------
-                speech_ratio = speech_frames / max(1, total_frames)
-
-                # Filtrage léger : seulement pour les segments courts avec quasi aucune voix
-                # (évite de traiter du bruit pur mais laisse passer la parole naturelle avec pauses)
-                if utt_ms < 800 and speech_ratio < 0.15:
-                    self.get_logger().debug(
-                        f"🔇 Bruit court ignoré (speech_ratio={speech_ratio:.2f}, utt_ms={utt_ms})"
-                    )
-                    continue
-
-                # ----------------- TRANSCRIPTION -----------------
-                raw = b"".join(audio_frames)
-                pcm = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
-
-                try:
-                    segments_iter, _ = self.voice_model.transcribe(
-                        pcm,
-                        language=self.lang,
-                        beam_size=1,
-                        vad_filter=False,  # IMPORTANT: on a déjà VAD webrtcvad
-                        condition_on_previous_text=False,
-                    )
-                    segments = list(segments_iter)  # éviter que le générateur se consume
-                except Exception as e:
-                    self.get_logger().error(f"Whisper error: {e}")
-                    continue
-
-                texts, confs = [], []
-                for s in segments:
-                    t = (getattr(s, "text", "") or "").strip()
-                    if t:
-                        texts.append(t)
-                        confs.append(
-                            segment_confidence(
-                                s,
-                                debug=self.debug_segment_metrics,
-                                logger=self.get_logger(),
-                            )
-                        )
-
-                text = " ".join(texts).strip()
-                conf = aggregate_confidence(confs)
-
-                if not text or len(text) < 2 or text in {".", "..", "...", "…"}:
-                    continue
-
-                # Filtrer les hallucinations Whisper courantes
-                text_lower = text.lower()
-                if text_lower in self.whisper_hallucinations:
-                    self.get_logger().info(f"🚫 Hallucination filtrée: {text}")
-                    continue
-
-                # Filtrer les phrases trop courtes avec confiance faible
-                word_count = len(text.split())
-                if word_count <= 2 and conf < 0.65:
-                    self.get_logger().info(f"❌ Phrase courte + low conf ({conf:.2f}): {text}")
-                    continue
-
-                if conf < self.min_confidence:
-                    self.get_logger().info(f"❌ Low confidence ({conf:.2f}): {text}")
-                    continue
-
-                self.result_pub.publish(
-                    ListenResult(sentence=text, confidence=float(conf))
-                )
-                self.get_logger().info(
-                    f"📝 ({conf:.2f}) {text}  [speech_ratio={speech_ratio:.2f}, utt_ms={utt_ms}]"
-                )
+    def _transcribe(self, utterance, generation):
+        self._verify_capture()
+        pcm = np.frombuffer(utterance.pcm, dtype=np.int16).astype(np.float32) / 32768.0
+        started = time.monotonic()
+        try:
+            segments, _ = self.voice_model.transcribe(
+                pcm, language=self.lang, beam_size=1, vad_filter=False,
+                condition_on_previous_text=False)
+            texts, confs = [], []
+            for segment in segments:
+                text = (getattr(segment, "text", "") or "").strip()
+                if text:
+                    texts.append(text)
+                    confs.append(segment_confidence(segment, self.debug_segment_metrics and
+                                                    self.context.ok() and not self.stop_evt.is_set(),
+                                                    self.get_logger()))
+            text = " ".join(texts).strip()
+            conf = aggregate_confidence(confs)
+        except Exception as exc:
+            with self.lock:
+                self.inference_failures += 1
+                self.inference_error = f"Whisper error: {exc}"
+            if self.context.ok() and not self.stop_evt.is_set():
+                self.get_logger().error(self.inference_error)
+            return
+        elapsed = time.monotonic() - started
+        if not self.stop_evt.is_set() and self.context.ok():
+            self._verify_capture()
+        with self.lock:
+            self.inference_error = ""
+            self.last_inference_s = elapsed
+            self.last_rtf = elapsed / (len(pcm) / FIXED_SR)
+            self.last_confidence = conf
+            self.last_duration_ms = utterance.duration_ms
+            # A complete TTS cycle during inference invalidates the old segment,
+            # even if TTS and its guard interval have already ended.
+            valid = (self.audio_ready and self.gate.valid(generation, time.monotonic())
+                     and not self.stop_evt.is_set() and self.context.ok())
+            if (not valid or not text or len(text) < 2 or text in {".", "..", "...", "…"}
+                    or text.lower().rstrip(".!?… ") in self.whisper_hallucinations
+                    or not valid_ratio(conf) or conf < self.min_confidence
+                    or (len(text.split()) <= 2 and conf < 0.65)):
+                self.rejected += 1
+                return
+            self.result_pub.publish(ListenResult(sentence=text, confidence=float(conf)))
+            self.accepted += 1
+        if self.context.ok() and not self.stop_evt.is_set():
+            self.get_logger().info(
+                f"📝 ({conf:.2f}) {text} [speech_ratio={utterance.speech_ratio:.2f}, "
+                f"utt_ms={utterance.duration_ms}, inference_s={elapsed:.3f}]")
 
     def destroy_node(self):
         self.stop_evt.set()
-        if hasattr(self, 'diagnostic_timer') and self.diagnostic_timer:
-            self.diagnostic_timer.cancel()
-        super().destroy_node()
+        self.diagnostic_timer.cancel()
+        # Do not destroy ROS publishers or model while native inference is running.
+        self.audio_thread.join()
+        return super().destroy_node()
+
 
 def main(args=None):
     rclpy.init(args=args)
-    node = ListenNode()
+    node = None
     try:
+        node = ListenNode()
         rclpy.spin(node)
-    except KeyboardInterrupt:
-        node.get_logger().info("⏹️ Arrêt demandé...")
+    except (KeyboardInterrupt, ExternalShutdownException):
+        pass
     finally:
-        node.stop_evt.set()
-        node.audio_thread.join(timeout=2.0)
-        node.destroy_node()
-        rclpy.shutdown()
+        if node is not None:
+            node.destroy_node()
+        rclpy.try_shutdown()
+
 
 if __name__ == "__main__":
     main()

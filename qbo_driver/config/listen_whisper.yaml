@@ -11,7 +11,8 @@
     #   Le node ouvre ensuite le device ALSA "default" qui est route par PulseAudio.
     # - Si vide (""): utilise le device par defaut du systeme.
     #
-    # Note: Si la source n'est pas trouvee, le node s'arrete avec une erreur.
+    # Le flux reel est verifie via pactl; si le micro manque ou change,
+    # la capture est suspendue puis reouverte automatiquement, sans recharger Whisper.
     pulseaudio_source_pattern: "reSpeaker_XVF3800"
 
     # Frequence d'echantillonnage d'entree (Hz).
@@ -56,12 +57,12 @@
     # Duree maximale d'une utterance (ms) - TIMEOUT SOUPLE.
     # Apres ce delai, le systeme attend un silence long (hard_stop_frames) avant de clore.
     # Cela evite de couper une phrase en plein milieu si la personne parle encore.
-    # Hard cap absolu: 15 secondes (securite).
+    # Hard cap absolu: 15 secondes depuis la premiere trame de parole (hors pre-roll).
     max_utt_ms: 10000
 
     # Ratio minimum de frames "voix" (detection VAD) dans l'utterance.
     # NOTE: Filtrage desormais tres permissif pour eviter de rejeter des phrases valides.
-    # Seuls les segments TRES courts (<800ms) avec quasi aucune voix (<15%) sont filtres.
+    # Seuls les segments TRES courts (<800ms) sous le seuil configure sont filtres.
     # La validation repose principalement sur Whisper (confidence + blacklist hallucinations).
     min_speech_ratio: 0.15
 
@@ -91,3 +92,4 @@
     # --------------------
     # Seuil minimum de confiance pour accepter une transcription (0.0 a 1.0).
     min_confidence: 0.5
+
