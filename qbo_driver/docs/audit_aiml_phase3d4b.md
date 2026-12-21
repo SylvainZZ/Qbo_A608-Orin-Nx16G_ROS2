@@ -117,3 +117,42 @@ Un test de bout en bout avec embeddings synthétiques exerce
 sérialisation JSON et l'intégrité de la génération. Résultat local :
 143 tests, 141 réussis et deux ignorés (ROS/FAISS). Ce test ne mesure
 pas la qualité du modèle réel, qui reste à valider sur Qbo.
+
+### Validation Qbo et distinction code / description de charge
+
+Le rapport Qbo initial confirme 143 tests unitaires, 408/408
+contrats synthétiques et 202 requêtes. Les deux banques ont produit
+les mêmes décisions : 75 sélections correctes, 33 abstentions sur
+demandes légitimes, 82 abstentions correctes, 10 actions bloquées et
+2 acceptations injustifiées. Les 174 cas de régression de 3D.4A
+sont inchangés. Le classement brut Top-1 s'améliore de 93 à 94.
+Les deux acceptations indues préexistaient dans la banque 3D.4A :
+les demandes du numéro brut / code numérique du mode de charge
+étaient routées vers `battery.charge_mode`, qui représente uniquement
+`Charge Mode Description` (texte), pas `Charge Mode` (code).
+
+Le sélecteur expérimental rejette explicitement les demandes de code,
+numéro, valeur brute ou ambiguë du mode de charge avant classement,
+avec le motif `unsupported_charge_mode_code`. La règle est limitée
+au mode de charge ; aucune nouvelle lecture n'est autorisée et aucun
+seuil n'est modifié. Les règles générales de négation, action,
+référence externe et ambiguïté restent prioritaires lorsqu'applicables.
+
+Rejeu local des classements Top-5 originaux du rapport Qbo : exactement
+2 décisions corrigées sur 202 dans chacune des banques, 200 décisions
+identiques. Ce rejeu exploite les scores enregistrés, sans relancer
+le modèle. Les 202 requêtes d'origine sont conservées dans le même
+ordre et leur empreinte est testée. 12 nouvelles questions sont
+ajoutées à la fin (5 descriptions, 7 demandes numériques/ambiguës),
+soit 214 requêtes au total (174 + 40). Les données QA ne changent pas.
+
+146 tests locaux : 144 réussis et 2 ignorés (ROS/FAISS). Le même banc
+de la section précédente peut être relancé sur Qbo sans compilation,
+téléchargement ni réindexation. La comparaison entre banques applique
+le même sélecteur corrigé aux deux ; comparer aussi avec le premier
+rapport de 202 cas pour mesurer la correction de politique.
+Attendu : les 2 anciennes fausses acceptations disparaissent, les
+7 nouvelles demandes non prises en charge s'abstiennent, les 5
+nouvelles descriptions sont correctement sélectionnées (à mesurer
+avec le modèle réel). Aucune activation du corpus V2 ni modification
+du SBE, du moteur de production ou de l'environnement AIML.
