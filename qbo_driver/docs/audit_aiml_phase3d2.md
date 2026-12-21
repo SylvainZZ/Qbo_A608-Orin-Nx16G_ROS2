@@ -141,3 +141,23 @@ puissance AX, capteurs, Orin, Listen, TTS et QBoard2. Ne pas masquer
 un nouveau défaut par une ancienne phrase sémantiquement proche.
 Reconstruction FAISS contrôlée seulement après validation du corpus.
 Aucune modification de ce corpus dans cette branche.
+
+## Validation Qbo — 21 décembre 2026
+
+88/88 tests confirmés sur Orin. Rapport aiml_phase3d2.json : 300/300
+scénarios synthétiques, 29/29 formulations connues, 16/16 abstentions,
+255/255 rejets de données invalides, 28 champs, 59 formulations.
+Temps 2,358 ms pour 300 contrôles (7,86 µs par scénario en moyenne,
+hors ROS/ASR/embedding/TTS). Fixture
+`26e25917fd89374408434e1386f3a67caa469748b2df6cab95cb26eb17ed37b0`.
+Génération `3743a7a246534050a1d29ca3c0fb1231` et les 13 empreintes
+QA identiques au rapport phase 3D.1. Aucune valeur réelle acquise.
+
+Décision : fusionner le prototype, conserver le moteur de production.
+Les paraphrases nouvelles et les lectures composées restent non
+couvertes. Les rejets hors registre ne démontrent pas la compréhension
+sémantique. Phase 3D.3A : mesurer un routage sémantique expérimental sur
+un jeu inédit, séparer famille, référent technique et intention, sans
+réponse ni action. Phase 3D.3B : contrôler les candidats et ambiguïtés
+sur un jeu de validation indépendant ; 3D.3C : formulation des réponses
+avec préservation des faits. Venv, SBE, QA et index inchangés.
