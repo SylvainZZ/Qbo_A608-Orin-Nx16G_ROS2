@@ -10,6 +10,7 @@ import numpy as np
 from .dialog_disambiguation import DialogDisambiguationRouter
 from .embedding_audit import encode_both
 from .integration_contract import GenerateTextAdapter, Reply
+from .response_quality import ResponseQuality
 from .multilingual_benchmark import MODEL_ID, REVISION, snapshot_path, file_hashes
 from .routing_benchmark import digest
 from .semantic_integration_benchmark import PINNED_HASHES
@@ -60,8 +61,9 @@ class RequestScores:
 
 
 class RuntimeV2:
-    def __init__(self, router, provider, load_s=0.0, bank_s=0.0):
+    def __init__(self, router, provider, load_s=0.0, bank_s=0.0, presentation=None):
         self.adapter = GenerateTextAdapter(router)
+        self.presentation = presentation
         self.provider = provider
         self.load_s, self.bank_s = load_s, bank_s
         self.lock = threading.Lock()
@@ -80,6 +82,7 @@ class RuntimeV2:
         router = DialogDisambiguationRouter(base, data, None)
         if len(router.bank) != BANK_SIZE or digest([asdict(p) for p in router.bank]) != BANK_HASH:
             raise ValueError("V2 semantic bank differs from validated report")
+        presentation = ResponseQuality(config / "knowledge_v2/conversation/presentation.json", router)
         start = time.perf_counter()
         path = snapshot_path(model_dir)
         if file_hashes(path) != PINNED_HASHES:
@@ -101,7 +104,7 @@ class RuntimeV2:
         provider = RequestScores(encode, encode(["passage: " + p.phrase for p in router.bank], batch_size))
         bank_s = time.perf_counter() - start
         router.score_provider = provider
-        return cls(router, provider, load_s, bank_s)
+        return cls(router, provider, load_s, bank_s, presentation)
 
     def handle(self, kind, text, context_json):
         # Serialize only callers of this runtime, never the legacy service.
@@ -111,6 +114,8 @@ class RuntimeV2:
             before = self.provider.attempts
             try:
                 reply = self.adapter.handle(kind, text, context_json)
+                if self.presentation is not None:
+                    reply = self.presentation.apply(reply)
             except Exception:
                 reply = Reply(False, "", "runtime_failure")
             finally:
