@@ -1,0 +1,11 @@
+# Local Jetson only: CLOCK_MONOTONIC nanoseconds, not ROS time.
+uint8 BEGIN=0
+uint8 LEVEL=1
+uint8 END=2
+uint8 operation
+uint64 session_id
+uint64 stamp_ns
+uint8 level
+---
+bool success
+int32 code

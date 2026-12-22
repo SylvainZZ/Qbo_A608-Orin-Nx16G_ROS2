@@ -35,6 +35,13 @@ MouthController::MouthController(std::shared_ptr<QboDuinoDriver> driver, const r
             "mouth_ctrl/set_mouth_animation", std::bind(&MouthController::armCallback,this,_1,_2));
         alias_srv_=create_service<qbo_msgs::srv::SetMouthAnimation>(
             "audio_ctrl/set_mouth_animation", std::bind(&MouthController::armCallback,this,_1,_2));
+        session_srv_=create_service<qbo_msgs::srv::MouthAnimationFrame>(
+            "mouth_ctrl/animation_frame",
+            [this](const std::shared_ptr<qbo_msgs::srv::MouthAnimationFrame::Request> req,
+                   std::shared_ptr<qbo_msgs::srv::MouthAnimationFrame::Response> res) {
+                res->code=head_->session(req->operation,req->session_id,req->stamp_ns,req->level);
+                res->success=res->code==1;
+            });
         level_sub_=create_subscription<std_msgs::msg::UInt8>(
             "mouth_ctrl/animation_level", rclcpp::QoS(1).best_effort(),
             [this](std_msgs::msg::UInt8::ConstSharedPtr msg) { head_->level(msg->data); });
@@ -121,6 +128,8 @@ void MouthController::produceDiagnostics(diagnostic_updater::DiagnosticStatusWra
     stat.add("Last command",a.command);
     stat.add("Last command result",a.code);
     stat.add("Host command failures",a.failures);
+    stat.add("Animation session",v.session_id);
+    stat.add("Animation session rejections",v.session_rejections);
     stat.add("Animation lease",v.lease?"True":"False");
     stat.add("Animation armed",v.fresh?(v.sample.status.has(qboHead::ARMED)?"True":"False"):"N/A");
     stat.add("Animation fresh",v.fresh?(v.sample.status.has(qboHead::FRESH)?"True":"False"):"N/A");

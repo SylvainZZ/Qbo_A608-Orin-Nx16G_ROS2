@@ -60,7 +60,7 @@ class NodeTests(unittest.TestCase):
 
 @unittest.skipUnless(ROS_AVAILABLE, "requires ROS 2 Humble environment")
 class PlaybackPipelineTests(unittest.TestCase):
-    def exercise(self, enabled, malformed=False):
+    def exercise(self, enabled, malformed=False, visual=False, playback_failure=False):
         metrics, activity, played = {}, [], []
         n = SimpleNamespace(
             _stop=threading.Event(), _bin_pico2wave="pico2wave",
@@ -71,10 +71,22 @@ class PlaybackPipelineTests(unittest.TestCase):
             _set_metrics=lambda **values: metrics.update(values),
             _publish_tts_active=activity.append,
             preprocess_text=lambda text: text,
+            _prepare_mouth=lambda wav, item: None,
         )
         item = TTSRequestItem("Bonjour", "fr-FR", time.monotonic() + 10)
+        visual_events = []
+        if visual:
+            def prepare(wav, _):
+                self.assertTrue(wav.endswith("tts_normalized.wav"))
+                with wave.open(wav, "rb") as w:
+                    self.assertAlmostEqual(struct.unpack("<3h", w.readframes(3))[0], 23197, delta=1)
+                return SimpleNamespace(
+                    start=lambda: visual_events.append("start"),
+                    finish=lambda: visual_events.append("finish"),
+                    stop=threading.Event(), thread=object())
+            n._prepare_mouth = prepare
 
-        def fake_run(cmd, timeout, stop, request):
+        def fake_run(cmd, timeout, stop, request, on_started=None):
             if cmd[0] == "pico2wave":
                 with wave.open(cmd[4], "wb") as w:
                     w.setnchannels(1)
@@ -84,6 +96,10 @@ class PlaybackPipelineTests(unittest.TestCase):
             elif cmd[0] == "sox":
                 shutil.copyfile(cmd[1], cmd[-1])
             elif cmd[0] == "paplay":
+                if on_started:
+                    on_started()
+                if playback_failure:
+                    raise TTSError("playback failed")
                 with wave.open(cmd[-1], "rb") as w:
                     played.extend(struct.unpack("<3h", w.readframes(3)))
             else:
@@ -93,8 +109,13 @@ class PlaybackPipelineTests(unittest.TestCase):
             if malformed:
                 with self.assertRaises(TTSError):
                     PicoTTSNode._process_item(n, item)
+            elif playback_failure:
+                with self.assertRaisesRegex(TTSError, "playback failed"):
+                    PicoTTSNode._process_item(n, item)
             else:
                 PicoTTSNode._process_item(n, item)
+        if visual:
+            self.assertEqual(visual_events, ["start", "finish"])
         return metrics, activity, played
 
     def test_normalization_before_playback(self):
@@ -109,6 +130,16 @@ class PlaybackPipelineTests(unittest.TestCase):
         self.assertEqual(activity, [True, False])
         self.assertEqual(played, [14833, -12000, 0])
         self.assertEqual(metrics["normalization_state"], "Disabled")
+
+    def test_visual_after_normalization(self):
+        _, activity, played = self.exercise(True, visual=True)
+        self.assertEqual(activity, [True, False])
+        self.assertTrue(played)
+
+    def test_visual_cleanup_on_audio_failure(self):
+        _, activity, played = self.exercise(True, visual=True, playback_failure=True)
+        self.assertEqual(activity, [True, False])
+        self.assertFalse(played)
 
     def test_normalization_failure_never_activates_playback(self):
         metrics, activity, played = self.exercise(True, malformed=True)

@@ -159,3 +159,26 @@ phase 2C.3 : session/horodatage, interruptions, défauts,
 protection contre messages tardifs ; phase 2C.4 : tests
 physiques et compensation de latence/lissage. Pas d'animation
 de la bouche ni de changement du protocole à cette étape.
+
+## Clôture sur Qbo — 22 décembre 2026
+
+47/47 tests confirmés par Sylvain. Rapport qbo_mouth_phase2c1.json :
+410 fenêtres contiguës, PCM mono 48 kHz, aucun échantillon perdu.
+
+| Signal | Durée (s) | Fenêtres | Analyse (ms) | Variation brute → lissée | Niveau final |
+|---|---:|---:|---:|---:|---:|
+| Synthétique | 1,760 | 44 | 7,66 | 24 → 20 | 0 |
+| Salutation | 3,612 | 91 | 16,72 | 64 → 56 | 0 |
+| Conversation | 5,548 | 139 | 25,14 | 104 → 88 | 0 |
+| Alerte batterie | 5,424 | 136 | 25,05 | 92 → 84 | 0 |
+
+Essai synthétique indépendant : 7,74 ms. Analyse réelle <0,47 %
+de la durée de parole; normalisation à -3 dBFS (gain 2,75 à 3,31 dB).
+Saut maximal 4 → 3 sur les quatre cas. Niveaux 3+4 occupent
+44 à 52 % environ de la parole réelle (silences inclus);
+niveau 4 seul 26 à 33 %. Retour au niveau 0 sur les
+572 à 624 dernières ms des phrases Pico; 10 à 11 transitions/s.
+Aucun changement des seuils avant observation physique.
+Phase 2C.1 validée; la synchronisation acoustique n'a pas encore
+été mesurée. La phase 2C.2 introduit directement un transport
+de session horodaté plutôt qu'un raccordement UInt8 non protégé.

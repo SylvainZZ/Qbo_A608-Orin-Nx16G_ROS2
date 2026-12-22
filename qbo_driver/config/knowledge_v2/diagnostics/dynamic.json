@@ -7,8 +7,8 @@
     "qbo_driver/qbo_driver/listen_whisper.py": "fbb507b830231fb284e34f40c91ce6acebf2290f1383e58fd0837820659985d6",
     "qbo_driver/qbo_driver/listen_audio_route.py": "4359c7bf2fc8fe3d3d42320b736c6a2506ba8c7d082d606eb5c04e6e151f7c1d",
     "qbo_driver/qbo_driver/listen_segmentation.py": "c16eb7461ab56b31d2f3456301a2d617b0b341e9252182314a730c0770a01edd",
-    "qbo_driver/qbo_driver/tts_pico.py": "1b283fc7413f39e59b897b77e297fde42357d7c0b8fc35bc4619fb9f926fe652",
-    "qbo_driver/qbo_driver/tts_runtime.py": "7fc012ca1cad3dc9033eed19e97ea26878cdc772a3fcd1f5ed922c102aa0e75e",
+    "qbo_driver/qbo_driver/tts_pico.py": "4b116a13e4c2fde2242eea5dbe17b04eb67fd13e094b92d0c75214c1e2bce483",
+    "qbo_driver/qbo_driver/tts_runtime.py": "fce35d27ce3a165831875c874d21e435de5de4c7646ac5ccca280fe4f565376d",
     "qbo_driver/config/OrinA608Diag_param.yaml": "85fad1ac744437b59b9007c99020c423227071e5c1dad3f200aa628112ccca46"
   },
   "threshold_profile": {
@@ -1254,7 +1254,7 @@
           "evidence": [
             {
               "path": "qbo_driver/qbo_driver/tts_pico.py",
-              "line": 197,
+              "line": 217,
               "literal": "f\"Pulse sink unavailable: {sink}\""
             }
           ]
@@ -1271,7 +1271,7 @@
           "evidence": [
             {
               "path": "qbo_driver/qbo_driver/tts_pico.py",
-              "line": 205,
+              "line": 225,
               "literal": "f\"Unknown audio backend: {backend}\""
             }
           ]
@@ -1288,7 +1288,7 @@
           "evidence": [
             {
               "path": "qbo_driver/qbo_driver/tts_pico.py",
-              "line": 207,
+              "line": 227,
               "literal": "f\"{backend} playback tool unavailable\""
             }
           ]
@@ -1305,7 +1305,7 @@
           "evidence": [
             {
               "path": "qbo_driver/qbo_driver/tts_pico.py",
-              "line": 374,
+              "line": 402,
               "literal": "\"Pulse sink volume not applicable to ALSA\""
             }
           ]
@@ -1356,7 +1356,7 @@
           "evidence": [
             {
               "path": "qbo_driver/qbo_driver/tts_runtime.py",
-              "line": 80,
+              "line": 82,
               "literal": "\"Empty or invalid WAV\""
             }
           ]
@@ -1373,7 +1373,7 @@
           "evidence": [
             {
               "path": "qbo_driver/qbo_driver/tts_runtime.py",
-              "line": 83,
+              "line": 85,
               "literal": "\"Truncated WAV\""
             }
           ]
@@ -1390,12 +1390,12 @@
           "evidence": [
             {
               "path": "qbo_driver/qbo_driver/tts_runtime.py",
-              "line": 63,
+              "line": 65,
               "literal": "f\"{cmd[0]} exit {proc.returncode}:"
             },
             {
               "path": "qbo_driver/qbo_driver/tts_pico.py",
-              "line": 151,
+              "line": 171,
               "literal": "shutil.which(\"pico2wave\")"
             }
           ]
@@ -1412,12 +1412,12 @@
           "evidence": [
             {
               "path": "qbo_driver/qbo_driver/tts_runtime.py",
-              "line": 55,
+              "line": 57,
               "literal": "f\"{cmd[0]} timed out\""
             },
             {
               "path": "qbo_driver/qbo_driver/tts_pico.py",
-              "line": 151,
+              "line": 171,
               "literal": "shutil.which(\"pico2wave\")"
             }
           ]
@@ -1434,12 +1434,12 @@
           "evidence": [
             {
               "path": "qbo_driver/qbo_driver/tts_runtime.py",
-              "line": 63,
+              "line": 65,
               "literal": "f\"{cmd[0]} exit {proc.returncode}:"
             },
             {
               "path": "qbo_driver/qbo_driver/tts_pico.py",
-              "line": 151,
+              "line": 171,
               "literal": "shutil.which(\"pico2wave\")"
             }
           ]
@@ -1456,12 +1456,12 @@
           "evidence": [
             {
               "path": "qbo_driver/qbo_driver/tts_runtime.py",
-              "line": 55,
+              "line": 57,
               "literal": "f\"{cmd[0]} timed out\""
             },
             {
               "path": "qbo_driver/qbo_driver/tts_pico.py",
-              "line": 151,
+              "line": 171,
               "literal": "shutil.which(\"pico2wave\")"
             }
           ]
@@ -1478,12 +1478,12 @@
           "evidence": [
             {
               "path": "qbo_driver/qbo_driver/tts_runtime.py",
-              "line": 63,
+              "line": 65,
               "literal": "f\"{cmd[0]} exit {proc.returncode}:"
             },
             {
               "path": "qbo_driver/qbo_driver/tts_pico.py",
-              "line": 151,
+              "line": 171,
               "literal": "shutil.which(\"pico2wave\")"
             }
           ]
@@ -1500,12 +1500,12 @@
           "evidence": [
             {
               "path": "qbo_driver/qbo_driver/tts_runtime.py",
-              "line": 55,
+              "line": 57,
               "literal": "f\"{cmd[0]} timed out\""
             },
             {
               "path": "qbo_driver/qbo_driver/tts_pico.py",
-              "line": 151,
+              "line": 171,
               "literal": "shutil.which(\"pico2wave\")"
             }
           ]
@@ -1522,12 +1522,12 @@
           "evidence": [
             {
               "path": "qbo_driver/qbo_driver/tts_runtime.py",
-              "line": 63,
+              "line": 65,
               "literal": "f\"{cmd[0]} exit {proc.returncode}:"
             },
             {
               "path": "qbo_driver/qbo_driver/tts_pico.py",
-              "line": 152,
+              "line": 172,
               "literal": "shutil.which(\"sox\")"
             }
           ]
@@ -1544,12 +1544,12 @@
           "evidence": [
             {
               "path": "qbo_driver/qbo_driver/tts_runtime.py",
-              "line": 55,
+              "line": 57,
               "literal": "f\"{cmd[0]} timed out\""
             },
             {
               "path": "qbo_driver/qbo_driver/tts_pico.py",
-              "line": 152,
+              "line": 172,
               "literal": "shutil.which(\"sox\")"
             }
           ]
@@ -1566,12 +1566,12 @@
           "evidence": [
             {
               "path": "qbo_driver/qbo_driver/tts_runtime.py",
-              "line": 63,
+              "line": 65,
               "literal": "f\"{cmd[0]} exit {proc.returncode}:"
             },
             {
               "path": "qbo_driver/qbo_driver/tts_pico.py",
-              "line": 152,
+              "line": 172,
               "literal": "shutil.which(\"sox\")"
             }
           ]
@@ -1588,12 +1588,12 @@
           "evidence": [
             {
               "path": "qbo_driver/qbo_driver/tts_runtime.py",
-              "line": 55,
+              "line": 57,
               "literal": "f\"{cmd[0]} timed out\""
             },
             {
               "path": "qbo_driver/qbo_driver/tts_pico.py",
-              "line": 152,
+              "line": 172,
               "literal": "shutil.which(\"sox\")"
             }
           ]
@@ -1610,12 +1610,12 @@
           "evidence": [
             {
               "path": "qbo_driver/qbo_driver/tts_runtime.py",
-              "line": 63,
+              "line": 65,
               "literal": "f\"{cmd[0]} exit {proc.returncode}:"
             },
             {
               "path": "qbo_driver/qbo_driver/tts_pico.py",
-              "line": 152,
+              "line": 172,
               "literal": "shutil.which(\"sox\")"
             }
           ]
@@ -1632,12 +1632,12 @@
           "evidence": [
             {
               "path": "qbo_driver/qbo_driver/tts_runtime.py",
-              "line": 55,
+              "line": 57,
               "literal": "f\"{cmd[0]} timed out\""
             },
             {
               "path": "qbo_driver/qbo_driver/tts_pico.py",
-              "line": 152,
+              "line": 172,
               "literal": "shutil.which(\"sox\")"
             }
           ]
@@ -1654,12 +1654,12 @@
           "evidence": [
             {
               "path": "qbo_driver/qbo_driver/tts_runtime.py",
-              "line": 63,
+              "line": 65,
               "literal": "f\"{cmd[0]} exit {proc.returncode}:"
             },
             {
               "path": "qbo_driver/qbo_driver/tts_pico.py",
-              "line": 153,
+              "line": 173,
               "literal": "shutil.which(\"paplay\")"
             }
           ]
@@ -1676,12 +1676,12 @@
           "evidence": [
             {
               "path": "qbo_driver/qbo_driver/tts_runtime.py",
-              "line": 55,
+              "line": 57,
               "literal": "f\"{cmd[0]} timed out\""
             },
             {
               "path": "qbo_driver/qbo_driver/tts_pico.py",
-              "line": 153,
+              "line": 173,
               "literal": "shutil.which(\"paplay\")"
             }
           ]
@@ -1698,12 +1698,12 @@
           "evidence": [
             {
               "path": "qbo_driver/qbo_driver/tts_runtime.py",
-              "line": 63,
+              "line": 65,
               "literal": "f\"{cmd[0]} exit {proc.returncode}:"
             },
             {
               "path": "qbo_driver/qbo_driver/tts_pico.py",
-              "line": 153,
+              "line": 173,
               "literal": "shutil.which(\"paplay\")"
             }
           ]
@@ -1720,12 +1720,12 @@
           "evidence": [
             {
               "path": "qbo_driver/qbo_driver/tts_runtime.py",
-              "line": 55,
+              "line": 57,
               "literal": "f\"{cmd[0]} timed out\""
             },
             {
               "path": "qbo_driver/qbo_driver/tts_pico.py",
-              "line": 153,
+              "line": 173,
               "literal": "shutil.which(\"paplay\")"
             }
           ]
@@ -1742,12 +1742,12 @@
           "evidence": [
             {
               "path": "qbo_driver/qbo_driver/tts_runtime.py",
-              "line": 63,
+              "line": 65,
               "literal": "f\"{cmd[0]} exit {proc.returncode}:"
             },
             {
               "path": "qbo_driver/qbo_driver/tts_pico.py",
-              "line": 153,
+              "line": 173,
               "literal": "shutil.which(\"paplay\")"
             }
           ]
@@ -1764,12 +1764,12 @@
           "evidence": [
             {
               "path": "qbo_driver/qbo_driver/tts_runtime.py",
-              "line": 55,
+              "line": 57,
               "literal": "f\"{cmd[0]} timed out\""
             },
             {
               "path": "qbo_driver/qbo_driver/tts_pico.py",
-              "line": 153,
+              "line": 173,
               "literal": "shutil.which(\"paplay\")"
             }
           ]
@@ -1786,12 +1786,12 @@
           "evidence": [
             {
               "path": "qbo_driver/qbo_driver/tts_runtime.py",
-              "line": 63,
+              "line": 65,
               "literal": "f\"{cmd[0]} exit {proc.returncode}:"
             },
             {
               "path": "qbo_driver/qbo_driver/tts_pico.py",
-              "line": 154,
+              "line": 174,
               "literal": "shutil.which(\"aplay\")"
             }
           ]
@@ -1808,12 +1808,12 @@
           "evidence": [
             {
               "path": "qbo_driver/qbo_driver/tts_runtime.py",
-              "line": 55,
+              "line": 57,
               "literal": "f\"{cmd[0]} timed out\""
             },
             {
               "path": "qbo_driver/qbo_driver/tts_pico.py",
-              "line": 154,
+              "line": 174,
               "literal": "shutil.which(\"aplay\")"
             }
           ]
@@ -1830,12 +1830,12 @@
           "evidence": [
             {
               "path": "qbo_driver/qbo_driver/tts_runtime.py",
-              "line": 63,
+              "line": 65,
               "literal": "f\"{cmd[0]} exit {proc.returncode}:"
             },
             {
               "path": "qbo_driver/qbo_driver/tts_pico.py",
-              "line": 154,
+              "line": 174,
               "literal": "shutil.which(\"aplay\")"
             }
           ]
@@ -1852,12 +1852,12 @@
           "evidence": [
             {
               "path": "qbo_driver/qbo_driver/tts_runtime.py",
-              "line": 55,
+              "line": 57,
               "literal": "f\"{cmd[0]} timed out\""
             },
             {
               "path": "qbo_driver/qbo_driver/tts_pico.py",
-              "line": 154,
+              "line": 174,
               "literal": "shutil.which(\"aplay\")"
             }
           ]
@@ -1874,12 +1874,12 @@
           "evidence": [
             {
               "path": "qbo_driver/qbo_driver/tts_runtime.py",
-              "line": 63,
+              "line": 65,
               "literal": "f\"{cmd[0]} exit {proc.returncode}:"
             },
             {
               "path": "qbo_driver/qbo_driver/tts_pico.py",
-              "line": 154,
+              "line": 174,
               "literal": "shutil.which(\"aplay\")"
             }
           ]
@@ -1896,12 +1896,12 @@
           "evidence": [
             {
               "path": "qbo_driver/qbo_driver/tts_runtime.py",
-              "line": 55,
+              "line": 57,
               "literal": "f\"{cmd[0]} timed out\""
             },
             {
               "path": "qbo_driver/qbo_driver/tts_pico.py",
-              "line": 154,
+              "line": 174,
               "literal": "shutil.which(\"aplay\")"
             }
           ]
@@ -1919,12 +1919,12 @@
           "evidence": [
             {
               "path": "qbo_driver/qbo_driver/tts_runtime.py",
-              "line": 63,
+              "line": 65,
               "literal": "f\"{cmd[0]} exit {proc.returncode}:"
             },
             {
               "path": "qbo_driver/qbo_driver/tts_pico.py",
-              "line": 155,
+              "line": 175,
               "literal": "shutil.which(\"pactl\")"
             }
           ]
@@ -1942,12 +1942,12 @@
           "evidence": [
             {
               "path": "qbo_driver/qbo_driver/tts_runtime.py",
-              "line": 55,
+              "line": 57,
               "literal": "f\"{cmd[0]} timed out\""
             },
             {
               "path": "qbo_driver/qbo_driver/tts_pico.py",
-              "line": 155,
+              "line": 175,
               "literal": "shutil.which(\"pactl\")"
             }
           ]
@@ -1965,12 +1965,12 @@
           "evidence": [
             {
               "path": "qbo_driver/qbo_driver/tts_runtime.py",
-              "line": 63,
+              "line": 65,
               "literal": "f\"{cmd[0]} exit {proc.returncode}:"
             },
             {
               "path": "qbo_driver/qbo_driver/tts_pico.py",
-              "line": 155,
+              "line": 175,
               "literal": "shutil.which(\"pactl\")"
             }
           ]
@@ -1988,12 +1988,12 @@
           "evidence": [
             {
               "path": "qbo_driver/qbo_driver/tts_runtime.py",
-              "line": 55,
+              "line": 57,
               "literal": "f\"{cmd[0]} timed out\""
             },
             {
               "path": "qbo_driver/qbo_driver/tts_pico.py",
-              "line": 155,
+              "line": 175,
               "literal": "shutil.which(\"pactl\")"
             }
           ]
@@ -2011,12 +2011,12 @@
           "evidence": [
             {
               "path": "qbo_driver/qbo_driver/tts_runtime.py",
-              "line": 63,
+              "line": 65,
               "literal": "f\"{cmd[0]} exit {proc.returncode}:"
             },
             {
               "path": "qbo_driver/qbo_driver/tts_pico.py",
-              "line": 155,
+              "line": 175,
               "literal": "shutil.which(\"pactl\")"
             }
           ]
@@ -2034,12 +2034,12 @@
           "evidence": [
             {
               "path": "qbo_driver/qbo_driver/tts_runtime.py",
-              "line": 55,
+              "line": 57,
               "literal": "f\"{cmd[0]} timed out\""
             },
             {
               "path": "qbo_driver/qbo_driver/tts_pico.py",
-              "line": 155,
+              "line": 175,
               "literal": "shutil.which(\"pactl\")"
             }
           ]

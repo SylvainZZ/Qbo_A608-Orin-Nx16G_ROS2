@@ -5,7 +5,7 @@
 class QboDuinoDriver;
 
 namespace qboHead {
-constexpr int BUSY=-12, STALE=-13, NO_LEASE=-14;
+constexpr int BUSY=-12, STALE=-13, NO_LEASE=-14, WRONG_SESSION=-15;
 using Ms=std::chrono::milliseconds;
 enum class TestState { None, Pending, Running, Completed, Unconfirmed, Interrupted };
 inline const char* testName(TestState s) {
@@ -37,6 +37,7 @@ struct View {
     Sample sample{};
     bool fresh=false, lease=false;
     int read_code=0;
+    uint64_t session_id=0, session_rejections=0;
     Action nose, mouth;
     bool commandObserved(const Action& action) const {
         return fresh && action.ack_valid && action.accepted_sequence!=0 &&
@@ -76,7 +77,7 @@ public:
         view_.sample=next;
         view_.fresh=true;
         if (!next.status.has(ARMED) || next.status.has(EXPIRED)) {
-            loseLease(); await_disarmed_=false;
+            loseLease(); await_disarmed_=false; view_.session_id=0;
         }
         updateTest(view_.nose,next.status.has(NOSE_TEST),Ms(3200));
         updateTest(view_.mouth,next.status.has(MOUTH_TEST),Ms(3000));
@@ -126,6 +127,46 @@ public:
     }
     int arm(bool enable) {
         std::lock_guard<std::mutex> lock(mu_);
+        if (enable && view_.session_id) return BUSY;
+        if (!enable) view_.session_id=0; // legacy stop remains an emergency stop
+        return armLocked(enable);
+    }
+    int level(int level) {
+        std::lock_guard<std::mutex> lock(mu_);
+        if (view_.session_id) return WRONG_SESSION;
+        return levelLocked(level);
+    }
+    // Local monotonic clock, same Jetson boot. Reject delayed BEGIN/LEVEL,
+    // duplicates and frames from another session before touching the board.
+    int session(unsigned op, uint64_t id, uint64_t stamp, int level) {
+        std::lock_guard<std::mutex> lock(mu_);
+        const auto now=static_cast<uint64_t>(std::chrono::duration_cast<
+            std::chrono::nanoseconds>(Time::now().time_since_epoch()).count());
+        auto reject=[&](int rc) { ++view_.session_rejections; return rc; };
+        if (!id || id>stamp || stamp>now || op>2 || level<0 || level>4)
+            return reject(INVALID_ARGUMENT);
+        if (op==2) {
+            // A close arriving before BEGIN invalidates that BEGIN too.
+            if (id>watermark_) watermark_=id;
+            if (id!=view_.session_id) return reject(WRONG_SESSION);
+            view_.session_id=0;
+            return armLocked(false);
+        }
+        if (now-stamp>100000000ULL) return reject(STALE);
+        if (op==0) {
+            if (id<=watermark_) return reject(WRONG_SESSION);
+            watermark_=id;
+            if (view_.session_id || lease() || mouthBusy()) return reject(BUSY);
+            int rc=armLocked(true);
+            if (rc==1) { view_.session_id=id; last_stamp_=stamp; }
+            return rc;
+        }
+        if (id!=view_.session_id || stamp<=last_stamp_) return reject(WRONG_SESSION);
+        last_stamp_=stamp;
+        return levelLocked(level);
+    }
+private:
+    int armLocked(bool enable) {
         auto& a=view_.mouth;
         if (!enable) {
             loseLease();
@@ -141,8 +182,7 @@ public:
         if (rc==1) { view_.lease=true; deadline_=started+Ms(250); }
         return sent(a,"arm",rc);
     }
-    int level(int level) {
-        std::lock_guard<std::mutex> lock(mu_);
+    int levelLocked(int level) {
         auto& a=view_.mouth;
         if (level<0 || level>4) return result(a,"level",INVALID_ARGUMENT);
         if (!fresh()) { loseLease(); return result(a,"level",STALE); }
@@ -153,6 +193,7 @@ public:
         else loseLease();
         return sent(a,"level",rc);
     }
+public:
     int invalidMouth() {
         std::lock_guard<std::mutex> lock(mu_);
         return result(view_.mouth,"mask",INVALID_ARGUMENT);
@@ -210,6 +251,7 @@ private:
     View view_{};
     bool seen_=false, await_disarmed_=false;
     Clock::time_point deadline_{};
+    uint64_t watermark_=0, last_stamp_=0;
 };
 }
 using HeadCoordinator=qboHead::Coordinator<QboDuinoDriver>;

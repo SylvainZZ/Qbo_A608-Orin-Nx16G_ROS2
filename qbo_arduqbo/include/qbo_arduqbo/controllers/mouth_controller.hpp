@@ -6,6 +6,7 @@
 #include <qbo_msgs/msg/mouth.hpp>
 #include <qbo_msgs/srv/test_leds.hpp>
 #include <qbo_msgs/srv/set_mouth_animation.hpp>
+#include <qbo_msgs/srv/mouth_animation_frame.hpp>
 #include <std_msgs/msg/u_int8.hpp>
 #include "qbo_arduqbo/drivers/qboduino_driver.h"
 #include "qbo_arduqbo/drivers/head_coordinator.hpp"
@@ -26,6 +27,7 @@ private:
 
   rclcpp::Subscription<std_msgs::msg::UInt8>::SharedPtr level_sub_;
   rclcpp::Service<qbo_msgs::srv::SetMouthAnimation>::SharedPtr arm_srv_, alias_srv_;
+  rclcpp::Service<qbo_msgs::srv::MouthAnimationFrame>::SharedPtr session_srv_;
   void armCallback(const std::shared_ptr<qbo_msgs::srv::SetMouthAnimation::Request>,
                    std::shared_ptr<qbo_msgs::srv::SetMouthAnimation::Response>);
   // Paramètres

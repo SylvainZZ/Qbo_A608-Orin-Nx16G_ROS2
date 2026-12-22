@@ -19,6 +19,16 @@ class RuntimeTests(unittest.TestCase):
     def run_python(self, source, timeout=2.0, item=None):
         return run_checked([sys.executable, "-c", source], timeout, self.stop, item)
 
+    def test_start_hook_only_on_spawn(self):
+        calls = []
+        run_checked([sys.executable, "-c", "pass"], 2, self.stop,
+                    on_started=lambda: calls.append(True))
+        self.assertEqual(calls, [True])
+        with self.assertRaises(FileNotFoundError):
+            run_checked(["/nonexistent-qbo-audio"], 2, self.stop,
+                        on_started=lambda: calls.append(False))
+        self.assertEqual(calls, [True])
+
     def test_success(self):
         self.assertEqual(self.run_python("print('ok')").strip(), "ok")
 

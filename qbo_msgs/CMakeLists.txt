@@ -40,6 +40,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "srv/CalibrateIMU.srv"
   "srv/TestLeds.srv"
   "srv/SetMouthAnimation.srv"
+  "srv/MouthAnimationFrame.srv"
   # qbo_vision
   "srv/RecognizeFace.srv"
   "srv/GetName.srv"
