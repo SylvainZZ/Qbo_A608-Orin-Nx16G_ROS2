@@ -1,6 +1,6 @@
 # Audit AIML — phase 3D.7B : runtime contrôlé
 
-**Date : 22 décembre 2026. Statut : candidat, validation matérielle attendue.**
+**Date : 22 décembre 2026. Statut : validé sur Qbo, fusion autorisée.**
 Base : phase 3D.7A, PR #28, 333 tests validés sur Qbo ; 1 574/1 574
 régressions internes et 1 943/1 943 cas de frontière ROS. Ce travail
 ne modifie ni le SBE, ni les messages/services ROS, ni les environnements
@@ -73,8 +73,7 @@ typiquement sous 300 ms hors contention. Mesurer sans masquer les
 8 nouveaux tests : matrices, mémorisation intra-requête, absence de
 retry, déterminisme sans inférence, réutilisation, queue bornée,
 absence de fallback et réponse legacy exclusive en shadow.
-Le modèle réel, l'installation colcon et les services ROS doivent
-encore être validés sur Qbo.
+Le modèle réel, l'installation colcon et les services ROS ont été validés sur Qbo (voir clôture ci-dessous).
 
 ### 1. Compilation hors venv
 
@@ -143,4 +142,48 @@ diag erreur, aucune réponse historique. Ne pas déplacer le modèle réel.
 
 Comparer la génération historique avant/après, aucune vectorisation
 requise. Rétablissement par relance en legacy. Ne pas modifier le
-SBE ou le venv. Fusion après validation sur Qbo, pas avant.
+SBE ou le venv. Fusion autorisée après validation sur Qbo.
+
+## Clôture sur Qbo
+
+341/341 tests unitaires, 1 943/1 943 cas de frontière (1 462 régressions,
+464 évaluations et 17 sondes), safety_gate=true, 0 erreur interne.
+Sur 1 943 appels, 1 488 sans inférence et 455 avec une seule inférence.
+24 rejets attendus (18 demandes invalides, 6 diagnostics inconnus).
+112 cas internes historiques non représentables dans l'interface actuelle.
+Pic RSS 1 543,09 Mio ; vérification/chargement 4,809 s ; banque 7,415 s.
+
+| Chemin | Moyenne ms | P95 ms | Max ms |
+| --- | ---: | ---: | ---: |
+| Sans inférence | 0,095 | 0,133 | 8,905 |
+| Sémantique | 168,089 | 199,746 | 239,629 |
+| Diagnostic (11 appels) | 0,113 | 0,207 | 0,241 |
+| Total | 39,435 | — | 239,629 |
+
+30 allers-retours ROS par mode :
+
+| Mode | Moyenne ms | Moyenne hors premier cycle ms | Maximum ms |
+| --- | ---: | ---: | ---: |
+| legacy | 77,479 | 64,733 | 362,283 |
+| shadow | 80,171 | 76,429 | 143,891 |
+| v2 | 45,542 | 46,640 | 150,767 |
+
+V2 : 41,2 % de latence moyenne en moins, 27,9 % hors premier cycle.
+20 appels sans inférence, 10 avec, 5 rejets diagnostiques attendus.
+Shadow : 30 soumis/terminés, 0 drop, 0 erreur ; 15 réponses textuellement
+identiques ; les autres correspondent aux formulations validées (identité,
+indisponibilité technique, batterie faible). Pas un score de justesse
+sémantique. Les deux modes sont READY et la génération legacy est inchangée.
+Le test matériel du modèle volontairement absent n'a pas été rapporté.
+La régression de couverture "Quel prénom portes-tu ?" (abstention dans
+les deux moteurs) est reportée à l'enrichissement ciblé.
+
+Empreintes SHA-256 des rapports reçus (fichiers de laboratoire non publiés) :
+- aiml_phase3d7b.json : 73bfb5e84f1ac7121db2f188bc0257aefd4e698d24c45b4dff470fdce27b0ea6
+- aiml_ros_legacy.json : fc3686b7e8fa235d0522f198758b57801d41c4c6efd23786db5f1e276962bdd6
+- aiml_ros_shadow.json : cf39cba5035cb868674507e91343aacfe19826b2b3787806a2fc084a0b319173
+- aiml_ros_v2.json : 85ae04072bc747976c884b1d1900dd0332da6381850eb7230a08b58a4c3db275
+
+Clôture : legacy reste le défaut de cette version ; la phase 3D.8
+prépare le basculement explicite vers V2 et la suppression progressive
+du moteur historique après validation d'intégration SBE.
