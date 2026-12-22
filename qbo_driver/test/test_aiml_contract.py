@@ -29,13 +29,13 @@ class FakeStatus:
         self.hardware_id, self.values = hardware_id, []
 
 
-def load_node_module():
+def load_node_module(node_class=object):
     messages = _module("diagnostic_msgs.msg", DiagnosticArray=FakeArray,
                        DiagnosticStatus=FakeStatus, KeyValue=NS)
     stubs = {
         "faiss": _module("faiss"),
         "rclpy": _module("rclpy"),
-        "rclpy.node": _module("rclpy.node", Node=object),
+        "rclpy.node": _module("rclpy.node", Node=node_class),
         "rclpy.executors": _module("rclpy.executors", ExternalShutdownException=RuntimeError),
         "ament_index_python": _module("ament_index_python"),
         "ament_index_python.packages": _module("ament_index_python.packages",
@@ -82,6 +82,7 @@ class ContractTests(unittest.TestCase):
     def setUp(self):
         self.mod = load_node_module()
         self.node = self.mod.AIMLNode.__new__(self.mod.AIMLNode)
+        self.node.engine_mode = "legacy"
         self.node.bundle = None
         self.node.qa_loader, self.node.qa_diag = Loader(), Loader()
         self.node.store = NS(root=Path("/index"))

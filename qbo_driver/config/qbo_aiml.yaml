@@ -11,7 +11,7 @@
     embedding_batch_size:  32
 
 
-    # Phase 3D.7B: opt-in, startup only. No fallback from V2 to legacy.
-    engine_mode: "legacy"
+    # Phase 3D.8A: V2 by default; legacy/shadow only for explicit rollback/audit.
+    engine_mode: "v2"
     v2_source_root: "~/qbo_ws/src"
     v2_model_dir: "~/.local/share/qbo/aiml/experiments/hf/hub/models--intfloat--multilingual-e5-small/snapshots/4a4cddf9cf6d77a61cc1c73f824ec2127773db85"

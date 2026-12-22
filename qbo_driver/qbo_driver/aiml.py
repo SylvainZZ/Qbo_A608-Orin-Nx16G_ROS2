@@ -3,7 +3,6 @@ import os
 import random
 import time
 
-import faiss
 import rclpy
 from rclpy.node import Node
 from rclpy.executors import ExternalShutdownException
@@ -16,10 +15,11 @@ from std_srvs.srv import Trigger
 # 🔽 Imports internes — AIML conserve uniquement RAG + LLM
 # Les modules intent_engine, parameter_extractors, diagnostics_parser
 # et event_manager sont désormais gérés par le SBE.
-from qbo_driver.qbo_aiml.qa_loader import QALoader
 from qbo_driver.qbo_aiml.index_store import DEFAULT_INDEX_DIR, IndexStore
-from qbo_driver.qbo_aiml.llm_engine import LLMEngine
-from qbo_driver.qbo_aiml.runtime_v2 import (RuntimeV2, ShadowEvaluator, MODES, DEFAULT_MODEL_DIR)
+from qbo_driver.qbo_aiml.runtime_v2 import (
+    RuntimeV2, ShadowEvaluator, MODES, DEFAULT_MODEL_DIR, DEFAULT_MODE,
+    MODEL_ID, REVISION, BANK_HASH, BANK_SIZE,
+)
 from qbo_driver.qbo_aiml.answer_policy import (
     DEFAULT_MARGIN,
     query_text, select_conversation, select_diagnostic, render_answer, conversation_answer,
@@ -49,7 +49,7 @@ class AIMLNode(Node):
         startup_only = ParameterDescriptor(read_only=True)
         self.declare_parameter('index_dir', DEFAULT_INDEX_DIR, startup_only)
         self.declare_parameter('embedding_batch_size', 32, startup_only)
-        self.declare_parameter('engine_mode', 'legacy', startup_only)
+        self.declare_parameter('engine_mode', DEFAULT_MODE, startup_only)
         self.declare_parameter('v2_model_dir', DEFAULT_MODEL_DIR, startup_only)
         self.declare_parameter('v2_source_root', '~/qbo_ws/src', startup_only)
         self.engine_mode = self.get_parameter('engine_mode').value
@@ -59,12 +59,13 @@ class AIMLNode(Node):
         self.v2_error = ""
         self.v2_metrics = {}
         index_dir = self.get_parameter('index_dir').value
-        if not index_dir.strip():
-            raise ValueError("index_dir must not be empty")
+        if self.engine_mode != "v2" and not index_dir.strip():
+            raise ValueError("index_dir must not be empty for legacy or shadow")
         self.batch_size = self.get_parameter('embedding_batch_size').value
-        if not 1 <= self.batch_size <= 128:
-            raise ValueError("embedding_batch_size must be in [1, 128]")
-        self.store = IndexStore(index_dir, faiss)
+        batch_limit = 128 if self.engine_mode == "legacy" else 64
+        if not 1 <= self.batch_size <= batch_limit:
+            raise ValueError(f"embedding_batch_size must be in [1, {batch_limit}]")
+        self.store = None
         self.bundle = None
         self.last_index_error = ""
         self.rebuilding = False
@@ -81,6 +82,11 @@ class AIMLNode(Node):
 
             self.qa_loader = self.qa_diag = None
             if self.engine_mode != "v2":
+                # Rollback dependencies are never imported or initialized in V2.
+                import faiss
+                from qbo_driver.qbo_aiml.qa_loader import QALoader
+                from qbo_driver.qbo_aiml.llm_engine import LLMEngine
+                self.store = IndexStore(index_dir, faiss)
                 self.qa_loader = QALoader(
                     model_name=self.get_parameter('embed_model').get_parameter_value().string_value,
                     logger=self.get_logger(),
@@ -131,11 +137,12 @@ class AIMLNode(Node):
 
             if self.engine_mode != "legacy":
                 try:
-                    self.runtime = RuntimeV2.load(
+                    runtime = RuntimeV2.load(
                         package_share, self.get_parameter('v2_source_root').value,
                         self.get_parameter('v2_model_dir').value, self.batch_size)
                     if self.engine_mode == "shadow":
-                        self.shadow = ShadowEvaluator(self.runtime)
+                        self.shadow = ShadowEvaluator(runtime)
+                    self.runtime = runtime
                     self.get_logger().info("AIML V2 ready")
                 except Exception as exc:
                     self.v2_error = str(exc)
@@ -186,12 +193,55 @@ class AIMLNode(Node):
         self.qa_diag.activate(bundle, "diag")
         self.bundle = bundle
 
+    def _v2_status(self, *, candidate):
+        mode = self.engine_mode
+        ready = self.runtime is not None
+        level, message, state = ((0, "OK", "READY") if ready else
+                                 (2, "V2 engine unavailable", "UNAVAILABLE"))
+        values = {
+            "Engine": "Multilingual E5 / V2", "Mode": mode,
+            "Embedding model": MODEL_ID, "Model revision": REVISION,
+            "Ready": ready, "Bank passages": BANK_SIZE if ready else 0,
+            "Bank SHA256": BANK_HASH if ready else "None",
+            "Legacy index active": bool(candidate and self.bundle is not None),
+            "Legacy vectorization available": bool(candidate),
+            "Embedding batch size": self.batch_size,
+            "Last startup error": self.v2_error or "None",
+        }
+        if ready:
+            metrics = self.runtime.metrics()
+            if metrics is not None:
+                self.v2_metrics = metrics
+            values.update(self.v2_metrics)
+            values["Metrics busy"] = metrics is None
+            if self.v2_metrics.get("last_error", "None") != "None":
+                level, message, state = 1, "V2 request processing error", "DEGRADED"
+        if candidate and self.shadow:
+            shadow = self.shadow.metrics()
+            values.update({"Shadow " + k: v for k, v in shadow.items()})
+            if not shadow["worker_alive"]:
+                level, message, state = 2, "V2 shadow worker unavailable", "UNAVAILABLE"
+                values["Ready"] = False
+            elif shadow["errors"] and level == 0:
+                level, message, state = 1, "V2 shadow processing error", "DEGRADED"
+        values["State"] = state
+        status = DiagnosticStatus(level=bytes((level,)),
+            name="qbo_aiml: AIML V2 Status" if candidate else "qbo_aiml: AIML Status",
+            message=message, hardware_id="AIML")
+        for key, value in values.items():
+            status.values.append(KeyValue(key=key, value=str(value)))
+        return status
+
     def publish_diagnostics(self):
-        mode = getattr(self, "engine_mode", "legacy")
+        mode = self.engine_mode
+        msg = DiagnosticArray()
+        msg.header.stamp = self.get_clock().now().to_msg()
         if mode == "v2":
-            level, message, state = ((0, "OK", "READY") if self.runtime else
-                                     (2, "V2 engine unavailable", "UNAVAILABLE"))
-        elif self.rebuilding:
+            # Single authoritative status: no duplicate events, no fake FAISS fields.
+            msg.status.append(self._v2_status(candidate=False))
+            self.diag_pub.publish(msg)
+            return
+        if self.rebuilding:
             level, message, state = 1, "Index rebuild in progress", "REBUILDING"
         elif self.bundle is None:
             level, message, state = 2, "Knowledge indexes unavailable", "UNAVAILABLE"
@@ -199,18 +249,15 @@ class AIMLNode(Node):
             level, message, state = 1, "Previous indexes retained after rebuild failure", "DEGRADED"
         else:
             level, message, state = 0, "OK", "READY"
-        msg = DiagnosticArray()
-        msg.header.stamp = self.get_clock().now().to_msg()
         status = DiagnosticStatus(level=bytes((level,)), name="qbo_aiml: AIML Status",
                                   message=message, hardware_id="AIML")
         for key, value in (
-            ("Engine", "Multilingual E5 / V2" if mode == "v2" else "E5 / FAISS"),
-            ("Embedding model", "intfloat/multilingual-e5-small" if mode == "v2" else self.qa_loader.model_name),
+            ("Engine", "E5 / FAISS"), ("Embedding model", self.qa_loader.model_name),
             ("Index directory", self.store.root),
             ("State", state), ("Index ready", self.bundle is not None),
             ("Generation", self.bundle.generation if self.bundle else "None"),
-            ("Main variants", len(self.qa_loader.qa_pairs) if self.qa_loader else 0),
-            ("Diagnostic variants", len(self.qa_diag.qa_pairs) if self.qa_diag else 0),
+            ("Main variants", len(self.qa_loader.qa_pairs)),
+            ("Diagnostic variants", len(self.qa_diag.qa_pairs)),
             ("Embedding batch size", self.batch_size),
             ("Rebuilds", self.rebuild_count), ("Rebuild failures", self.rebuild_failures),
             ("Last rebuild s", round(self.last_rebuild_s, 3)),
@@ -218,30 +265,12 @@ class AIMLNode(Node):
         ):
             status.values.append(KeyValue(key=key, value=str(value)))
         msg.status.append(status)
-        if mode != "legacy":
-            candidate = DiagnosticStatus(level=bytes((0 if self.runtime else 2,)),
-                name="qbo_aiml: AIML V2 Status",
-                message="OK" if self.runtime else "V2 engine unavailable", hardware_id="AIML")
-            values = {"Mode": mode, "Ready": self.runtime is not None,
-                      "Last startup error": self.v2_error or "None"}
-            if self.runtime:
-                metrics = self.runtime.metrics()
-                if metrics is not None:
-                    self.v2_metrics = metrics
-                values.update(self.v2_metrics)
-                values["Metrics busy"] = metrics is None
-                if self.v2_metrics.get("last_error", "None") != "None":
-                    candidate.level = bytes((1,))
-                    candidate.message = "V2 request processing error"
-            if self.shadow:
-                values.update({"Shadow " + k: v for k, v in self.shadow.metrics().items()})
-            for key, value in values.items():
-                candidate.values.append(KeyValue(key=key, value=str(value)))
-            msg.status.append(candidate)
+        if mode == "shadow":
+            msg.status.append(self._v2_status(candidate=True))
         self.diag_pub.publish(msg)
 
     def vectorize_callback(self, request, response):
-        if getattr(self, "engine_mode", "legacy") == "v2":
+        if self.engine_mode == "v2":
             response.success = False
             response.message = "Legacy vectorization disabled in V2 mode"
             return response
@@ -277,7 +306,7 @@ class AIMLNode(Node):
     # SERVICE GENERATION DE TEXTE
     # ==============================
     def generate_text_callback(self, request, response):
-        mode = getattr(self, "engine_mode", "legacy")
+        mode = self.engine_mode
         if mode == "v2":
             response.success, response.response_text = False, ""
             if self.runtime:

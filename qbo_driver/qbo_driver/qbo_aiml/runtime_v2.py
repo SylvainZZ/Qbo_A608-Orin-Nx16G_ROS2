@@ -18,7 +18,9 @@ from .unified_routing import UnifiedRouter
 DEFAULT_MODEL_DIR = ("~/.local/share/qbo/aiml/experiments/hf/hub/"
                      "models--intfloat--multilingual-e5-small/snapshots/" + REVISION)
 BANK_HASH = "9e69f15bfc9b15b6efe0c6a0645b2ca1c1bff372f8879b4f8280c4a63ff458f7"
+BANK_SIZE = 688
 MODES = ("legacy", "shadow", "v2")
+DEFAULT_MODE = "v2"
 
 
 def checked_matrix(matrix, rows):
@@ -76,7 +78,7 @@ class RuntimeV2:
         data = config / "data_pairs"
         base = UnifiedRouter(config / "knowledge_v2", data, Path(source_root).expanduser())
         router = DialogDisambiguationRouter(base, data, None)
-        if len(router.bank) != 688 or digest([asdict(p) for p in router.bank]) != BANK_HASH:
+        if len(router.bank) != BANK_SIZE or digest([asdict(p) for p in router.bank]) != BANK_HASH:
             raise ValueError("V2 semantic bank differs from validated report")
         start = time.perf_counter()
         path = snapshot_path(model_dir)
@@ -117,10 +119,11 @@ class RuntimeV2:
             count = self.provider.attempts - before
             self.requests += 1
             self.failures += int(not reply.success)
-            if reply.reason in ("embedding_failure", "router_failure", "runtime_failure", "invalid_route", "invalid_response"):
+            if reply.reason in ("embedding_failure", "router_failure", "runtime_failure", "invalid_route", "invalid_response", "unsupported_result"):
                 self.internal_errors += 1
                 self.last_error = reply.reason
-            elif reply.success:
+            elif reply.success and (self.last_error != "embedding_failure" or count > 0):
+                # Exact answers do not prove that a broken encoder has recovered.
                 self.last_error = ""
             self.inferences += count
             self.semantic_requests += int(count != 0)
