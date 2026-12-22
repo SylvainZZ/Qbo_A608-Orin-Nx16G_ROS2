@@ -131,3 +131,51 @@ Aucun changement des diagnostics existants à ce stade. Lors du futur
 correctif ROS, vérifier le registre de preuves AIML V2 : les sources
 et chaînes diagnostiques sont empreintées ; mettre à jour les
 références sans casser le démarrage AIML ni toucher au venv/SBE.
+
+
+## Résultats du banc V2 et configuration réelle — 22 décembre 2026
+
+Retour Sylvain : QBoard2 ID 1 version 2 à 115200 bauds ; nose_ctrl,
+mouth_ctrl et audio_ctrl démarrés ; contrôleurs base désactivés.
+Environ 11,4 s entre annonce des ports et disponibilité (driver
+ouvre/probe toujours les deux ports). Diagnostics OK de démarrage,
+pas de preuve de fraîcheur du lien. Les huit codes du nez ont été
+essayés et Sylvain indique les couleurs correctes ; les noms précis
+des combinaisons violet/magenta/cyan restent à distinguer.
+Matrice : première ligne horizontale = cinq LED tout en haut ;
+première colonne = quatre LED à gauche du robot, de son point de vue.
+La commande 53 false a reçu success=true. Les deux motifs sont
+visibles : chemin statique validé, pas de conclusion sur toutes les
+LED ni sur la luminosité ou le multiplexage. Tests LED bloquants
+non réalisés à ce stade.
+
+Les trois microphones d'origine ne sont plus raccordés et aucune
+liaison audio analogique Jetson/QBoard2 n'existe. ReSpeaker seul
+pour ASR. MicReport à 2 Hz (échantillons fournis : niveaux 0/1,
+ambient_noise 0, direction 255, header stamp nul) ne contient donc
+pas une mesure acoustique exploitable. mouth_animation_enabled false
+avant commande ne constitue pas un read-back. Aucun essai analogique
+de parole à poursuivre. La cible V3 peut supprimer l'acquisition A0-A3
+et exposer état visuel, animation numérique et timeout ; conserver
+les codes utiles et traiter explicitement les commandes historiques
+non supportées. Ne pas couper Listen ni modifier Whisper/AIML/SBE.
+Le pilotage numérique depuis PicoTTS sera traité séparément, sans
+dépendance nouvelle dans les venv.
+
+## Préparation ISP (pas de flash réalisé)
+
+Arduino Mega 2560 préparé par Sylvain, ArduinoISP à charger ;
+connecteur P3/ICSP du schéma : 1 MISO (Mega D50 gris), 2 VCC
+(orange), 3 SCK (D52 blanc), 4 MOSI (D51 jaune), 5 RESET
+(D10 violet), 6 GND (noir). Le brochage logique est cohérent.
+Vérifier orientation physique pin 1, inscription RESET (AST/RST
+à confirmer), marquage exact ATmega328 ou ATmega328P, tension VCC
+réelle et alimentation isolée avant connexion. Ne pas relier deux
+sources 5 V, déconnecter USB et alimentation robot pour toute
+manipulation, ne pas alimenter les charges de puissance par Mega.
+Si alimentation cible séparée, masse commune, niveaux compatibles
+et fil VCC du Mega déconnecté. Ne rien écrire avant lecture
+signature puis sauvegarde flash, EEPROM, fuses et lock bits si
+lisibles ; ne pas forcer signature ni changer fuses/bootloader.
+Le transfert définitif reste à qualifier. Référence Arduino :
+https://support.arduino.cc/hc/en-us/articles/4841602539164-Burn-the-bootloader-on-UNO-Mega-and-classic-Nano-using-another-Arduino
