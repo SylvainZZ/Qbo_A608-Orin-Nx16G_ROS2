@@ -181,3 +181,18 @@ déterministe de référence conservé. Lors de l'audit SBE : définir
 le véritable transport authentifié ou isolé, adapter les sources
 et horloges, organiser les événements et les annonces, puis
 qualifier Listen/AIML/TTS conjointement avant retrait du legacy.
+
+## Validation sur Qbo — 22 décembre 2026
+
+388/388 tests confirmés par Sylvain. Rapport aiml_phase3d8c.json
+(SHA256 10b4bbe2e29dfb0c66dfc95e52bdf8febe6dbbf13359f96512f09ece6f925865) :
+2 221/2 221, safety_gate true, 1 981 résultats historiques identiques,
+554 inférences, 1 667 sans inférence, 0 erreur interne. Les 37 refus
+sont attendus. Moyenne 38,175 ms, maximum 223,073 ms.
+Probe ROS aiml_ros_3d8c.json (SHA256
+8cf5d85c76242a0641f56f8a183bcbd17d7fd75232e284391274f40578795cc3) :
+30 demandes, 25 sans inférence, 5 inférences, 5 refus attendus,
+0 erreur interne. Moyenne interne 23,146 ms, maximum 166,732 ms,
+aller-retour ROS moyen 25,644 ms. Démarrage 12,189 s, banque 688
+passages inchangée, READY. Validation du contrat interne, pas encore
+intégration au SBE. Merge autorisé par Sylvain.
