@@ -182,7 +182,7 @@ class OperationalTests(unittest.TestCase):
             source /= "diag_sources"
         import tempfile
         with tempfile.TemporaryDirectory() as tmp:
-            with self.assertRaises((ValueError, FileNotFoundError)):
+            with self.assertRaisesRegex(ValueError, "Expected intfloat/multilingual-e5-small pinned snapshot"):
                 RuntimeV2.load(root, source, Path(tmp)/"absent", 32)
 
     def test_real_humble_v2_status_when_available(self):
