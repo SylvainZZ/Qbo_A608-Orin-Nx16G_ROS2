@@ -1,6 +1,6 @@
 # qbo_aiml — Documentation opérationnelle V2
 
-État candidat 3D.9 du 22 décembre 2026. Pour l'ancien moteur FAISS/Qwen,
+État 3D.9 validé sur Qbo le 22 décembre 2026 : 405 tests, 3 453 cas benchmark et 60 comportements ROS attendus validés. Pour l'ancien moteur FAISS/Qwen,
 voir [documentation historique](https://github.com/SylvainZZ/Qbo_A608-Orin-Nx16G_ROS2/blob/8435a0ba5c435e77c0e0e691346d7994106539e8/qbo_driver/qbo_aiml.md).
 
 ## Architecture

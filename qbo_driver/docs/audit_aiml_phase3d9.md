@@ -1,6 +1,6 @@
 # Audit AIML — phase 3D.9 : qualification finale du V2
 
-22 décembre 2026 — candidat sur feat/aiml-v2-finalization.
+22 décembre 2026 — qualification sur Qbo validée ; clôture autorisée (feat/aiml-v2-finalization).
 Base PR #33 validée sur Qbo (402 tests, 3 453 cas, cycle ROS correct).
 
 ## Changements
@@ -145,4 +145,47 @@ ros2 topic echo /diagnostics --once
 
 Ne pas lancer d'autre client entre démarrage et probe. Remettre cycle
 au redémarrage normal. Aucun package Python à installer, aucun index
-à reconstruire. Le merge attend ces résultats.
+à reconstruire. Les résultats ci-dessous autorisent le merge.
+
+
+## Résultats de clôture sur Qbo — 22 décembre 2026
+
+Code qualifié : fa537d3c090980dd38f4ccd080935ce63bbb83e1.
+405/405 tests rapportés réussis par Sylvain sur le Jetson Orin NX,
+3 453/3 453 cas vérifiés dans le benchmark JSON (2 221 fixed + 1 232
+cycle), 1 200 cas cycle identiques et 32 alternances revues.
+Les trois rapports ont safety_gate=true. 3 643 requêtes globales
+(incluant 190 appels de référence), 3 088 sans inférence, 555 avec,
+62 refus attendus, zéro erreur interne, 92 intentions mémorisées et
+185 alternatives. Le modèle et les 688 passages sont inchangés.
+
+| Mesure (ms) | Cycle | Fixed |
+|---|---:|---:|
+| ROS moyenne, 30 appels | 24.75 | 26.57 |
+| ROS maximum | 150.38 | 181.47 |
+| Interne AIML moyenne | 21.42 | 25.06 |
+| Interne AIML maximum | 149.31 | 180.47 |
+| ROS moyenne hors question inconnue (25 appels) | 3.97 | 1.68 |
+
+Les deux probes valident 30/30 comportements attendus, dont cinq
+refus de diagnostics inconnus, et zéro erreur interne. Les diagnostics
+sont READY/OK, modèle épinglé, banque SHA256
+9e69f15bfc9b15b6efe0c6a0645b2ca1c1bff372f8879b4f8280c4a63ff458f7,
+legacy inactif. Cycle : 92 intentions cycliques, une mémorisée,
+cinq alternatives ; fixed : 92, zéro, zéro.
+Écart de latence faible face à 3D.8D ; cinq répétitions par catégorie
+ne permettent pas de conclure à une différence de performance.
+Pas de validation de charge simultanée ni de délai de bout en bout
+Listen/SBE/TTS, ni de test auditif des nouvelles formulations.
+
+Empreintes des rapports conservés par Sylvain (SHA256 des fichiers reçus) :
+
+- aiml_phase3d9.json : 1debcf6e340952acc3784431430e0f999f50b0b892cd147af4eb0f98013142ce
+- aiml_ros_3d9_cycle.json : fc20fb27205ca23528e3dc93b4898470f83888a09e62de2407048d60431782c2
+- aiml_ros_3d9_fixed.json : 314bbfdb6e1bb2661c737cb3f7d875a0b623f33f12700b6267cf72527dbea745
+
+Conclusion : qualification autonome AIML V2 clôturée et merge autorisé
+par Sylvain. Cycle par défaut ; fixed reproductible ; conservation
+temporaire du legacy sans activation automatique jusqu'à audit des
+consommateurs. Prochaine étape QBoard2. Environnements Python et SBE
+inchangés.
