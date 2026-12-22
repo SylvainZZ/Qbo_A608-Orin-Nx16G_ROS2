@@ -28,6 +28,8 @@ struct Action {
     Clock::time_point accepted_at{};
     Clock::time_point value_ack_at{};
     unsigned failures=0;
+    uint64_t accepted_sequence=0, test_sequence=0;
+    bool ack_valid=false;
     TestState test=TestState::None;
     Clock::time_point test_started{};
 };
@@ -36,6 +38,10 @@ struct View {
     bool fresh=false, lease=false;
     int read_code=0;
     Action nose, mouth;
+    bool commandObserved(const Action& action) const {
+        return fresh && action.ack_valid && action.accepted_sequence!=0 &&
+            sample.received>=action.accepted_at;
+    }
     const char* mode() const {
         if (!fresh) return "UNKNOWN";
         if (sample.status.has(MOUTH_TEST)) return "TEST";
@@ -64,6 +70,7 @@ public:
             loseLease();
             uncertain(view_.nose); uncertain(view_.mouth);
             view_.nose.acknowledged=view_.mouth.acknowledged=-1;
+            view_.nose.ack_valid=view_.mouth.ack_valid=false;
         }
         seen_=true;
         view_.sample=next;
@@ -101,15 +108,20 @@ public:
         if (rc==1) { a.acknowledged=mask; a.value_ack_at=Time::now(); }
         return sent(a,"mask",rc);
     }
-    int test(bool nose_test) {
+    int test(bool nose_test, uint64_t* sequence=nullptr) {
         std::lock_guard<std::mutex> lock(mu_);
         auto& a=nose_test?view_.nose:view_.mouth;
+        if (sequence) *sequence=0;
         if (!fresh()) return result(a,"test",STALE);
         if (nose_test?noseBusy():mouthBusy()) return result(a,"test",BUSY);
         auto started=Time::now();
         int rc=nose_test?driver_->testNose():driver_->testMouth();
-        a.test=rc==1?TestState::Pending:TestState::Unconfirmed;
-        a.test_started=started;
+        if (rc==1) {
+            a.test=TestState::Pending;
+            a.test_started=started;
+            ++a.test_sequence;
+            if (sequence) *sequence=a.test_sequence;
+        }
         return sent(a,"test",rc);
     }
     int arm(bool enable) {
@@ -177,11 +189,16 @@ private:
         a.command=command; a.code=rc; if (rc!=1) ++a.failures; return rc;
     }
     int sent(Action& a,const char* command,int rc) {
-        if (rc==1) a.accepted_at=Time::now();
+        if (rc==1) {
+            a.accepted_at=Time::now();
+            ++a.accepted_sequence;
+            a.ack_valid=true;
+        }
         else {
             // An ambiguous transport failure may have changed the board.
             if (rc!=NACK && rc!=INVALID_ARGUMENT) {
                 view_.fresh=false;
+                view_.nose.ack_valid=view_.mouth.ack_valid=false;
                 loseLease();
                 uncertain(view_.nose); uncertain(view_.mouth);
             }

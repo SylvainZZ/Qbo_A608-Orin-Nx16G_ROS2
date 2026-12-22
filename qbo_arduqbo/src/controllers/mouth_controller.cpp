@@ -74,11 +74,13 @@ void MouthController::testMouthLedsCallback(
     const std::shared_ptr<qbo_msgs::srv::TestLeds::Request>,
     std::shared_ptr<qbo_msgs::srv::TestLeds::Response> res)
 {
-    int code=head_?head_->test(false):driver_->testMouth();
+    uint64_t sequence=0;
+    int code=head_?head_->test(false, &sequence):driver_->testMouth();
     if (!head_) { legacy_.command="test"; legacy_.code=code; if (code!=1) ++legacy_.failures; }
     res->success=code==1;
     res->message=code==1?(head_?"Mouth test accepted (asynchronous)":"Mouth test acknowledged (V2)"):
         "Mouth test rejected/failed: "+std::to_string(code);
+    if (head_ && res->success) res->message+="; sequence="+std::to_string(sequence);
 }
 
 void MouthController::armCallback(
@@ -112,6 +114,10 @@ void MouthController::produceDiagnostics(diagnostic_updater::DiagnosticStatusWra
         !v.sample.status.has(qboHead::ARMED) &&
         v.sample.status.active_mask==static_cast<uint32_t>(a.requested)?"True":"False");
     stat.add("Test state",head_?qboHead::testName(a.test):"Not observable (V2)");
+    stat.add("Test sequence",head_?std::to_string(a.test_sequence):"N/A");
+    stat.add("Test active",v.fresh?(v.sample.status.has(qboHead::MOUTH_TEST)?"True":"False"):"N/A");
+    stat.add("Accepted command sequence",head_?std::to_string(a.accepted_sequence):"N/A");
+    stat.add("Command observed",head_?(v.commandObserved(a)?"True":"False"):"N/A");
     stat.add("Last command",a.command);
     stat.add("Last command result",a.code);
     stat.add("Host command failures",a.failures);

@@ -92,5 +92,59 @@ int main() {
     c.poll(); CHECK(c.arm(true)==1); c.poll();
     d->s=Status{}; c.poll(); CHECK(!c.view().lease && c.view().nose.acknowledged==-1);
     CHECK(c.level(1)==NO_LEASE);
+    // Two consecutive sequences on each output, without recreating the manager.
+    // Saved diagnostics remain historical even if state strings match.
+    auto d2=std::make_shared<Driver>();
+    Coordinator<Driver,Time> repeat(d2);
+    repeat.poll();
+    for (bool nose_test : {false,true}) {
+        auto action=[&]() { auto v=repeat.view(); return nose_test?v.nose:v.mouth; };
+        uint64_t previous=0;
+        for (int i=0;i<3;++i) {
+            const auto prior=action();
+            CHECK(prior.test_sequence==previous);
+            Time::step(1);
+            uint64_t id=0;
+            CHECK(repeat.test(nose_test,&id)==1 && id==previous+1);
+            CHECK(action().test==TestState::Pending && action().test_sequence==id);
+            CHECK(action().accepted_sequence==prior.accepted_sequence+1);
+            CHECK(!repeat.view().commandObserved(action()));
+            uint64_t denied=99;
+            CHECK(repeat.test(nose_test,&denied)==BUSY && denied==0);
+            CHECK(action().test_sequence==id && action().test==TestState::Pending);
+            CHECK(action().accepted_sequence==prior.accepted_sequence+1);
+            repeat.poll();
+            CHECK(action().test==TestState::Running && repeat.view().commandObserved(action()));
+            if (!nose_test) {
+                d2->s.active_mask=0; // zero mask is NOT completion of the test
+                CHECK(repeat.mouth(0)==BUSY);
+            } else CHECK(repeat.nose(0)==BUSY);
+            Time::step(nose_test?3200:3000);
+            d2->s.flags&=~(nose_test?NOSE_TEST:MOUTH_TEST);
+            repeat.poll();
+            CHECK(action().test==TestState::Completed && action().test_sequence==id);
+            d2->rc=NACK;
+            denied=99;
+            CHECK(repeat.test(nose_test,&denied)==NACK && denied==0);
+            CHECK(action().test==TestState::Completed && action().test_sequence==id);
+            d2->rc=1;
+            // Rewriting the same static value still requires a new sample and ACK ID.
+            auto last=action().accepted_sequence;
+            Time::step(1);
+            CHECK((nose_test?repeat.nose(0):repeat.mouth(0))==1);
+            CHECK(action().accepted_sequence==last+1 && !repeat.view().commandObserved(action()));
+            repeat.poll();
+            CHECK(repeat.view().commandObserved(action()));
+            previous=id;
+        }
+    }
+    CHECK(repeat.view().nose.test_sequence==3 && repeat.view().mouth.test_sequence==3);
+    auto previous_ack=repeat.view().mouth.accepted_sequence;
+    d2->s=Status{}; repeat.poll(); // simulated firmware reset; host IDs never rewind
+    CHECK(repeat.view().mouth.accepted_sequence==previous_ack);
+    CHECK(!repeat.view().commandObserved(repeat.view().mouth));
+    CHECK(repeat.view().mouth.test_sequence==3);
+    uint64_t new_id=0;
+    CHECK(repeat.test(false,&new_id)==1 && new_id==4);
     std::cout << "PASS head coordinator: feedback, failures, arbitration, tests, lease, watchdog, reset\n";
 }

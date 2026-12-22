@@ -95,7 +95,7 @@ Le profil historique 2A reste en lecture seule.
 
 ```bash
 cd ~/qbo_ws/build/qbo_arduqbo
-ctest --output-on-failure -R '^test_(head_coordinator|head_status|dynamixel_feedback|dynamixel_command_guard|sensor_snapshot|base_command_guard|odometry_velocity)$'
+ctest --output-on-failure -R '^test_(head_coordinator|head_ros_probe|head_status|dynamixel_feedback|dynamixel_command_guard|sensor_snapshot|base_command_guard|odometry_velocity)$'
 ros2 run qbo_arduqbo qbo_arduqbo --ros-args \
   --params-file ~/qbo_ws/src/qbo_arduqbo/config/qboards_head_v3_controls_bench.yaml
 ```
@@ -106,7 +106,11 @@ Dans un autre terminal (Python système, ROS sourcé) :
 ros2 node list
 ros2 service list -t | grep -E 'test_leds|set_mouth_animation'
 ros2 topic list -t | grep -E 'nose_ctrl|mouth_ctrl|mic_report'
-python3 ~/qbo_ws/src/qbo_arduqbo/tools/qboard2_ros_probe.py
+for i in 1 2 3; do
+  echo "=== ESSAI $i ==="
+  python3 ~/qbo_ws/src/qbo_arduqbo/tools/qboard2_ros_probe.py || break
+done
+# Dans un troisième terminal, pendant les trois essais :
 ros2 topic echo /diagnostics
 ```
 
@@ -125,3 +129,70 @@ le WAV normalisé PicoTTS, cadence, lissage, synchronisation lecture/
 bouche, fin de lecture et interruptions. Pas de modification firmware
 à ce stade. Le ralentissement visuel de l'animation dépendra de
 l'enveloppe (pas des LEDs multiplexées).
+
+## Correctif de répétabilité — validation matérielle en attente
+
+Premier retour Jetson : compilation OK, CTest fonctionnel 7/7,
+essais ROS 1 et 3 PASS, essai 2 interrompu avant animation. Sur
+l'essai 2, l'âge du retour QBoard2 reste 80–81 ms, read=1, fresh=True,
+watchdog=2, rejets firmware=1 (compteurs stables pendant l'incident).
+Le nez et le masque restent sur les dernières valeurs acquittées
+(4 et 0xF80000) après les rejets hôte -12. La cause reproduite
+logiquement est le probe : il accepte l'ancien COMPLETED avant le
+nouveau diagnostic et considère un masque nul pendant le test
+comme IDLE. Aucun changement de RC1 ni relâchement des gardes.
+
+- Identifiant **Test sequence**, entier hôte monotone indépendant
+  pour chaque sortie, initialisé à 0 au démarrage du manager. Incrément
+  seulement sur ACK d'un nouveau test, pas sur BUSY/NACK/transport.
+  Le service TestLeds existant retourne l'identifiant exact dans
+  son champ message (suffixe `"; sequence=N"` sur succès V3) ; le
+  type ROS et la structure success/message restent inchangés.
+  L'ID est alloué sous le mutex du coordinateur, ne redémarre pas
+  avec un reset firmware, mais n'est pas persistant au-delà du
+  processus manager. V2 conserve le contrat précédent.
+- Diagnostics additionnels **Test active** (flag firmware, N/A si
+  inconnu), **Accepted command sequence** (compteur d'écritures
+  effectivement acquittées par sortie, pas d'incrément sur un arm
+  idempotent sans écriture), **Command observed** (sample frais
+  après le dernier ACK encore valide). Ce dernier ne garantit pas
+  à lui seul la valeur : les champs de confirmation de couleur/
+  masque restent nécessaires. Un reset firmware/échec de transport
+  ambigu invalide la confirmation de commande, pas les compteurs
+  hôte. Un test en cours peut devenir UNCONFIRMED ou INTERRUPTED.
+- Probe : filtre Qboard_5, ignore les diagnostics hors ordre,
+  attend une publication récente à l'entrée et au nettoyage, compare
+  l'ID exact du service avec un COMPLETED de la même séquence et flag
+  inactif. Les validations de couleur/masque/désarmement exigent la
+  séquence d'ACK suivante, le bon type de commande, un résultat 1,
+  un échantillon post-ACK et les valeurs effectives attendues. Un
+  masque nul en TEST n'est pas IDLE ; le rejet volontaire doit être -12.
+  Pas d'attente d'un diagnostic après arm avant le premier niveau :
+  la fenêtre watchdog ne le permettrait pas.
+- Nettoyage : arrêt du flux, attente bornée d'un retour indiquant que
+  le test est fini, désarmement explicitement confirmé, puis extinction
+  statique des deux sorties confirmée par leurs ACK et diagnostics
+  respectifs. Si retour indisponible, désarmement tenté, mais nettoyage
+  non déclaré réussi. Les deux sorties sont traitées indépendamment ;
+  un échec remonte avec code de sortie non nul. Le PASS final n'est
+  imprimé qu'après nettoyage confirmé.
+- Ce probe est réservé au banc isolé, sans autre producteur et sans
+  redémarrage du manager entre les essais. Les compteurs ne constituent
+  pas des identifiants de session ROS multi-producteurs ; pas de
+  modification du protocole série ou du flux de parole 2C.
+
+Validation locale : test_head_coordinator complété par trois tests
+successifs pour chaque sortie sans recréer le coordinateur, rejet
+concurrent/NACK, ACK répété de même valeur, conservation des ID
+après reset firmware. Nouveau CTest test_head_ros_probe : huit
+tests Python sans ROS (ancien COMPLETED, autre séquence, masque nul
+pendant TEST, confirmation post-ACK, extinction, résultat rejeté,
+parse de l'ID). Les sept tests C++ et les huit cas Python passent
+localement ; compilation / exécutables ROS Humble à valider sur Qbo.
+Empreinte source du nez actualisée dans le registre d'actions AIML,
+sans changement des témoins, ni autorisation d'actions.
+
+Critère de clôture : trois exécutions consécutives du probe avec
+diagnostics actifs, sans redémarrer qbo_arduqbo, chaque exécution
+se terminant par PASS cleanup outputs puis PASS QBoard2 ROS phase 2B.
+La phase 2C reste suspendue jusqu'à cette validation.

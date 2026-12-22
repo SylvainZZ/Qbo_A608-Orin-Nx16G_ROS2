@@ -169,6 +169,9 @@ install(DIRECTORY launch
 # ====================================
 
 if(BUILD_TESTING)
+  find_package(Python3 REQUIRED COMPONENTS Interpreter)
+  add_test(NAME test_head_ros_probe COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/test_head_ros_probe.py)
   add_executable(test_head_coordinator test/test_head_coordinator.cpp)
   target_link_libraries(test_head_coordinator pthread)
   add_test(NAME test_head_coordinator COMMAND test_head_coordinator)

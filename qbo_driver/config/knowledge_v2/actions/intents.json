@@ -17,7 +17,7 @@
       ]
     },
     "qbo_arduqbo/src/controllers/nose_controller.cpp": {
-      "sha256": "2ff137dcf24f4d88f0359c8d927c6919f82805d31b4f42449bd861c2675f85ca",
+      "sha256": "298bef03845456236868d5ac8b085137af69d6d0fc4780fe9965ff2086c61178",
       "witnesses": [
         "code=head_->nose(msg->color);",
         "code=msg->color>7?qboHead::INVALID_ARGUMENT:driver_->setNose(msg->color);",
