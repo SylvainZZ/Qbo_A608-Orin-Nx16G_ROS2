@@ -11,6 +11,7 @@ from .dialog_disambiguation import DialogDisambiguationRouter
 from .embedding_audit import encode_both
 from .integration_contract import GenerateTextAdapter, Reply
 from .response_quality import ResponseQuality
+from .response_variation import ResponseVariation, DEFAULT_POLICY
 from .structured_contract import StructuredAdapter, StructuredReply
 from .multilingual_benchmark import MODEL_ID, REVISION, snapshot_path, file_hashes
 from .routing_benchmark import digest
@@ -62,9 +63,10 @@ class RequestScores:
 
 
 class RuntimeV2:
-    def __init__(self, router, provider, load_s=0.0, bank_s=0.0, presentation=None):
+    def __init__(self, router, provider, load_s=0.0, bank_s=0.0, presentation=None, variation=None):
         self.adapter = GenerateTextAdapter(router)
         self.presentation = presentation
+        self.variation = variation
         self.structured_adapter = StructuredAdapter(router, presentation)
         self.provider = provider
         self.load_s, self.bank_s = load_s, bank_s
@@ -75,7 +77,7 @@ class RuntimeV2:
         self.last_s = self.total_s = self.max_s = 0.0
 
     @classmethod
-    def load(cls, share_dir, source_root, model_dir, batch_size):
+    def load(cls, share_dir, source_root, model_dir, batch_size, *, response_policy=DEFAULT_POLICY):
         if not 1 <= batch_size <= 64:
             raise ValueError("V2 batch size must be in [1,64]")
         config = Path(share_dir) / "config"
@@ -85,6 +87,8 @@ class RuntimeV2:
         if len(router.bank) != BANK_SIZE or digest([asdict(p) for p in router.bank]) != BANK_HASH:
             raise ValueError("V2 semantic bank differs from validated report")
         presentation = ResponseQuality(config / "knowledge_v2/conversation/presentation.json", router)
+        variation = ResponseVariation(config / "knowledge_v2/conversation/response_variants.json",
+                                      base.dialog["intents"], response_policy)
         start = time.perf_counter()
         path = snapshot_path(model_dir)
         if file_hashes(path) != PINNED_HASHES:
@@ -106,7 +110,7 @@ class RuntimeV2:
         provider = RequestScores(encode, encode(["passage: " + p.phrase for p in router.bank], batch_size))
         bank_s = time.perf_counter() - start
         router.score_provider = provider
-        return cls(router, provider, load_s, bank_s, presentation)
+        return cls(router, provider, load_s, bank_s, presentation, variation)
 
     def handle(self, kind, text, context_json):
         def call():
@@ -127,6 +131,8 @@ class RuntimeV2:
             before = self.provider.attempts
             try:
                 reply = call()
+                if self.variation is not None:
+                    reply = self.variation.apply(reply)
             except Exception:
                 reply = reply_type(False, "", "runtime_failure")
             finally:
@@ -154,12 +160,15 @@ class RuntimeV2:
         if not self.lock.acquire(blocking=False):
             return None
         try:
-            return dict(requests=self.requests, unsuccessful=self.failures,
+            result = dict(requests=self.requests, unsuccessful=self.failures,
                         inferences=self.inferences, internal_errors=self.internal_errors,
                         last_error=self.last_error or "None", without_inference=self.exact_requests,
                         with_inference=self.semantic_requests, last_s=self.last_s,
                         mean_s=self.total_s / self.requests if self.requests else 0.0,
                         max_s=self.max_s, model_verify_load_s=self.load_s, bank_s=self.bank_s)
+            if self.variation is not None:
+                result.update(self.variation.metrics())
+            return result
         finally:
             self.lock.release()
 
