@@ -23,7 +23,10 @@
  */
 
 #include <chrono>
-#include <boost/thread/locks.hpp>
+#include <unistd.h>
+#include <algorithm>
+#include <limits>
+#include "qbo_arduqbo/drivers/head_frame.hpp"
 #include "qbo_arduqbo/drivers/qboduino_driver.h"
 
 QboDuinoDriver::QboDuinoDriver(std::string port1, int baud1, std::string port2, int baud2, float timeout1, float timeout2)
@@ -45,11 +48,12 @@ QboDuinoDriver::QboDuinoDriver(std::string port1, int baud1, std::string port2, 
             boards_["first"] = &firstDevice;
             timeouts_["first"] = &timeout1_;
             int code = getVersion("first", board_id, version);
-            if (code >= 0 && board_id == 0) {
+            if (code >= 0 && board_id == 0 && !boards_.count("base")) {
                 boards_["base"] = &firstDevice;
                 timeouts_["base"] = &timeout1_;
                 any_detected = true;
-            } else if (code >= 0 && board_id == 1) {
+            } else if (code >= 0 && qboHead::supported(board_id, version) && !boards_.count("head")) {
+                head_version_ = version;
                 boards_["head"] = &firstDevice;
                 timeouts_["head"] = &timeout1_;
                 any_detected = true;
@@ -75,12 +79,13 @@ QboDuinoDriver::QboDuinoDriver(std::string port1, int baud1, std::string port2, 
             boards_["second"] = &secondDevice;
             timeouts_["second"] = &timeout2_;
             int code = getVersion("second", board_id, version);
-            if (code >= 0 && board_id == 0) {
+            if (code >= 0 && board_id == 0 && !boards_.count("base")) {
                 boards_["base"] = &secondDevice;
                 timeouts_["base"] = &timeout2_;
                 std::cout << "Base control board fount at " << port2 << " and inicialiced at " << baud2 << " baudrate" << std::endl;
                 any_detected = true;
-            } else if (code >= 0 && board_id == 1) {
+            } else if (code >= 0 && qboHead::supported(board_id, version) && !boards_.count("head")) {
+                head_version_ = version;
                 boards_["head"] = &secondDevice;
                 timeouts_["head"] = &timeout2_;
                 std::cout << "Head control board fount at " << port2 << " and inicialiced at " << baud2 << " baudrate" << std::endl;
@@ -106,7 +111,7 @@ int QboDuinoDriver::read(cereal::CerealPort *ser, std::string &lectura, long tim
 
     try
     {
-        if (!ser->readBetween(&buf, 0xFF, 0XFE, timeout))
+        if (!ser->readBetween(&buf, static_cast<char>(INPUT_FLAG), static_cast<char>(OUTPUT_FLAG), timeout))
         {
             return -1;
         }
@@ -216,82 +221,79 @@ void QboDuinoDriver::prepareData(std::string &escritura, std::string &preparedDa
 
 int QboDuinoDriver::lockAndSendComand(std::string board, CComando &comand, std::vector<dataUnion> &response, std::vector<dataUnion> &data)
 {
-    int code = -3;
-    if (boards_.count(board) == 0)
-        return -2;
+    response.clear();
+    if (!boards_.count(board)) return -2;
+    if (board!="base" && board!="head") return -2;
+    auto &mutex = board=="head" ? sending_data_head_mutex_ : sending_data_mutex_;
+    const long timeout = *timeouts_.at(board);
+    // Head V3 requests must not spend seconds waiting behind another callback.
+    const long wait_ms = board=="head" && qboHead::digital(head_version_)
+        ? qboHead::DIGITAL_TIMEOUT_MS : std::max(1L,timeout)+100;
+    std::unique_lock<std::timed_mutex> lock(mutex,std::defer_lock);
+    if (!lock.try_lock_for(std::chrono::milliseconds(wait_ms))) return -3;
+    if (board=="head") head_cache_.invalidate();
+    return sendComand(board,comand,response,data);
+}
 
-    // ✅ CORRECTION : timeout mutex dynamique basé sur le timeout du port
-    // Ancienne valeur hardcodée : boost::posix_time::millisec(500)
-    // Problème : calibration IMU peut durer plusieurs secondes → mutex timeout trop court
-    // → tous les contrôleurs QBoard1 retournaient -3 pendant la calibration
-    if (board.compare("base") == 0)
-    {
-        if (sending_data_mutex_.timed_lock(boost::posix_time::millisec(timeout1_ + 100)))
-        {
-            code = sendComand(board, comand, response, data);
-            sending_data_mutex_.unlock();
-            return code;
-        }
-        else
-        {
-            std::cout << "Mutex timeout (base)" << std::endl;
-            return -3;
-        }
+int QboDuinoDriver::readHead(cereal::CerealPort *ser, std::string &decoded, long timeout)
+{
+    decoded.clear();
+    const auto deadline=qboHead::Clock::now()+std::chrono::milliseconds(std::max(1L,std::min(timeout,10000L)));
+    qboHead::FrameReader reader;
+    while(qboHead::Clock::now()<deadline) {
+        const auto left=std::chrono::duration_cast<std::chrono::milliseconds>(deadline-qboHead::Clock::now()).count();
+        if (left<=0) break;
+        char byte=0;
+        if (ser->read(&byte,1,static_cast<int>(left))!=1) continue;
+        auto result=reader.push(static_cast<uint8_t>(byte));
+        if (result==qboHead::FrameResult::Overflow) return -6;
+        if (result==qboHead::FrameResult::Complete)
+            return qboHead::decodeFrame(reader.data(),reader.size(),decoded,pearson);
     }
-
-    if (board.compare("head") == 0)
-    {
-        if (sending_data_head_mutex_.timed_lock(boost::posix_time::millisec(timeout2_ + 100)))
-        {
-            code = sendComand(board, comand, response, data);
-            sending_data_head_mutex_.unlock();
-            return code;
-        }
-        else
-        {
-            std::cout << "Mutex timeout (head)" << std::endl;
-            return -3;
-        }
-    }
-
-    return code;
+    return -6;
 }
 
 int QboDuinoDriver::sendComand(std::string board, CComando &comand, std::vector<dataUnion> &response, std::vector<dataUnion> &data)
 {
     response.clear();
-    cereal::CerealPort *ser = boards_[board];
-    long timeout = *timeouts_[board];
-    ser->flush();
-    std::string oud;
-    if (comand.serialize(data, oud) < 0)
-        return -4;
-    if (!write(ser, oud))
-        return -5;
-    std::string ind;
-    if (read(ser, ind, timeout) != 1)
-        return -6;
-
-    if (comand.deserialize(ind, response) < 0)
-    {
-        printf("⬇️ Trame reçue de l'Arduino (%lu bytes): ", ind.size());
-        for (char c : ind)
-            printf("0x%02X ", static_cast<uint8_t>(c));
-        printf("\n");
-        return -7;
-    }
-    return 1;
+    if (!boards_.count(board) || !timeouts_.count(board)) return -2;
+    auto *ser=boards_.at(board);
+    long timeout=*timeouts_.at(board);
+    std::string request;
+    if (comand.serialize(data,request)<0) return -4;
+    const bool head=board=="head";
+    const bool probing=board=="first" || board=="second";
+    const uint8_t cmd=static_cast<uint8_t>(request[0]);
+    if (head && qboHead::digital(head_version_)) timeout=std::min(timeout,long(qboHead::DIGITAL_TIMEOUT_MS));
+    if (head && head_version_==qboHead::LEGACY && (cmd==0x54 || cmd==0x55))
+        timeout=std::max(timeout,4000L); // original tests block for up to 3.2 s
+    try {
+        ser->flush();
+        if (write(ser,request)<=0) return -5;
+        std::string reply;
+        int rc=(head || probing) ? readHead(ser,reply,timeout) : read(ser,reply,timeout);
+        if (rc!=1) return rc==qboHead::NACK ? rc : -6;
+        // V2 firmware declared a one-byte uninitialized TEST_NOSE reply.
+        // Accept it as legacy ACK only, never interpret the byte as feedback.
+        if (head && head_version_==qboHead::LEGACY && cmd==0x55 &&
+            reply.size()==3 && uint8_t(reply[0])==cmd && uint8_t(reply[1])==1) return 1;
+        if (comand.deserialize(reply,response)<0) return -7;
+        return 1;
+    } catch (...) { return -6; }
 }
 
 int QboDuinoDriver::getVersion(std::string board, int &board_number, int &version)
 {
-    CComando comand = comandosSet_.version;
-    std::vector<dataUnion> data, sent;
-    int code = sendComand(board, comand, data, sent);
-    if (code < 0)
-        return code;
-    board_number = (int)data[0].b;
-    version = (int)data[1].b;
+    CComando command=comandosSet_.version;
+    std::vector<dataUnion> data,sent;
+    int code=(board=="base" || board=="head") ?
+        lockAndSendComand(board,command,data,sent) : sendComand(board,command,data,sent);
+    if (code<0) return code;
+    if (data.size()!=2) return -7;
+    const int id=data[0].b, ver=data[1].b;
+    if (board=="head" && (!qboHead::supported(id,ver) || ver!=head_version_)) return qboHead::UNSUPPORTED;
+    if (board=="base" && id!=0) return -7;
+    board_number=id; version=ver;
     return code;
 }
 
@@ -334,6 +336,7 @@ int QboDuinoDriver::setOdometry(float x, float y, float th)
 
 int QboDuinoDriver::setMouth(uint8_t b0, uint8_t b1, uint8_t b2)
 {
+    if (qboHead::digital(head_version_) && (b2 & 15)) return qboHead::INVALID_ARGUMENT;
     dataUnion d;
     std::vector<dataUnion> data, resp;
     d.b = b0;
@@ -358,6 +361,7 @@ int QboDuinoDriver::testMouth()
 
 int QboDuinoDriver::setNose(uint8_t nose)
 {
+    if (nose>7) return qboHead::INVALID_ARGUMENT;
     dataUnion d;
     std::vector<dataUnion> data, resp;
     d.b = nose;
@@ -387,6 +391,42 @@ int QboDuinoDriver::setMouthAnimation(bool enable)
 
     CComando comand = comandosSet_.setMouthAnimation;
     return lockAndSendComand("head", comand, data, sent);
+}
+
+int QboDuinoDriver::setMouthLevel(uint8_t level)
+{
+    if (!qboHead::digital(head_version_)) return qboHead::UNSUPPORTED;
+    if (level>4) return qboHead::INVALID_ARGUMENT;
+    std::vector<dataUnion> sent(1), response;
+    sent[0].b=level;
+    CComando command=comandosSet_.setMouthLevel;
+    return lockAndSendComand("head",command,response,sent);
+}
+
+int QboDuinoDriver::readHeadStatus(qboHead::Sample &sample)
+{
+    if (!qboHead::digital(head_version_)) return qboHead::UNSUPPORTED;
+    std::unique_lock<std::timed_mutex> lock(sending_data_head_mutex_,std::try_to_lock);
+    if (!lock.owns_lock()) return -3; // telemetry must not queue behind animation
+    head_cache_.invalidate();
+    CComando command=comandosSet_.getHeadStatus;
+    std::vector<dataUnion> data,sent;
+    int rc=sendComand("head",command,data,sent);
+    if (rc<0) return rc;
+    if (data.size()!=qboHead::SIZE) return qboHead::INVALID_STATUS;
+    std::array<uint8_t,qboHead::SIZE> raw{};
+    for (size_t i=0;i<raw.size();++i) raw[i]=data[i].b;
+    qboHead::Status status;
+    if (!qboHead::decode(raw.data(),raw.size(),status)) return qboHead::INVALID_STATUS;
+    const auto now=qboHead::Clock::now();
+    head_cache_.store(status,now);
+    sample={status,now};
+    return 1;
+}
+
+bool QboDuinoDriver::cachedHeadStatus(qboHead::Sample &sample,std::chrono::milliseconds max_age) const
+{
+    return head_cache_.get(sample,max_age,qboHead::Clock::now());
 }
 
 int QboDuinoDriver::setLCD(std::string msg)
@@ -426,9 +466,11 @@ int QboDuinoDriver::getMicReport(int16_t &ambient_noise, uint8_t &sound_directio
 {
     std::vector<dataUnion> data, sent;
 
+    if (qboHead::digital(head_version_)) return qboHead::UNSUPPORTED;
     CComando command = comandosSet_.getMicReport;
     int code = lockAndSendComand("head", command, data, sent);
-    if (code < 0) return -1;
+    if (code < 0) return code;
+    if (data.size()!=5) return -7;
 
     ambient_noise   = data[0].h;
     sound_direction = data[1].b;
@@ -464,7 +506,7 @@ int QboDuinoDriver::getSensorSnapshot(std::array<uint8_t, qboSnapshot::SIZE> &sn
     CComando command(qboSnapshot::COMMAND, 0, qboSnapshot::SIZE, "", "b");
     std::vector<dataUnion> data, sent;
     if (!boards_.count("base")) return -2;
-    boost::unique_lock<boost::timed_mutex> lock(sending_data_mutex_, boost::try_to_lock);
+    std::unique_lock<std::timed_mutex> lock(sending_data_mutex_, std::try_to_lock);
     if (!lock.owns_lock()) return -3; // telemetry must not queue behind motor traffic
     auto *ser = boards_.at("base");
     try {
@@ -661,4 +703,5 @@ uint8_t pearson(uint8_t *key, uint8_t len)
     }
     return (hash);
 }
+
 

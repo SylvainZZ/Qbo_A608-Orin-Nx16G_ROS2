@@ -1,0 +1,35 @@
+# QBoard2 V3 phase 2A: read-only manager bench; no base or legacy audio.
+qbo_arduqbo:
+  ros__parameters:
+    enable_qboard1: false
+    port1: "/dev/ttyQboard1"
+    baud1: 500000
+    timeout1: 10.0
+    enable_qboard2: true
+    port2: "/dev/ttyQboard2"
+    baud2: 115200
+    timeout2: 3.0
+    enable_base: false
+    enable_battery: false
+    enable_imu_base: false
+    enable_lcd: false
+    enable_sensors: false
+    enable_nose: false
+    enable_mouth: false
+    enable_audio: false
+
+/qbo_arduqbo/nose_ctrl:
+  ros__parameters:
+    rate: 5.0
+    topic: "nose_ctrl/cmd_nose"
+
+/qbo_arduqbo/mouth_ctrl:
+  ros__parameters:
+    rate: 5.0
+    topic: "mouth_ctrl/cmd_mouth"
+
+/qbo_arduqbo/audio_ctrl:
+  ros__parameters:
+    rate: 2.0
+    topic: "audio_ctrl/mic_report"
+

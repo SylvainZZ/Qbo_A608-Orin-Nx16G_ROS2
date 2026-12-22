@@ -97,6 +97,10 @@ ament_target_dependencies(sensor_controller
 # EXECUTABLES
 # ====================================
 
+# --- Standalone QBoard2 serial bench (no ROS nodes)
+add_executable(qbo_head_probe src/qbo_head_probe.cpp)
+target_link_libraries(qbo_head_probe qbo_serial)
+
 # --- Noeud Dynamixel
 add_executable(qbo_dynamixel src/qbo_dynamixel.cpp)
 target_link_libraries(qbo_dynamixel dynamixel_controller_lib)
@@ -135,6 +139,7 @@ ament_target_dependencies(qbo_arduqbo
 install(TARGETS
   qbo_serial
   qbo_dynamixel
+  qbo_head_probe
   qbo_arduqbo
   dynamixel_controller_lib
   base_controller
@@ -164,6 +169,9 @@ install(DIRECTORY launch
 # ====================================
 
 if(BUILD_TESTING)
+  add_executable(test_head_status test/test_head_status.cpp)
+  target_link_libraries(test_head_status qbo_serial)
+  add_test(NAME test_head_status COMMAND test_head_status)
   add_executable(test_dynamixel_feedback test/test_dynamixel_feedback.cpp)
   add_test(NAME test_dynamixel_feedback COMMAND test_dynamixel_feedback)
   add_executable(test_dynamixel_command_guard test/test_dynamixel_command_guard.cpp)
@@ -181,4 +189,5 @@ if(BUILD_TESTING)
 endif()
 
 ament_package()
+
 

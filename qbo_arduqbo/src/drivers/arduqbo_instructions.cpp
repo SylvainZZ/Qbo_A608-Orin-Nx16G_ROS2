@@ -23,6 +23,7 @@
  */
 
 #include "qbo_arduqbo/drivers/arduqbo_instructions.h"
+#include <cstring>
 
 // TODO: Comentar el código
 
@@ -197,8 +198,8 @@ int CComando::deserialize(std::string inData, std::vector<dataUnion> &receivedDa
     if (outputLength == 0)
         return 1;
 
-    dataUnion data;
-    uint8_t readed = 2;
+    dataUnion data{};
+    size_t readed = 2;
     uint8_t *data_p = (uint8_t *)(inData.c_str());
 
     for (int i = 0; i < outputLength; i++)
@@ -210,15 +211,15 @@ int CComando::deserialize(std::string inData, std::vector<dataUnion> &receivedDa
             readed += 1;
             break;
         case 'h':
-            data.h = *((short *)(data_p + readed));
+            data.h = static_cast<uint16_t>(data_p[readed]) | (static_cast<uint16_t>(data_p[readed+1])<<8);
             readed += 2;
             break;
         case 'f':
-            data.f = *((float *)(data_p + readed));
+            std::memcpy(&data.f,data_p+readed,4);
             readed += 4;
             break;
         case 'l':
-            data.l = *((long *)(data_p + readed));
+            { int32_t value=0; std::memcpy(&value,data_p+readed,4); data.l=value; }
             readed += 4;
             break;
         case 's':
@@ -231,6 +232,7 @@ int CComando::deserialize(std::string inData, std::vector<dataUnion> &receivedDa
 
     return 1;
 }
+
 
 
 

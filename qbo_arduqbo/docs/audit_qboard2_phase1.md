@@ -179,3 +179,32 @@ signature puis sauvegarde flash, EEPROM, fuses et lock bits si
 lisibles ; ne pas forcer signature ni changer fuses/bootloader.
 Le transfert définitif reste à qualifier. Référence Arduino :
 https://support.arduino.cc/hc/en-us/articles/4841602539164-Burn-the-bootloader-on-UNO-Mega-and-classic-Nano-using-another-Arduino
+
+
+## Validation matérielle QBoard2 V3.0 RC1 — 22 décembre 2026
+
+Archive indépendante QBoard2_Firmware_V3.0_RC1.zip, SHA256
+fbcdcb6e424fccc1f6144cfe1b1173242ef5723bea3f143488fe65735bf5b28f.
+Source ATmega328P 16 MHz, signature ISP 1E950F, Mega ArduinoISP
+COM4 19200, Arduino AVR core 1.8.8. Compilation 4616/32256 octets
+flash (14 %), 355/2048 octets SRAM (17 %), avertissements new.cpp
+du core seulement. AVRDUDE a effacé la puce puis écrit 4616 octets
+en 5,23 s. Nez et bouche éteints au démarrage, constatés par Sylvain.
+Le journal fourni confirme l'écriture (pas de ligne de vérification
+flash explicite). Pas de changement supplémentaire du firmware.
+
+Sur Jetson, port /dev/ttyQboard2 -> ttyUSB1, port libre ; aucun node
+actif. Probe Python direct : ID 1 version 3, schéma 1, état initial
+neutre, âge sentinelle 65535. Deux transactions, RTT moyen 2,99 ms,
+max 3,60 ms. Banc complet : 145 transactions, 142 acceptées,
+3 NACK attendus (niveau désarmé, ancien 4B, couleur 8),
+1 expiration volontaire du watchdog ; RTT moyen 2,56 ms et max
+4,21 ms. Motifs F80000, 842100, 084210, 000000 et codes nez 0..7
+validés. Luminosité homogène, aucun scintillement. Tests non
+bloquants, réarmement, arrêt et retour au neutre OK. Animation de
+test à 25 Hz jugée un peu rapide ; celle-ci parcourt artificiellement
+les cinq niveaux. Conserver le multiplexage 250 Hz et watchdog
+300 ms. Lissage et tempo de l'enveloppe réelle à régler en phase 2C.
+Pas encore de validation de la synchronisation avec la parole.
+
+Voir audit_qboard2_phase2a.md pour la couche de communication ROS.
