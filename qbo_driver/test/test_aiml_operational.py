@@ -133,6 +133,19 @@ class OperationalTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.start()
 
+    def test_response_policy_default_and_cycle(self):
+        self.assertEqual(self.start().params["v2_response_policy"],"fixed")
+        FakeNode.overrides = {"v2_response_policy":"cycle"}
+        self.assertEqual(self.start().params["v2_response_policy"],"cycle")
+
+    def test_invalid_response_policy(self):
+        for overrides in ({"v2_response_policy":"random"},
+                          {"engine_mode":"shadow","v2_response_policy":"cycle"},
+                          {"engine_mode":"legacy","v2_response_policy":"cycle"}):
+            FakeNode.overrides = overrides
+            with self.assertRaises(ValueError):
+                self.start()
+
     def test_invalid_engine_mode(self):
         FakeNode.overrides = {"engine_mode": "auto"}
         with self.assertRaises(ValueError):
