@@ -11,6 +11,7 @@ from .dialog_disambiguation import DialogDisambiguationRouter
 from .embedding_audit import encode_both
 from .integration_contract import GenerateTextAdapter, Reply
 from .response_quality import ResponseQuality
+from .structured_contract import StructuredAdapter, StructuredReply
 from .multilingual_benchmark import MODEL_ID, REVISION, snapshot_path, file_hashes
 from .routing_benchmark import digest
 from .semantic_integration_benchmark import PINNED_HASHES
@@ -64,6 +65,7 @@ class RuntimeV2:
     def __init__(self, router, provider, load_s=0.0, bank_s=0.0, presentation=None):
         self.adapter = GenerateTextAdapter(router)
         self.presentation = presentation
+        self.structured_adapter = StructuredAdapter(router, presentation)
         self.provider = provider
         self.load_s, self.bank_s = load_s, bank_s
         self.lock = threading.Lock()
@@ -107,24 +109,33 @@ class RuntimeV2:
         return cls(router, provider, load_s, bank_s, presentation)
 
     def handle(self, kind, text, context_json):
-        # Serialize only callers of this runtime, never the legacy service.
+        def call():
+            reply = self.adapter.handle(kind, text, context_json)
+            return self.presentation.apply(reply) if self.presentation is not None else reply
+        return self._process(call, Reply)
+
+    def handle_structured(self, request, *, snapshot=None):
+        """In-process trusted adapter only; never exposed through GenerateText."""
+        return self._process(lambda: self.structured_adapter.handle(request, snapshot=snapshot),
+                             StructuredReply)
+
+    def _process(self, call, reply_type):
+        # Both contracts share the same lock, score cache and metrics.
         with self.lock:
             start = time.perf_counter()
             self.provider.clear()
             before = self.provider.attempts
             try:
-                reply = self.adapter.handle(kind, text, context_json)
-                if self.presentation is not None:
-                    reply = self.presentation.apply(reply)
+                reply = call()
             except Exception:
-                reply = Reply(False, "", "runtime_failure")
+                reply = reply_type(False, "", "runtime_failure")
             finally:
                 self.provider.clear()
             elapsed = time.perf_counter() - start
             count = self.provider.attempts - before
             self.requests += 1
             self.failures += int(not reply.success)
-            if reply.reason in ("embedding_failure", "router_failure", "runtime_failure", "invalid_route", "invalid_response", "unsupported_result"):
+            if reply.reason in ("embedding_failure", "router_failure", "runtime_failure", "invalid_route", "invalid_response", "unsupported_result", "invalid_clock"):
                 self.internal_errors += 1
                 self.last_error = reply.reason
             elif reply.success and (self.last_error != "embedding_failure" or count > 0):
