@@ -30,6 +30,14 @@ setup(
             'config/listen_whisper.yaml',
             'config/qbo_aiml.yaml',
         ]),
+    ] + [
+        ('share/' + package_name + '/' + directory, sorted(glob.glob(directory + '/*.json')))
+        for directory in (
+            'config/knowledge_v2/conversation',
+            'config/knowledge_v2/technical_reads',
+            'config/knowledge_v2/actions',
+            'config/knowledge_v2/diagnostics',
+        )
     ],
     install_requires=[
         "rclpy",
