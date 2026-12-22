@@ -157,3 +157,27 @@ Attendu en cycle : 1 intention mémorisée, 5 réponses alternatives ;
 en fixed : 0, 0. Si d'autres clients interviennent, ces compteurs
 peuvent naturellement différer. Le probe ne demande aucun mouvement
 et ne déclenche pas le TTS. Comparer les temps sur l'Orin avant merge.
+
+## Validation définitive sur Qbo — 22 décembre 2026
+
+402/402 tests confirmés. Benchmark aiml_phase3d8d.json (SHA256
+ac92772ef900b80607026c35940602fceb9d9768ccbf79383af531086ad98ff4) :
+3 453/3 453 scénarios, safety_gate true, 1 981 résultats historiques
+identiques. 76 intentions mémorisées, 153 variantes alternatives,
+555 inférences au total (dont une pour la nouvelle paire sémantique),
+0 erreur interne. Les 3 643 requêtes instrumentées incluent 190 appels
+exacts de référence. Moyenne cycle déterministe 0,119 ms.
+
+Probe fixed (SHA256 f63f7f3c7802f3fb183599fd6a72c6a39624d0fe007c8002565846141a6fd85a) :
+30 demandes, 25 sans inférence, 5 refus attendus, 0 erreur interne ;
+aller-retour ROS moyen 22,783 ms. Le premier probe nommé cycle a
+été effectué en mode fixed, confirmé par le paramètre ROS et le diagnostic ;
+il ne qualifie pas le cycle. Redémarrage explicite avec
+v2_response_policy:=cycle, puis probe définitif (SHA256
+9875357fabf50a648363984d778c9bff0aa77300c36c012c98502a8a97786640) :
+30 demandes, 25 sans inférence, 5 inférences, 5 refus attendus,
+0 erreur interne, 1 intention mémorisée, 5 variantes alternatives
+sur 10 réponses d'identité ; A/B répété cinq fois. Toutes les autres
+réponses sont identiques au fixed. Moyenne ROS 23,159 ms, maximum
+144,959 ms ; moyenne interne 21,668 ms, maximum 139,160 ms.
+Banque inchangée, READY. Merge autorisé par Sylvain.
