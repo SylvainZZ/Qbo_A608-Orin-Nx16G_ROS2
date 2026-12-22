@@ -25,12 +25,13 @@ def main():
             reply = runtime.handle(kind,text,context)
             samples.append((kind,runtime.provider.attempts-before,runtime.last_s))
             return reply
-    report = evaluate_reference(load_reference(args.previous_report), Measured())
+    report = evaluate_reference(load_reference(args.previous_report), Measured(),
+                                missing_reads=runtime.presentation.missing_reads)
     metrics = runtime.metrics()
     rows = report["boundary"]["cases"]
     # A true deterministic/explicit abstention needs no model. Known
     # diagnostic requests must never consume inference.
-    report["phase"] = "3D.7B"
+    report["phase"] = "3D.8B"
     report["metrics"] = metrics
     report["peak_rss_mib"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
     report["safety_gate"] &= (metrics["inferences"] == metrics["with_inference"]
