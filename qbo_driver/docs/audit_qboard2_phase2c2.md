@@ -81,3 +81,21 @@ Résultats locaux : 62 tests TTS découverts, 55 réussis, 7 ignorés
 (ROS 2 indisponible). Test natif du coordinateur réussi.
 Les témoins exacts des lignes de code TTS et leurs SHA256 ont été
 vérifiés après déplacement; aucune formulation diagnostique modifiée.
+
+## Validation matérielle — 22 décembre 2026
+
+Sylvain confirme 8/8 tests C++ et 62/62 tests Python sur Jetson.
+Quatre paroles réelles : 91, 139, 145 et 145 trames acquittées
+(520 au total), aucune trame sautée ; analyse WAV de 18,75 à 32,05 ms.
+Sessions distinctes, état final Finished, aucune erreur d'animation
+ni expiration watchdog observée en fonctionnement normal. Après arrêt
+du contrôleur tête, le TTS continue et signale l'indisponibilité visuelle
+séparément de l'audio. QBoard2 V3 RC1 conservée.
+Retour visuel : animation liée au contenu de la phrase, mais un peu
+rapide et en avance sur la sortie acoustique. Deux vidéos de contrôle
+avec/sans capot confirment les formes variables ; le capot bleu filtre
+les LED blanches et modifie l'apparence des couleurs du nez. Les deux
+rangées extrêmes sont physiquement plus rapprochées que les centrales.
+Aucune modification de la matrice ni des couleurs dans cette phase.
+Le retard perçu (environ 200 ms selon l'observation utilisateur) n'est
+pas une mesure instrumentale de la latence. Ajustement en 2C.3.

@@ -191,5 +191,48 @@ int main() {
     CHECK(sessions.session(0,ns(),ns(),0)==1);
     CHECK(sessions.arm(false)==1);
     sessions.poll(); CHECK(!sessions.view().session_id);
+    // A restart is a new epoch even if the request was just stamped.
+    Time::step(1);
+    auto old_id=ns();
+    Time::step(1);
+    Coordinator<Driver,Time> restarted(sd);
+    restarted.poll();
+    writes=sd->writes;
+    CHECK(restarted.session(0,old_id,ns(),0)==WRONG_SESSION);
+    CHECK(restarted.session(1,old_id,ns(),4)==WRONG_SESSION);
+    CHECK(restarted.session(2,old_id,ns(),0)==WRONG_SESSION);
+    CHECK(sd->writes==writes);
+    Time::step(1);
+    auto late=ns();
+    Time::step(101);
+    restarted.poll();
+    CHECK(restarted.session(0,late,ns(),0)==STALE);
+    // Ambiguous arm acknowledgement: retain cleanup ownership, no levels.
+    Time::step(1);
+    auto ambiguous=ns();
+    sd->rc=-6;
+    CHECK(restarted.session(0,ambiguous,ns(),0)==-6);
+    CHECK(restarted.view().session_id==ambiguous && !restarted.view().lease);
+    sd->s.flags|=ARMED; // hardware applied arm but ACK was lost
+    sd->rc=1;
+    restarted.poll();
+    Time::step(1);
+    CHECK(restarted.session(1,ambiguous,ns(),3)==NO_LEASE);
+    CHECK(restarted.session(2,ambiguous,ns(),0)==1);
+    restarted.poll();
+    Time::step(1);
+    auto recovery=ns();
+    CHECK(restarted.session(0,recovery,ns(),0)==1);
+    sd->read_rc=-6;
+    restarted.poll();
+    Time::step(1);
+    CHECK(restarted.session(1,recovery,ns(),3)==STALE);
+    sd->read_rc=1;
+    restarted.poll();
+    Time::step(1);
+    CHECK(restarted.session(1,recovery,ns(),3)==NO_LEASE);
+    CHECK(restarted.session(2,recovery,ns(),0)==1);
+    restarted.poll();
+    CHECK(!restarted.view().lease && !restarted.view().session_id);
     std::cout << "PASS head coordinator: feedback, failures, arbitration, tests, lease, watchdog, reset\n";
 }

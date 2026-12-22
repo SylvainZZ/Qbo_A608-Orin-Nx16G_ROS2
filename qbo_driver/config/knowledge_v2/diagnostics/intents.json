@@ -12,7 +12,7 @@
     "qbo_driver/qbo_driver/hardwareOrinA608.py": "d17b7ebedd7b779cddeeced3b0bacb48bd0bba3ba28dbcd51bb4cb847431afd0",
     "qbo_driver/qbo_driver/listen_segmentation.py": "c16eb7461ab56b31d2f3456301a2d617b0b341e9252182314a730c0770a01edd",
     "qbo_driver/qbo_driver/listen_whisper.py": "fbb507b830231fb284e34f40c91ce6acebf2290f1383e58fd0837820659985d6",
-    "qbo_driver/qbo_driver/tts_pico.py": "4b116a13e4c2fde2242eea5dbe17b04eb67fd13e094b92d0c75214c1e2bce483"
+    "qbo_driver/qbo_driver/tts_pico.py": "5de2e4ee59db1f72d25049917e329618406c3074d7b80e123733aff4b0a27b26"
   },
   "intents": [
     {
@@ -1418,8 +1418,8 @@
         ],
         "code": "qbo_driver/qbo_driver/tts_pico.py",
         "lines": [
-          245,
-          458
+          246,
+          465
         ]
       },
       "event": {
@@ -1442,8 +1442,8 @@
         ],
         "code": "qbo_driver/qbo_driver/tts_pico.py",
         "lines": [
-          249,
-          501
+          250,
+          513
         ]
       },
       "event": {
@@ -1466,8 +1466,8 @@
         ],
         "code": "qbo_driver/qbo_driver/tts_pico.py",
         "lines": [
-          209,
-          251
+          210,
+          252
         ]
       },
       "event": {
@@ -1490,7 +1490,7 @@
         ],
         "code": "qbo_driver/qbo_driver/tts_pico.py",
         "lines": [
-          258
+          259
         ]
       },
       "event": {
@@ -1513,7 +1513,7 @@
         ],
         "code": "qbo_driver/qbo_driver/tts_pico.py",
         "lines": [
-          258
+          259
         ]
       },
       "event": {

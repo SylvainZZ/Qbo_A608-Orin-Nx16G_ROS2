@@ -55,7 +55,7 @@ struct View {
 template<class Driver, class Time=Clock>
 class Coordinator {
 public:
-    explicit Coordinator(std::shared_ptr<Driver> driver): driver_(driver) {}
+    explicit Coordinator(std::shared_ptr<Driver> driver): driver_(driver), watermark_(nowNs()) {}
     void poll() {
         std::unique_lock<std::mutex> lock(mu_,std::try_to_lock);
         if (!lock.owns_lock()) return;
@@ -140,8 +140,7 @@ public:
     // duplicates and frames from another session before touching the board.
     int session(unsigned op, uint64_t id, uint64_t stamp, int level) {
         std::lock_guard<std::mutex> lock(mu_);
-        const auto now=static_cast<uint64_t>(std::chrono::duration_cast<
-            std::chrono::nanoseconds>(Time::now().time_since_epoch()).count());
+        const auto now=nowNs();
         auto reject=[&](int rc) { ++view_.session_rejections; return rc; };
         if (!id || id>stamp || stamp>now || op>2 || level<0 || level>4)
             return reject(INVALID_ARGUMENT);
@@ -155,10 +154,13 @@ public:
         if (now-stamp>100000000ULL) return reject(STALE);
         if (op==0) {
             if (id<=watermark_) return reject(WRONG_SESSION);
+            if (now-id>100000000ULL) return reject(STALE);
             watermark_=id;
             if (view_.session_id || lease() || mouthBusy()) return reject(BUSY);
             int rc=armLocked(true);
-            if (rc==1) { view_.session_id=id; last_stamp_=stamp; }
+            // Keep ownership on an ambiguous arm result, so END can
+            // disarm even if the board applied BEGIN but its ACK was lost.
+            if (rc==1 || await_disarmed_) { view_.session_id=id; last_stamp_=stamp; }
             return rc;
         }
         if (id!=view_.session_id || stamp<=last_stamp_) return reject(WRONG_SESSION);
@@ -166,6 +168,10 @@ public:
         return levelLocked(level);
     }
 private:
+    static uint64_t nowNs() {
+        return static_cast<uint64_t>(std::chrono::duration_cast<
+            std::chrono::nanoseconds>(Time::now().time_since_epoch()).count());
+    }
     int armLocked(bool enable) {
         auto& a=view_.mouth;
         if (!enable) {
@@ -179,6 +185,7 @@ private:
         auto started=Time::now();
         await_disarmed_=true;
         int rc=driver_->setMouthAnimation(true);
+        if (rc==NACK || rc==INVALID_ARGUMENT) await_disarmed_=false;
         if (rc==1) { view_.lease=true; deadline_=started+Ms(250); }
         return sent(a,"arm",rc);
     }

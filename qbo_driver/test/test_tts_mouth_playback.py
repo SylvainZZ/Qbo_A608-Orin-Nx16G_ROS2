@@ -16,13 +16,13 @@ def envelope():
 
 
 class PlaybackTests(unittest.TestCase):
-    def make(self, request=None, offset=0):
+    def make(self, request=None, offset=0, cancelled=lambda: False):
         self.calls, self.metrics = [], {}
         def send(op, session, level, cancel):
             self.calls.append((op, session, level, time.monotonic()))
             if request:
                 request(op, session, level, cancel)
-        return AnimationPlayback(envelope(), send, self.metrics.update, offset)
+        return AnimationPlayback(envelope(), send, self.metrics.update, offset, cancelled=cancelled)
 
     def test_normal(self):
         a = self.make()
@@ -84,6 +84,58 @@ class PlaybackTests(unittest.TestCase):
         a.finish()
         self.assertEqual(self.calls, [])
 
+    def test_offset_delays_begin_not_audio(self):
+        a = self.make(offset=200)
+        before = time.monotonic()
+        a.start()
+        a.thread.join(1)
+        self.assertGreaterEqual(self.calls[0][3]-before, .195)
+        self.assertEqual(self.metrics["mouth_end"], "ACK")
+
+    def test_cancel_before_begin(self):
+        cancel = threading.Event()
+        a = self.make(offset=200, cancelled=cancel.is_set)
+        a.start()
+        cancel.set()
+        a.thread.join(1)
+        self.assertEqual(self.calls, [])
+        self.assertEqual(self.metrics["mouth_state"], "Interrupted")
+        self.assertEqual(self.metrics["mouth_not_sent"], 5)
+
+    def test_cancel_during_inflight_level(self):
+        cancel = threading.Event()
+        def send(op, session, level, token):
+            if op==LEVEL:
+                cancel.set()
+                self.assertTrue(token.wait(.05))
+                raise RuntimeError("cancelled")
+            if op==END:
+                self.assertFalse(token.is_set())
+        a = self.make(send, cancelled=cancel.is_set)
+        a.start()
+        a.thread.join(1)
+        self.assertEqual([x[0] for x in self.calls], [BEGIN, LEVEL, END])
+        self.assertEqual(self.metrics["mouth_state"], "Interrupted")
+        self.assertEqual(self.metrics["mouth_end"], "ACK")
+        self.assertEqual(self.metrics["mouth_not_sent"], 5)
+
+    def test_head_loss_and_next_phrase(self):
+        def send(op, *_):
+            if op in (LEVEL, END):
+                raise RuntimeError("unavailable")
+        a = self.make(send)
+        a.start()
+        a.thread.join(1)
+        self.assertEqual([x[0] for x in self.calls], [BEGIN, LEVEL, END])
+        self.assertEqual(self.metrics["mouth_end"], "Unconfirmed")
+        self.assertEqual(self.metrics["mouth_state"], "Failed")
+        previous = self.calls[0][1]
+        a = self.make()
+        a.start()
+        a.thread.join(1)
+        self.assertGreater(self.calls[0][1], previous)
+        self.assertEqual(self.metrics["mouth_state"], "Finished")
+
     def test_end_failure_visible(self):
         def fail(op, *_):
             if op==END:
@@ -94,7 +146,7 @@ class PlaybackTests(unittest.TestCase):
         self.assertIn("END: lost", self.metrics["mouth_error"])
 
     def test_offset_validation(self):
-        for x in (-1, 151, float("nan")):
+        for x in (-1, 501, float("nan")):
             with self.assertRaises(ValueError):
                 validate_offset(x)
         self.assertEqual(validate_offset(50), .05)

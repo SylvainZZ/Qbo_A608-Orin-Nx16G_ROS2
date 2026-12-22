@@ -55,6 +55,6 @@
     # Phase 2C.2: opt-in bench, same Jetson monotonic clock.
     mouth_animation_enabled: false
     mouth_animation_service: "/qbo_arduqbo/mouth_ctrl/animation_frame"
-    mouth_animation_offset_ms: 0.0
-    mouth_animation_attack_ms: 60.0
-    mouth_animation_release_ms: 120.0
+    mouth_animation_offset_ms: 200.0
+    mouth_animation_attack_ms: 80.0
+    mouth_animation_release_ms: 180.0

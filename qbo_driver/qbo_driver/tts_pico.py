@@ -67,9 +67,9 @@ class PicoTTSNode(Node):
         self._normalization_settings()
         self.declare_parameter("mouth_animation_enabled", False)
         self.declare_parameter("mouth_animation_service", "/qbo_arduqbo/mouth_ctrl/animation_frame")
-        self.declare_parameter("mouth_animation_offset_ms", 0.0)
-        self.declare_parameter("mouth_animation_attack_ms", 60.0)
-        self.declare_parameter("mouth_animation_release_ms", 120.0)
+        self.declare_parameter("mouth_animation_offset_ms", 200.0)
+        self.declare_parameter("mouth_animation_attack_ms", 80.0)
+        self.declare_parameter("mouth_animation_release_ms", 180.0)
 
 
         self.declare_parameter("sample_rate_hz", 16000)      # cible 16 kHz
@@ -97,7 +97,8 @@ class PicoTTSNode(Node):
                              normalization_state="Not yet used", peak_before=None,
                              peak_after=None, normalization_gain=None, mouth_state="Not yet used",
                              mouth_error="", mouth_analysis_s=0.0,
-                             mouth_frames=0, mouth_skipped=0)
+                             mouth_frames=0, mouth_skipped=0, mouth_expected=0,
+                          mouth_not_sent=0, mouth_end="Not needed")
         self._service_group = MutuallyExclusiveCallbackGroup()
         self._volume_group = MutuallyExclusiveCallbackGroup()
         self._mouth_group = MutuallyExclusiveCallbackGroup()
@@ -279,6 +280,12 @@ class PicoTTSNode(Node):
             ("Mouth analysis ms", round(m["mouth_analysis_s"] * 1000, 2)),
             ("Mouth frames acknowledged", m["mouth_frames"]),
             ("Mouth frames skipped", m["mouth_skipped"]),
+            ("Mouth frames expected", m["mouth_expected"]),
+            ("Mouth frames not sent or not acknowledged", m["mouth_not_sent"]),
+            ("Mouth END", m["mouth_end"]),
+            ("Mouth offset ms", self.get_parameter("mouth_animation_offset_ms").value),
+            ("Mouth attack ms", self.get_parameter("mouth_animation_attack_ms").value),
+            ("Mouth release ms", self.get_parameter("mouth_animation_release_ms").value),
         ):
             stat.add(key, str(value))
         return stat
@@ -464,7 +471,8 @@ class PicoTTSNode(Node):
 
     def _prepare_mouth(self, wav, item):
         self._set_metrics(mouth_state="Disabled", mouth_error="", mouth_analysis_s=0.0,
-                          mouth_frames=0, mouth_skipped=0)
+                          mouth_frames=0, mouth_skipped=0, mouth_expected=0,
+                          mouth_not_sent=0, mouth_end="Not needed")
         if not self.get_parameter("mouth_animation_enabled").value:
             return None
         try:
@@ -485,7 +493,10 @@ class PicoTTSNode(Node):
                 msg.stamp_ns, msg.level = time.monotonic_ns(), level
                 call_frame(self._mouth_client, msg, cancel)
 
-            return AnimationPlayback(envelope, request, self._set_metrics, offset)
+            return AnimationPlayback(
+                envelope, request, self._set_metrics, offset,
+                cancelled=lambda: (self._stop.is_set() or item.cancel.is_set()
+                                   or time.monotonic() >= item.deadline))
         except Exception as exc:
             self._set_metrics(mouth_state="Unavailable", mouth_error=str(exc))
             return None
@@ -495,7 +506,8 @@ class PicoTTSNode(Node):
                           normalization_state="Not reached", peak_before=None,
                           peak_after=None, normalization_gain=None,
                           mouth_state="Not reached", mouth_error="", mouth_analysis_s=0.0,
-                          mouth_frames=0, mouth_skipped=0)
+                          mouth_frames=0, mouth_skipped=0, mouth_expected=0,
+                          mouth_not_sent=0, mouth_end="Not needed")
         ensure_live(self._stop, item)
         if not self._bin_pico2wave:
             raise TTSError("pico2wave unavailable")
@@ -556,6 +568,10 @@ class PicoTTSNode(Node):
                             self._set_metrics(mouth_state="Failed", mouth_error=str(exc))
                     run_checked(cmd, duration + self._timeout("playback_margin_s"),
                                 self._stop, item, on_started=start_visual)
+            except Exception:
+                if animation is not None:
+                    animation.interrupted = True
+                raise
             finally:
                 self._set_metrics(playback_s=time.monotonic() - start)
                 # Stop scheduling immediately, then release Listen inhibition

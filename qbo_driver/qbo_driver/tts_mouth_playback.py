@@ -8,9 +8,31 @@ BEGIN, LEVEL, END = 0, 1, 2
 
 
 def validate_offset(ms):
-    if not math.isfinite(ms) or not 0 <= ms <= 150:
-        raise ValueError("mouth offset must be in [0, 150] ms")
+    if not math.isfinite(ms) or not 0 <= ms <= 500:
+        raise ValueError("mouth offset must be in [0, 500] ms")
     return ms / 1000
+
+
+class PlaybackStop:
+    """Combine local completion with the TTS request lifetime."""
+    def __init__(self, cancelled):
+        self.event = threading.Event()
+        self.cancelled = cancelled
+
+    def set(self):
+        self.event.set()
+
+    def is_set(self):
+        return self.event.is_set() or self.cancelled()
+
+    def wait(self, timeout):
+        deadline = time.monotonic() + timeout
+        while not self.is_set():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return False
+            self.event.wait(min(remaining, 0.01))
+        return True
 
 
 class AnimationPlayback:
@@ -19,13 +41,16 @@ class AnimationPlayback:
     request(op, id, level, cancel) must return an ACK or raise within a bounded
     time. END uses a separate cancellation event for best-effort cleanup.
     """
-    def __init__(self, envelope, request, update, offset_ms=0, clock=time.monotonic_ns):
+    def __init__(self, envelope, request, update, offset_ms=0, clock=time.monotonic_ns,
+                 cancelled=lambda: False):
         self.envelope = envelope
         self.request = request
         self.update = update
         self.offset_ns = round(validate_offset(offset_ms) * 1e9)
         self.clock = clock
-        self.stop = threading.Event()
+        self.cancelled = cancelled
+        self.stop = PlaybackStop(cancelled)
+        self.interrupted = False
         self.thread = None
 
     def start(self):
@@ -50,6 +75,9 @@ class AnimationPlayback:
         sent = skipped = 0
         error = ""
         session = None
+        end_state = "Not needed"
+        self.update(mouth_state="Waiting", mouth_expected=len(frames),
+                    mouth_not_sent=len(frames))
         try:
             if not self._wait_until(start) or self.clock() >= end:
                 return
@@ -68,6 +96,8 @@ class AnimationPlayback:
                 skipped += current - index
                 self.request(LEVEL, session, frames[current].level, self.stop)
                 sent += 1
+                self.update(mouth_frames=sent, mouth_skipped=skipped,
+                            mouth_not_sent=len(frames)-sent-skipped)
                 index = current + 1
             if index == len(frames):
                 self._wait_until(end)
@@ -78,10 +108,15 @@ class AnimationPlayback:
             if session is not None:
                 try:
                     self.request(END, session, 0, threading.Event())
+                    end_state = "ACK"
                 except Exception as exc:
+                    end_state = "Unconfirmed"
                     error = (error + "; " if error else "") + "END: " + str(exc)
-            self.update(mouth_state="Failed" if error else "Finished",
-                        mouth_error=error, mouth_frames=sent, mouth_skipped=skipped)
+            state = ("Failed" if error else "Interrupted"
+                     if self.interrupted or self.cancelled() else "Finished")
+            self.update(mouth_state=state, mouth_error=error, mouth_frames=sent,
+                        mouth_skipped=skipped, mouth_end=end_state,
+                        mouth_not_sent=len(frames)-sent-skipped)
 
 
 def call_frame(client, request, cancel, timeout=0.075):
