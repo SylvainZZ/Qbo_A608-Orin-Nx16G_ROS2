@@ -1,0 +1,386 @@
+{
+  "schema_version": 1,
+  "response_sha256": "8e9b6697be69b6b86e1e9fee85cac8bbc1ad7f3848b928495eb38222e8a6b470",
+  "review": {
+    "conversation.identity": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.personality": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.origin": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.home": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.preferences": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.mood": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.fatigue": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.motivation": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.joke": {
+      "cycle": false,
+      "reason": "Ponctuation et fluidité TTS de la variante à reprendre."
+    },
+    "conversation.joke_again": {
+      "cycle": false,
+      "reason": "Ponctuation et fluidité TTS de la variante à reprendre."
+    },
+    "conversation.day_activity": {
+      "cycle": false,
+      "reason": "La variante ne précise pas absence de journal des activités."
+    },
+    "conversation.weather": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.boredom": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.thoughts": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.day_night": {
+      "cycle": false,
+      "reason": "La variante ne rappelle pas absence de préférence réelle."
+    },
+    "conversation.happiness": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.friendship": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.luck": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.fear": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.encouragement": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.affinity": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.kindness": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.play": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.riddle": {
+      "cycle": false,
+      "reason": "La variante ne donne pas une devinette effective."
+    },
+    "conversation.singing": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.dancing": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.animal_preference": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.aspiration": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.goals": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.pride": {
+      "cycle": false,
+      "reason": "La variante ne rappelle pas absence de fierté humaine."
+    },
+    "conversation.learning": {
+      "cycle": false,
+      "reason": "La variante est moins explicite sur absence apprentissage automatique."
+    },
+    "conversation.listen_speak": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.surprises": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.morning_activity": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.evening_activity": {
+      "cycle": false,
+      "reason": "La variante ne précise pas absence de routine confirmée."
+    },
+    "conversation.coffee": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.food": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.music": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.films": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.books": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.favorite_game": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.temperament": {
+      "cycle": false,
+      "reason": "La variante affirme une adaptation du ton non vérifiée."
+    },
+    "conversation.humor": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.funny_phrase": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.ask_question": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.motivate": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.unknown_answer": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.fallibility": {
+      "cycle": false,
+      "reason": "La variante promet une correction non garantie."
+    },
+    "conversation.privacy": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.judgment": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.reassurance": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.compliment": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.chat": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.start_conversation": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.motto": {
+      "cycle": false,
+      "reason": "Ponctuation de la formulation canonique à reprendre séparément."
+    },
+    "conversation.progress": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.good_day": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.reconnect": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.farewell": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.size": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.appearance": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.vision": {
+      "cycle": false,
+      "reason": "La formulation canonique explicite mieux absence de confirmation état."
+    },
+    "conversation.curiosity": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.social_belonging": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.animals": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.reflection": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.knowledge_limits": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.movement_preference": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.exploration": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.observation": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.talkativeness": {
+      "cycle": false,
+      "reason": "La formulation canonique reste la référence avant audit des capacités."
+    },
+    "conversation.calm": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.speed_attitude": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.patience": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.offense": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.courage": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.imagination": {
+      "cycle": false,
+      "reason": "Les capacités de création libre restent à qualifier."
+    },
+    "conversation.human_observation": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.optimism": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.shyness": {
+      "cycle": false,
+      "reason": "La variante ne rappelle pas absence de timidité humaine."
+    },
+    "conversation.guess": {
+      "cycle": false,
+      "reason": "La variante ne rappelle pas la possibilité erreur."
+    },
+    "conversation.home_preference": {
+      "cycle": false,
+      "reason": "La variante change le sujet de la préférence vers le confort."
+    },
+    "conversation.daytime": {
+      "cycle": false,
+      "reason": "La variante ne répond pas directement à la préférence horaire."
+    },
+    "conversation.attention": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.serious_topics": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.autonomy": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.animal_observation": {
+      "cycle": false,
+      "reason": "La variante ne précise pas absence de confirmation actuelle."
+    },
+    "conversation.questions": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.intelligence": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.reliability": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.seriousness": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.playfulness": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.emotions_interest": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.uniqueness": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    },
+    "conversation.emotions": {
+      "cycle": true,
+      "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
+    }
+  }
+}

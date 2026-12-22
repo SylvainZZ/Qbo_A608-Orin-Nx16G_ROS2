@@ -52,9 +52,13 @@ class AIMLNode(Node):
         self.declare_parameter('engine_mode', DEFAULT_MODE, startup_only)
         self.declare_parameter('v2_model_dir', DEFAULT_MODEL_DIR, startup_only)
         self.declare_parameter('v2_source_root', '~/qbo_ws/src', startup_only)
+        self.declare_parameter("v2_response_policy", "fixed", startup_only)
+        response_policy = self.get_parameter("v2_response_policy").value
         self.engine_mode = self.get_parameter('engine_mode').value
         if self.engine_mode not in MODES:
             raise ValueError("engine_mode must be legacy, shadow or v2")
+        if response_policy not in ("fixed", "cycle") or (self.engine_mode != "v2" and response_policy != "fixed"):
+            raise ValueError("v2_response_policy must be fixed, or cycle in V2 mode only")
         self.runtime = self.shadow = None
         self.v2_error = ""
         self.v2_metrics = {}
@@ -139,7 +143,8 @@ class AIMLNode(Node):
                 try:
                     runtime = RuntimeV2.load(
                         package_share, self.get_parameter('v2_source_root').value,
-                        self.get_parameter('v2_model_dir').value, self.batch_size)
+                        self.get_parameter('v2_model_dir').value, self.batch_size,
+                        response_policy=response_policy)
                     if self.engine_mode == "shadow":
                         self.shadow = ShadowEvaluator(runtime)
                     self.runtime = runtime
