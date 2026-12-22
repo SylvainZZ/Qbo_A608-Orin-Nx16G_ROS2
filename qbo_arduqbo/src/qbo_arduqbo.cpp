@@ -87,9 +87,10 @@ void QboArduqboManager::setup() {
         status.add("QBoard2 Digital Animation", qboHead::digital(head_version) ? "Supported" : "Unavailable");
         status.add("QBoard2 Legacy Audio", head_version==qboHead::LEGACY ? "Supported" : "Unavailable");
         if (enable_qboard2_ && qboHead::digital(head_version)) {
-            qboHead::Sample sample;
-            const int rc=arduino_driver_->readHeadStatus(sample);
-            const bool fresh=rc>0 || (rc==-3 && arduino_driver_->cachedHeadStatus(sample,std::chrono::milliseconds(1000)));
+            const auto view=head_?head_->view():qboHead::View{};
+            const auto& sample=view.sample;
+            const int rc=view.read_code;
+            const bool fresh=view.fresh;
             status.add("QBoard2 Status Read", rc);
             status.add("QBoard2 Status Fresh", fresh ? "True" : "False");
             if (fresh) {
@@ -191,9 +192,15 @@ void QboArduqboManager::setup() {
             RCLCPP_WARN(node_->get_logger(), "❌ Failed to get QBoard2 (head) version");
         }
 
+        if (qboHead::digital(qboard2_version_)) {
+            head_=std::make_shared<HeadCoordinator>(arduino_driver_);
+            head_->poll();
+            head_poll_=node_->create_wall_timer(std::chrono::milliseconds(100),
+                [head=head_]() { head->poll(); });
+        }
         bool loaded = false;
         if (enable_nose_ && *qboard2_id_diag == 1) {
-            auto nose_ctrl = std::make_shared<NoseController>(arduino_driver_,  node_options_);
+            auto nose_ctrl = std::make_shared<NoseController>(arduino_driver_, node_options_, head_);
             controllers_.push_back(nose_ctrl);
             loaded = true;
         }
@@ -201,7 +208,7 @@ void QboArduqboManager::setup() {
 
         loaded = false;
         if (enable_mouth_ && *qboard2_id_diag == 1) {
-            auto mouth_ctrl = std::make_shared<MouthController>(arduino_driver_,  node_options_);
+            auto mouth_ctrl = std::make_shared<MouthController>(arduino_driver_, node_options_, head_);
             controllers_.push_back(mouth_ctrl);
             loaded = true;
         }
@@ -298,3 +305,4 @@ int main(int argc, char **argv)
     rclcpp::shutdown();
     return 0;
 }
+

@@ -17,12 +17,12 @@
       ]
     },
     "qbo_arduqbo/src/controllers/nose_controller.cpp": {
-      "sha256": "ecd4f8e0d1fd3bb8e9a5795df5455ffa5896783bc42fcb7fa28b17228a90a5aa",
+      "sha256": "2ff137dcf24f4d88f0359c8d927c6919f82805d31b4f42449bd861c2675f85ca",
       "witnesses": [
-        "last_color_ = msg->color;",
-        "int code = driver_->setNose(msg->color);",
-        "res->message = \"Nose test sent, no response expected\";",
-        "stat.add(\"color_code\", static_cast<int>(last_color_));"
+        "code=head_->nose(msg->color);",
+        "code=msg->color>7?qboHead::INVALID_ARGUMENT:driver_->setNose(msg->color);",
+        "res->success=code==1;",
+        "stat.add(\"color_code\", v.fresh?std::to_string(v.sample.status.nose):\"N/A\");"
       ]
     }
   },

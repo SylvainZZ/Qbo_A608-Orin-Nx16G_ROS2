@@ -30,6 +30,8 @@ private:
     std::shared_ptr<rclcpp::Node> node_;
     std::shared_ptr<I2CBusDriver> i2c_driver_;
     std::shared_ptr<QboDuinoDriver> arduino_driver_;
+    std::shared_ptr<HeadCoordinator> head_;
+    rclcpp::TimerBase::SharedPtr head_poll_;
     std::vector<std::shared_ptr<rclcpp::Node>> controllers_;  // Pour garder les instances
     // rclcpp::executors::SingleThreadedExecutor::SharedPtr executor_; // pour séparer les callbacks, stopper le bloquant !
     rclcpp::executors::MultiThreadedExecutor::SharedPtr executor_;
@@ -65,3 +67,4 @@ private:
     void logControllerStatus(const std::string &name, bool enabled, bool loaded);
 
 };
+

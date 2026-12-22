@@ -1,5 +1,7 @@
 #include "qbo_arduqbo/controllers/audio_controller.hpp"
 #include <rclcpp/rclcpp.hpp>
+#include <cmath>
+#include <stdexcept>
 
 AudioController::AudioController(std::shared_ptr<QboDuinoDriver> driver, const rclcpp::NodeOptions & options)
 : Node("audio_ctrl", "qbo_arduqbo", options), driver_(driver)
@@ -7,6 +9,9 @@ AudioController::AudioController(std::shared_ptr<QboDuinoDriver> driver, const r
     // Lecture des paramètres
     this->get_parameter("topic", mic_topic_);
     this->get_parameter("rate", rate_);
+    if (driver_->headVersion()!=qboHead::LEGACY) throw std::invalid_argument("Legacy audio requires QBoard2 V2");
+    if (!std::isfinite(rate_) || rate_<=0) throw std::invalid_argument("Invalid audio rate");
+    animation_acknowledged_=driver_->setMouthAnimation(false)==1;
 
     mic_pub_ = this->create_publisher<qbo_msgs::msg::MicReport>(mic_topic_, 10);
 
@@ -28,6 +33,7 @@ AudioController::AudioController(std::shared_ptr<QboDuinoDriver> driver, const r
 
 void AudioController::publishMicReport()
 {
+    if (!animation_acknowledged_) return; // MicReport cannot encode unknown animation state
     int16_t ambient;
     uint8_t direction;
     uint16_t m0, m1, m2;
@@ -38,6 +44,7 @@ void AudioController::publishMicReport()
     }
 
     qbo_msgs::msg::MicReport msg;
+    msg.header.stamp=this->now();
     msg.ambient_noise = ambient;
     msg.sound_direction = direction;
     msg.mic_levels[0] = static_cast<int16_t>(m0);
@@ -58,12 +65,15 @@ void AudioController::setMouthAnimationCallback(
     RCLCPP_INFO(this->get_logger(), "🗣️ Set mouth animation: %s", req->enable ? "ON" : "OFF");
 
     int code = driver_->setMouthAnimation(req->enable);
-    if (code < 0) {
+    if (code != 1) {
         res->success = false;
         res->message = "Failed to send command to Arduino";
-        mouth_animation_enabled_ = req->enable;
+        animation_acknowledged_ = false;
     } else {
         res->success = true;
-        res->message = "Command sent successfully";
+        res->message = "Command acknowledged (V2)";
+        mouth_animation_enabled_ = req->enable;
+        animation_acknowledged_ = true;
     }
 }
+

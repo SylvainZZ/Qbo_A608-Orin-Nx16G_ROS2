@@ -79,7 +79,7 @@ ament_target_dependencies(nose_controller rclcpp diagnostic_updater qbo_msgs)
 
 add_library(mouth_controller src/controllers/mouth_controller.cpp)
 target_link_libraries(mouth_controller qbo_serial)
-ament_target_dependencies(mouth_controller rclcpp qbo_msgs diagnostic_updater)
+ament_target_dependencies(mouth_controller rclcpp qbo_msgs diagnostic_updater std_msgs)
 
 add_library(audio_controller src/controllers/audio_controller.cpp)
 target_link_libraries(audio_controller qbo_serial)
@@ -169,6 +169,9 @@ install(DIRECTORY launch
 # ====================================
 
 if(BUILD_TESTING)
+  add_executable(test_head_coordinator test/test_head_coordinator.cpp)
+  target_link_libraries(test_head_coordinator pthread)
+  add_test(NAME test_head_coordinator COMMAND test_head_coordinator)
   add_executable(test_head_status test/test_head_status.cpp)
   target_link_libraries(test_head_status qbo_serial)
   add_test(NAME test_head_status COMMAND test_head_status)
@@ -189,5 +192,6 @@ if(BUILD_TESTING)
 endif()
 
 ament_package()
+
 
 

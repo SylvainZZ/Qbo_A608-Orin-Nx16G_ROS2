@@ -22,8 +22,10 @@ private:
     rclcpp::Service<qbo_msgs::srv::SetMouthAnimation>::SharedPtr mouth_anim_srv_;
     rclcpp::TimerBase::SharedPtr timer_;
 
-    std::string mic_topic_;
-    double rate_;
+    std::string mic_topic_{"audio_ctrl/mic_report"};
+    double rate_{2.0};
     bool mouth_animation_enabled_ = false;
+    bool animation_acknowledged_ = false;
 
 };
+

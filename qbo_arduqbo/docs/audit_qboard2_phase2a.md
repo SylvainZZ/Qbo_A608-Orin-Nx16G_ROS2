@@ -112,3 +112,17 @@ timeout 8s ros2 topic hz /diagnostics
 Phase 2B ultérieure : états confirmés côté nose/mouth, arbitrage,
 ACK vs test terminé, diagnostics métiers, sources AIML et services.
 Phase 2C séparée : enveloppe TTS, cadence, lissage et synchronisation.
+
+
+## Validation réelle sur Qbo — 22 décembre 2026
+
+- CTest fonctionnel : 6/6 PASS sur Jetson Humble.
+- Probe C++ : ID 1, V3, puis PASS status, cache, mask, nose, NACK,
+  animation, watchdog, asynchronous tests. Après exercice : 78 acceptées,
+  1 rejet et 1 watchdog déclenchés volontairement.
+- Manager isolé : QBoard1 non ouverte, QBoard2 détectée, aucun contrôleur
+  métier chargé, diagnostic OK à 1 Hz, échantillon frais (âge 0 ms).
+- Flake8, uncrustify (43 fichiers) et xmllint (ordre des éléments de
+  package.xml) restent non conformes dans la suite complète ; dette
+  distincte des six tests fonctionnels, non traitée ici.
+- Phase 2A validée, poursuite sur la même branche en phase 2B.
