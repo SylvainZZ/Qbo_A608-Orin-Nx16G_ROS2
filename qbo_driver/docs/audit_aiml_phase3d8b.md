@@ -136,3 +136,13 @@ authentifier la provenance et la fraîcheur des données, puis
 qualification conjointe. La diversité des réponses conversationnelles
 peut être testée séparément avec un mode déterministe de référence.
 Ne pas supprimer legacy avant le retrait explicite de ses consommateurs.
+
+## Clôture sur Qbo — 22 décembre 2026
+
+366/366 tests réussis, 1 981/1 981 cas réels, safety_gate true. Comparaison indépendante des 1 943 décisions de 3D.8A : 1 718 identiques, 225 uniquement response_text modifié ; 38 nouveaux cas réussis sans inférence. 25 refus attendus (19 invalid_request, 6 diagnostics inconnus), zéro erreur interne.
+
+Rapports Qbo : aiml_phase3d8b.json SHA256 3c4022eacc94999f823a0631bc2953e134757ae5e5aff68c04e3f36b97e08596 ; aiml_ros_3d8b.json SHA256 029211bb1fcbaa67c9ff61150d9a2ab54edff9fc98a14de20dfd95267af25562. Banque inchangée, 455 inférences sur 1 981 cas ; moyenne 38,53 ms, p95 sémantique 197,77 ms, RSS pic 1 549,72 Mio.
+
+ROS : READY, 30 appels dont 25 sans inférence, 5 avec, 5 refus attendus, 0 erreur interne. Moyenne interne 23,36 ms contre 43,82 ms en 3D.8A (-46,7 % sur ce scénario). Aller-retour ROS moyen 25,55 ms contre 45,54 ms sur le probe V2 initial de 3D.7B ; reformulation identitaire 0,93 ms contre 123,03 ms, désormais réponse correcte. Démarrage 13,40 s (banque 8,12 s), contre 12,05 s en 3D.8A ; variation à surveiller, pas de conclusion sur un seul démarrage. Aucun changement de modèle, venv ou SBE.
+
+Validation matérielle et fusion autorisées par Sylvain. Suite : contrat structuré interne 3D.8C, sans changement du SBE ni du service ROS existant.
