@@ -72,3 +72,41 @@ ré-estampillé, ACK ambigu, perte transport) ; 66 tests TTS découverts,
 Les empreintes et témoins exacts du code TTS dans le référentiel
 AIML sont actualisés sans modification des règles ou de l'environnement.
 SBE, Listen, AIML, firmware et paramètres de lecture audio inchangés.
+
+## Clôture sur Qbo — 22 décembre 2026
+
+Commit testé c6f6c66 : compilation et 8/8 CTest fonctionnels, 66/66
+tests Python TTS confirmés par Sylvain sur la cible (les 7 tests ROS
+ignorés sur l'hôte sont inclus dans ce total cible).
+
+Essai A : session 14597936497931, 160 fenêtres prévues, 156 ACK,
+0 sauts dus au retard, 4 non émises ou non acquittées en fin de lecture.
+La progression intermédiaire est 13, 38, 63, 88, 113, 138 ACK.
+L'écart terminal de 4 fenêtres est cohérent avec la fermeture à fin
+audio et le décalage 200 ms ; pas de preuve de perte transport.
+END ACK, Finished, pas d'erreur, session 0, armed false, watchdog false,
+0 rejet de session. Visuellement très satisfaisant (retour Sylvain).
+Retenir 200/80/180 ms ; aucune nouvelle modification de l'enveloppe.
+
+Essai B : session 14621843919387, 203 fenêtres prévues, 46 ACK,
+0 saut, 157 restantes. Lors de l'arrêt volontaire du nœud tête :
+Failed, animation service unavailable; END: animation service
+unavailable, END Unconfirmed, diagnostic Mouth animation degraded
+(audio independent). Le retour matériel n'est alors plus disponible :
+on ne déduit pas le watchdog d'un diagnostic absent. Sylvain confirme
+l'absence de problème lors de l'interruption de la parole.
+Le fichier ne contient ni réponse du service TTS ni traces après
+redémarrage ; pas de latence instrumentée ni de preuve de retour
+au repos par watchdog pour cet essai précis.
+
+Essai C : interruption et validation fonctionnelle des trois essais
+rapportées par Sylvain ; pas de trace spécifique du redémarrage TTS
+dans le fichier transmis. Ne pas inventer un ACK END ou une durée
+de watchdog pour cet essai. Les essais du watchdog sur banc direct
+et ROS (phases 1 et 2B) restent la référence instrumentée.
+
+Aucun échec de test bloquant. Clôture acceptée par Sylvain.
+Le profil complémentaire qbo_tts_pico_head_v3.yaml active uniquement
+l'animation sur installation V3. Les paramètres génériques restent
+opt-in ; aucun bringup ni SBE modifié. Voir le bilan consolidé
+qbo_arduqbo/docs/audit_qboard2_final.md.

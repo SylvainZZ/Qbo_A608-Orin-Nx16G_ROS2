@@ -52,7 +52,8 @@
     playback_margin_s: 5.0
     request_timeout_s: 120.0
 
-    # Phase 2C.2: opt-in bench, same Jetson monotonic clock.
+    # QBoard2 V3: charger qbo_tts_pico_head_v3.yaml après ce fichier.
+    # Opt-in par profil, horloge monotone du même Jetson.
     mouth_animation_enabled: false
     mouth_animation_service: "/qbo_arduqbo/mouth_ctrl/animation_frame"
     mouth_animation_offset_ms: 200.0
