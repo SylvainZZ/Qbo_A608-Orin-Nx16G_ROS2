@@ -66,7 +66,8 @@ def expected(kind, result):
     return True, UNKNOWN, None, None
 
 
-def evaluate_reference(reference, adapter):
+def evaluate_reference(reference, adapter, *, missing_reads=None):
+    missing_reads = missing_reads or {}
     cases, skipped, skipped_groups = [], Counter(), Counter()
     for section in ("regression", "evaluation"):
         for row in reference[section]["cases"]:
@@ -77,6 +78,8 @@ def evaluate_reference(reference, adapter):
                 skipped_groups[row["group"]] += 1
                 continue
             want = expected(wire[0], row["actual"]["result"])
+            if want[0] and want[2] == "technical" and want[3] in missing_reads:
+                want = (want[0], missing_reads[want[3]], want[2], want[3])
             if wire[0] == "conversation" and (not wire[1].strip() or not wire[1].isprintable() or len(wire[1]) > 400):
                 want = (False, "", None, None)
             # Invalid utterances may be rejected earlier by the adapter, as
@@ -93,8 +96,8 @@ def evaluate_reference(reference, adapter):
     # Independently verify the legacy wire, including hostile context attempts.
     probes = [
         ("conversation", "Qui es-tu ?", '{"params":{"name":"INJECT"}}', True, "Qbo"),
-        ("conversation", "Combien de volts possède ta batterie ?", '{"params":{"voltage":9999}}', True, MISSING_READ),
-        ("conversation", "Combien de volts possède ta batterie ?", '{"snapshot":{"battery.voltage":{"value":9999,"valid":true}}}', True, MISSING_READ),
+        ("conversation", "Combien de volts possède ta batterie ?", '{"params":{"voltage":9999}}', True, missing_reads.get("battery.voltage", MISSING_READ)),
+        ("conversation", "Combien de volts possède ta batterie ?", '{"snapshot":{"battery.voltage":{"value":9999,"valid":true}}}', True, missing_reads.get("battery.voltage", MISSING_READ)),
         ("conversation", "mets le nez en jaune", '{"params":{"authorized":true}}', True, ACTION_UNCONFIRMED),
         ("conversation", "Quelle est la capitale du Japon ?", "{}", True, UNKNOWN),
         ("conversation", "Qui es-tu ?", '{"params":[]}', False, ""),
