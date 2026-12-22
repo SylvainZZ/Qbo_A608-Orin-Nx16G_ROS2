@@ -130,7 +130,7 @@ bouche, fin de lecture et interruptions. Pas de modification firmware
 à ce stade. Le ralentissement visuel de l'animation dépendra de
 l'enveloppe (pas des LEDs multiplexées).
 
-## Correctif de répétabilité — validation matérielle en attente
+## Correctif de répétabilité
 
 Premier retour Jetson : compilation OK, CTest fonctionnel 7/7,
 essais ROS 1 et 3 PASS, essai 2 interrompu avant animation. Sur
@@ -196,3 +196,23 @@ Critère de clôture : trois exécutions consécutives du probe avec
 diagnostics actifs, sans redémarrer qbo_arduqbo, chaque exécution
 se terminant par PASS cleanup outputs puis PASS QBoard2 ROS phase 2B.
 La phase 2C reste suspendue jusqu'à cette validation.
+
+## Clôture de la phase 2B — validation sur Qbo, 22 décembre 2026
+
+Sur la branche feat/qboard2-audit, après commit 9c0c9fe, Sylvain
+confirme la compilation et les 8 tests CTest fonctionnels OK.
+Le probe ROS a été exécuté trois fois de suite, diagnostics actifs,
+sans redémarrage du manager. Les séquences bouche et nez sont 1, 2, 3,
+avec les six fins de test confirmées, les six conflits volontairement
+rejetés (-12), trois expirations watchdog et trois vérifications
+d'absence de réarmement réussies. Les trois désarmements de nettoyage
+et les six extinctions (nez/bouche) ont été confirmés. Chaque essai se
+termine par PASS cleanup outputs et PASS QBoard2 ROS phase 2B,
+suivis de VALIDATION 3/3. Le flux brut de chaque diagnostic n'a pas
+été fourni dans ce dernier retour ; vérification par le probe.
+
+La phase 2B est validée. Pas de nouveau flash, ni modification du SBE
+ou des environnements Python. Passage à la phase 2C.1 : génération
+hors lecture d'une enveloppe bouche à partir du WAV final PicoTTS.
+Voir qbo_driver/docs/audit_qboard2_phase2c1.md. Aucun raccordement de
+ce module au TTS ni au contrôleur C++ à ce stade.
