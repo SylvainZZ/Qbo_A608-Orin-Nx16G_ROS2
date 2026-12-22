@@ -51,3 +51,11 @@
     conversion_timeout_s: 10.0
     playback_margin_s: 5.0
     request_timeout_s: 120.0
+
+    # QBoard2 V3: charger qbo_tts_pico_head_v3.yaml après ce fichier.
+    # Opt-in par profil, horloge monotone du même Jetson.
+    mouth_animation_enabled: false
+    mouth_animation_service: "/qbo_arduqbo/mouth_ctrl/animation_frame"
+    mouth_animation_offset_ms: 200.0
+    mouth_animation_attack_ms: 80.0
+    mouth_animation_release_ms: 180.0

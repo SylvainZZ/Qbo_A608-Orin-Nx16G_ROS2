@@ -55,8 +55,8 @@ void QboArduqboManager::setup() {
     RCLCPP_INFO(node_->get_logger(), "BAUD: %d / %d | TIMEOUT: %.2f / %.2f", baud1_, baud2_, timeout1_, timeout2_);
 
     updater_->add("Arduqbo Status", [this, qboard1_id_diag, qboard1_version_diag, qboard2_id_diag, qboard2_version_diag](diagnostic_updater::DiagnosticStatusWrapper &status) {
-        const bool qboard1_started = !enable_qboard1_ || (*qboard1_id_diag >= 0 && *qboard1_version_diag >= 0);
-        const bool qboard2_started = !enable_qboard2_ || (*qboard2_id_diag >= 0 && *qboard2_version_diag >= 0);
+        const bool qboard1_started = !enable_qboard1_ || (*qboard1_id_diag == 0 && *qboard1_version_diag >= 0);
+        const bool qboard2_started = !enable_qboard2_ || qboHead::supported(*qboard2_id_diag, *qboard2_version_diag);
 
         if (!qboard1_started && !qboard2_started) {
             status.summary(diagnostic_msgs::msg::DiagnosticStatus::ERROR, "Arduqbo: QBoard1 and QBoard2 failed to start");
@@ -82,12 +82,37 @@ void QboArduqboManager::setup() {
         status.add("_Controller Mouth", enable_mouth_ ? "Enabled" : "Disabled");
         status.add("_Controller Audio", enable_audio_ ? "Enabled" : "Disabled");
         status.add("_Controller Sensors", enable_sensors_ ? "Enabled" : "Disabled");
+        // New status fields describe actual V3 feedback, not merely startup.
+        const int head_version=arduino_driver_ ? arduino_driver_->headVersion() : -1;
+        status.add("QBoard2 Digital Animation", qboHead::digital(head_version) ? "Supported" : "Unavailable");
+        status.add("QBoard2 Legacy Audio", head_version==qboHead::LEGACY ? "Supported" : "Unavailable");
+        if (enable_qboard2_ && qboHead::digital(head_version)) {
+            const auto view=head_?head_->view():qboHead::View{};
+            const auto& sample=view.sample;
+            const int rc=view.read_code;
+            const bool fresh=view.fresh;
+            status.add("QBoard2 Status Read", rc);
+            status.add("QBoard2 Status Fresh", fresh ? "True" : "False");
+            if (fresh) {
+                status.add("QBoard2 Status Age ms", std::chrono::duration_cast<std::chrono::milliseconds>(qboHead::Clock::now()-sample.received).count());
+                status.add("QBoard2 Nose Code", int(sample.status.nose));
+                status.add("QBoard2 Active Mouth Mask", std::to_string(sample.status.active_mask));
+                status.add("QBoard2 Animation Armed", sample.status.has(qboHead::ARMED) ? "True" : "False");
+                status.add("QBoard2 Animation Level", int(sample.status.level));
+                status.add("QBoard2 Watchdog Count", int(sample.status.watchdogs));
+                status.add("QBoard2 Rejected Commands", int(sample.status.rejected));
+            } else if (qboard1_started && qboard2_started) {
+                status.summary(diagnostic_msgs::msg::DiagnosticStatus::WARN, "Arduqbo: QBoard2 status unavailable");
+            }
+        } else {
+            status.add("QBoard2 Status Fresh", "Unavailable");
+        }
     });
 
     // =====================
     // 🔌 Initialisation driver
     // =====================
-    arduino_driver_ = std::make_shared<QboDuinoDriver>(port1_, baud1_, port2_, baud2_, timeout1_, timeout2_);
+    arduino_driver_ = std::make_shared<QboDuinoDriver>(enable_qboard1_ ? port1_ : "", baud1_, enable_qboard2_ ? port2_ : "", baud2_, timeout1_, timeout2_);
 
     // =====================
     // 🧩 Chargement des contrôleurs
@@ -99,7 +124,7 @@ void QboArduqboManager::setup() {
 
         // QBoard1 (Base)
         int code1 = arduino_driver_->getVersion("base", board_id, version);
-        if (code1 >= 0 && id == 0) {
+        if (code1 >= 0 && board_id == 0) {
             *qboard1_id_diag = board_id;
             *qboard1_version_diag = version;
             qboard1_version_ = version;
@@ -109,7 +134,7 @@ void QboArduqboManager::setup() {
         }
 
         bool loaded = false;
-        if (enable_battery_) {
+        if (enable_battery_ && *qboard1_id_diag == 0) {
             auto battery_ctrl = std::make_shared<CBatteryController>(arduino_driver_, node_options_);
             controllers_.push_back(battery_ctrl);
             loaded = true;
@@ -117,7 +142,7 @@ void QboArduqboManager::setup() {
         logControllerStatus("Battery", enable_battery_, loaded);
 
         loaded = false;
-        if (enable_base_) {
+        if (enable_base_ && *qboard1_id_diag == 0) {
             auto base_ctrl = std::make_shared<BaseController>(arduino_driver_, node_options_);
             controllers_.push_back(base_ctrl);
             loaded = true;
@@ -125,7 +150,7 @@ void QboArduqboManager::setup() {
         logControllerStatus("Base", enable_base_, loaded);
 
         loaded = false;
-        if (enable_imu_base_) {
+        if (enable_imu_base_ && *qboard1_id_diag == 0) {
             auto imu_ctrl = std::make_shared<ImuController>(arduino_driver_,  node_options_);
             controllers_.push_back(imu_ctrl);
             loaded = true;
@@ -133,7 +158,7 @@ void QboArduqboManager::setup() {
         logControllerStatus("IMU base", enable_imu_base_, loaded);
 
         loaded = false;
-        if (enable_lcd_) {
+        if (enable_lcd_ && *qboard1_id_diag == 0) {
             auto lcd_ctrl = std::make_shared<LcdController>(arduino_driver_,  node_options_);
             controllers_.push_back(lcd_ctrl);
             loaded = true;
@@ -141,7 +166,7 @@ void QboArduqboManager::setup() {
         logControllerStatus("LCD", enable_lcd_, loaded);
 
         loaded = false;
-        if (enable_sensors_) {
+        if (enable_sensors_ && *qboard1_id_diag == 0) {
             auto sens_ctrl = std::make_shared<SensorController>(arduino_driver_, node_options_);
             controllers_.push_back(sens_ctrl);
             loaded = true;
@@ -158,7 +183,7 @@ void QboArduqboManager::setup() {
 
         // QBoard2 (Head)
         int code2 = arduino_driver_->getVersion("head", board_id, version);
-        if (code2 >= 0 && id == 0) {
+        if (code2 >= 0 && qboHead::supported(board_id,version)) {
             *qboard2_id_diag = board_id;
             *qboard2_version_diag = version;
             qboard2_version_ = version;
@@ -167,27 +192,37 @@ void QboArduqboManager::setup() {
             RCLCPP_WARN(node_->get_logger(), "❌ Failed to get QBoard2 (head) version");
         }
 
+        if (qboHead::digital(qboard2_version_)) {
+            head_=std::make_shared<HeadCoordinator>(arduino_driver_);
+            head_->poll();
+            head_poll_=node_->create_wall_timer(std::chrono::milliseconds(100),
+                [head=head_]() { head->poll(); });
+        }
         bool loaded = false;
-        if (enable_nose_) {
-            auto nose_ctrl = std::make_shared<NoseController>(arduino_driver_,  node_options_);
+        if (enable_nose_ && *qboard2_id_diag == 1) {
+            auto nose_ctrl = std::make_shared<NoseController>(arduino_driver_, node_options_, head_);
             controllers_.push_back(nose_ctrl);
             loaded = true;
         }
         logControllerStatus("Nose", enable_nose_, loaded);
 
         loaded = false;
-        if (enable_mouth_) {
-            auto mouth_ctrl = std::make_shared<MouthController>(arduino_driver_,  node_options_);
+        if (enable_mouth_ && *qboard2_id_diag == 1) {
+            auto mouth_ctrl = std::make_shared<MouthController>(arduino_driver_, node_options_, head_);
             controllers_.push_back(mouth_ctrl);
             loaded = true;
         }
         logControllerStatus("Mouth", enable_mouth_, loaded);
 
         loaded = false;
-        if (enable_audio_) {
+        if (enable_audio_ && *qboard2_id_diag == 1 && qboard2_version_ == qboHead::LEGACY) {
             auto audio_ctrl = std::make_shared<AudioController>(arduino_driver_,  node_options_);
             controllers_.push_back(audio_ctrl);
             loaded = true;
+        }
+        if (enable_audio_ && qboard2_version_==qboHead::DIGITAL) {
+            RCLCPP_WARN(node_->get_logger(), "Legacy Audio controller not loaded on QBoard2 V3");
+            enable_audio_=false; // diagnostic reflects the effective configuration
         }
         logControllerStatus("Audio", enable_audio_, loaded);
 
@@ -238,13 +273,20 @@ int main(int argc, char **argv)
         node->get_parameter("port1", port1);
         node->get_parameter("port2", port2);
 
-        if (port1.empty()) {
+        bool use1=false,use2=false;
+        node->get_parameter("enable_qboard1",use1);
+        node->get_parameter("enable_qboard2",use2);
+        if (use1 && port1.empty()) {
             RCLCPP_FATAL(node->get_logger(), "❌ USB port for QBoard1 is not defined (key: qbo_arduqbo.port1)");
             return 1;
         }
 
-        if (port2.empty()) {
+        if (use2 && port2.empty()) {
             RCLCPP_FATAL(node->get_logger(), "❌ USB port for QBoard2 is not defined (key: qbo_arduqbo.port2)");
+            return 1;
+        }
+        if (!use1 && !use2) {
+            RCLCPP_FATAL(node->get_logger(), "No QBoard enabled");
             return 1;
         }
         RCLCPP_INFO(node->get_logger(), "✅ Initial configuration validated, launching qbo_arduqbo...");
@@ -263,3 +305,4 @@ int main(int argc, char **argv)
     rclcpp::shutdown();
     return 0;
 }
+

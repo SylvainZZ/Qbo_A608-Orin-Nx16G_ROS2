@@ -27,6 +27,7 @@ setup(
         # Fichiers de configuration pour TTS et ASR
         ('share/' + package_name + '/config', [
             'config/qbo_tts_pico.yaml',
+            'config/qbo_tts_pico_head_v3.yaml',
             'config/listen_whisper.yaml',
             'config/qbo_aiml.yaml',
         ]),

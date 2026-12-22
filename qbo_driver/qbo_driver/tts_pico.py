@@ -14,6 +14,13 @@ from .tts_runtime import (TTSRequestItem, TTSError, ensure_live, run_checked,
                           sink_exists, validate_timeout, wav_duration)
 
 from .tts_normalization import normalize_pcm16, validate_normalization
+from .tts_mouth_envelope import analyze_wav, EnvelopeConfig
+from .tts_mouth_playback import AnimationPlayback, call_frame, validate_offset
+
+try:
+    from qbo_msgs.srv import MouthAnimationFrame
+except ImportError:
+    MouthAnimationFrame = None
 
 import rclpy
 from rclpy.node import Node
@@ -58,6 +65,11 @@ class PicoTTSNode(Node):
         self.declare_parameter("audio_normalization_peak_db", -3.0)
         self.declare_parameter("audio_normalization_max_gain_db", 6.0)
         self._normalization_settings()
+        self.declare_parameter("mouth_animation_enabled", False)
+        self.declare_parameter("mouth_animation_service", "/qbo_arduqbo/mouth_ctrl/animation_frame")
+        self.declare_parameter("mouth_animation_offset_ms", 200.0)
+        self.declare_parameter("mouth_animation_attack_ms", 80.0)
+        self.declare_parameter("mouth_animation_release_ms", 180.0)
 
 
         self.declare_parameter("sample_rate_hz", 16000)      # cible 16 kHz
@@ -83,9 +95,18 @@ class PicoTTSNode(Node):
                              last_failed=False, queue_full=False,
                              volume_error="", synth_s=0.0, playback_s=0.0,
                              normalization_state="Not yet used", peak_before=None,
-                             peak_after=None, normalization_gain=None)
+                             peak_after=None, normalization_gain=None, mouth_state="Not yet used",
+                             mouth_error="", mouth_analysis_s=0.0,
+                             mouth_frames=0, mouth_skipped=0, mouth_expected=0,
+                          mouth_not_sent=0, mouth_end="Not needed")
         self._service_group = MutuallyExclusiveCallbackGroup()
         self._volume_group = MutuallyExclusiveCallbackGroup()
+        self._mouth_group = MutuallyExclusiveCallbackGroup()
+        self._mouth_client = None
+        if MouthAnimationFrame is not None:
+            self._mouth_client = self.create_client(
+                MouthAnimationFrame, self.get_parameter("mouth_animation_service").value,
+                callback_group=self._mouth_group)
 
         # 1️⃣ Déclarer le paramètre AVANT tout accès
         self.declare_parameter("pronunciation_file", "")
@@ -236,6 +257,8 @@ class PicoTTSNode(Node):
             level, message = 2, m["last_result"]
         elif level == 0 and (m["volume_error"] or m["queue_full"] or not self._bin_sox):
             level, message = 1, m["volume_error"] or ("Queue full" if m["queue_full"] else "SoX unavailable; native WAV")
+        if level == 0 and m.get("mouth_error"):
+            level, message = 1, "Mouth animation degraded (audio independent)"
         stat.summary(bytes((level,)), message)
         for key, value in (
             ("Engine", "PicoTTS"), ("Language", self.get_parameter("default_lang").value),
@@ -251,6 +274,18 @@ class PicoTTSNode(Node):
             ("Audio Peak After dBFS", "n/a" if m["peak_after"] is None else round(m["peak_after"], 2)),
             ("Normalization Gain dB", "n/a" if m["normalization_gain"] is None else round(m["normalization_gain"], 2)),
             ("Playback s", round(m["playback_s"], 3)),
+            ("Mouth animation enabled", self.get_parameter("mouth_animation_enabled").value),
+            ("Mouth animation state", m["mouth_state"]),
+            ("Mouth animation error", m["mouth_error"] or "None"),
+            ("Mouth analysis ms", round(m["mouth_analysis_s"] * 1000, 2)),
+            ("Mouth frames acknowledged", m["mouth_frames"]),
+            ("Mouth frames skipped", m["mouth_skipped"]),
+            ("Mouth frames expected", m["mouth_expected"]),
+            ("Mouth frames not sent or not acknowledged", m["mouth_not_sent"]),
+            ("Mouth END", m["mouth_end"]),
+            ("Mouth offset ms", self.get_parameter("mouth_animation_offset_ms").value),
+            ("Mouth attack ms", self.get_parameter("mouth_animation_attack_ms").value),
+            ("Mouth release ms", self.get_parameter("mouth_animation_release_ms").value),
         ):
             stat.add(key, str(value))
         return stat
@@ -434,10 +469,45 @@ class PicoTTSNode(Node):
             finally:
                 self._q.task_done()
 
+    def _prepare_mouth(self, wav, item):
+        self._set_metrics(mouth_state="Disabled", mouth_error="", mouth_analysis_s=0.0,
+                          mouth_frames=0, mouth_skipped=0, mouth_expected=0,
+                          mouth_not_sent=0, mouth_end="Not needed")
+        if not self.get_parameter("mouth_animation_enabled").value:
+            return None
+        try:
+            if self._mouth_client is None or not self._mouth_client.service_is_ready():
+                raise RuntimeError("animation service unavailable")
+            offset = self.get_parameter("mouth_animation_offset_ms").value
+            validate_offset(offset)
+            config = EnvelopeConfig(
+                attack_ms=self.get_parameter("mouth_animation_attack_ms").value,
+                release_ms=self.get_parameter("mouth_animation_release_ms").value)
+            start = time.monotonic()
+            envelope = analyze_wav(wav, config, self._stop, item)
+            self._set_metrics(mouth_state="Prepared", mouth_analysis_s=time.monotonic()-start)
+
+            def request(op, session, level, cancel):
+                msg = MouthAnimationFrame.Request()
+                msg.operation, msg.session_id = op, session
+                msg.stamp_ns, msg.level = time.monotonic_ns(), level
+                call_frame(self._mouth_client, msg, cancel)
+
+            return AnimationPlayback(
+                envelope, request, self._set_metrics, offset,
+                cancelled=lambda: (self._stop.is_set() or item.cancel.is_set()
+                                   or time.monotonic() >= item.deadline))
+        except Exception as exc:
+            self._set_metrics(mouth_state="Unavailable", mouth_error=str(exc))
+            return None
+
     def _process_item(self, item):
         self._set_metrics(synth_s=0.0, playback_s=0.0,
                           normalization_state="Not reached", peak_before=None,
-                          peak_after=None, normalization_gain=None)
+                          peak_after=None, normalization_gain=None,
+                          mouth_state="Not reached", mouth_error="", mouth_analysis_s=0.0,
+                          mouth_frames=0, mouth_skipped=0, mouth_expected=0,
+                          mouth_not_sent=0, mouth_end="Not needed")
         ensure_live(self._stop, item)
         if not self._bin_pico2wave:
             raise TTSError("pico2wave unavailable")
@@ -483,18 +553,44 @@ class PicoTTSNode(Node):
                 cmd = [self._bin_paplay, "--device", sink, wav]
             else:
                 cmd = [self._bin_aplay, "-D", self.get_parameter("alsa_device").value or "default", wav]
+            animation = self._prepare_mouth(wav, item)
             ensure_live(self._stop, item)
             start = time.monotonic()
             try:
                 self._publish_tts_active(True)
-                run(cmd, duration + self._timeout("playback_margin_s"))
+                if animation is None:
+                    run(cmd, duration + self._timeout("playback_margin_s"))
+                else:
+                    def start_visual():
+                        try:
+                            animation.start()
+                        except Exception as exc:
+                            self._set_metrics(mouth_state="Failed", mouth_error=str(exc))
+                    run_checked(cmd, duration + self._timeout("playback_margin_s"),
+                                self._stop, item, on_started=start_visual)
+            except Exception:
+                if animation is not None:
+                    animation.interrupted = True
+                raise
             finally:
                 self._set_metrics(playback_s=time.monotonic() - start)
+                # Stop scheduling immediately, then release Listen inhibition
+                # independently of the bounded visual cleanup ACK.
+                if animation is not None:
+                    animation.stop.set()
+                    if animation.thread is None:
+                        self._set_metrics(mouth_state="Not started")
                 try:
                     self._publish_tts_active(False)
                 except Exception:
                     if not self._stop.is_set() and rclpy.ok():
                         raise
+                finally:
+                    if animation is not None:
+                        try:
+                            animation.finish()
+                        except Exception as exc:
+                            self._set_metrics(mouth_state="Failed", mouth_error=str(exc))
 
     def stop_worker(self):
         with self._accept_lock:

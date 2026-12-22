@@ -63,6 +63,8 @@ public:
     CComando mouth;
     CComando testMouth;
     CComando setMouthAnimation;
+    CComando setMouthLevel;
+    CComando getHeadStatus;
     CComando nose;
     CComando testNose;
     // CComando setServo;
@@ -91,6 +93,8 @@ public:
                     mouth(0x44, 3, 0),
                     testMouth(0x54, 0, 0, "", ""),
                     setMouthAnimation(0x53, 1, 0, "b", ""),
+                    setMouthLevel(0x56, 1, 0, "b", ""),
+                    getHeadStatus(0x58, 0, 19, "", "b"),
                     nose(0x45, 1, 0),
                     testNose(0x55, 0, 0, "", ""),
                     // setServo(0x53, 3, 0, "bhh"),
@@ -108,3 +112,4 @@ public:
 };
 
 #endif
+

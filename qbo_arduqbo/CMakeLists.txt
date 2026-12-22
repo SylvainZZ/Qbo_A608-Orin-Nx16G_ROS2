@@ -79,7 +79,7 @@ ament_target_dependencies(nose_controller rclcpp diagnostic_updater qbo_msgs)
 
 add_library(mouth_controller src/controllers/mouth_controller.cpp)
 target_link_libraries(mouth_controller qbo_serial)
-ament_target_dependencies(mouth_controller rclcpp qbo_msgs diagnostic_updater)
+ament_target_dependencies(mouth_controller rclcpp qbo_msgs diagnostic_updater std_msgs)
 
 add_library(audio_controller src/controllers/audio_controller.cpp)
 target_link_libraries(audio_controller qbo_serial)
@@ -96,6 +96,10 @@ ament_target_dependencies(sensor_controller
 # ====================================
 # EXECUTABLES
 # ====================================
+
+# --- Standalone QBoard2 serial bench (no ROS nodes)
+add_executable(qbo_head_probe src/qbo_head_probe.cpp)
+target_link_libraries(qbo_head_probe qbo_serial)
 
 # --- Noeud Dynamixel
 add_executable(qbo_dynamixel src/qbo_dynamixel.cpp)
@@ -135,6 +139,7 @@ ament_target_dependencies(qbo_arduqbo
 install(TARGETS
   qbo_serial
   qbo_dynamixel
+  qbo_head_probe
   qbo_arduqbo
   dynamixel_controller_lib
   base_controller
@@ -164,6 +169,15 @@ install(DIRECTORY launch
 # ====================================
 
 if(BUILD_TESTING)
+  find_package(Python3 REQUIRED COMPONENTS Interpreter)
+  add_test(NAME test_head_ros_probe COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/test_head_ros_probe.py)
+  add_executable(test_head_coordinator test/test_head_coordinator.cpp)
+  target_link_libraries(test_head_coordinator pthread)
+  add_test(NAME test_head_coordinator COMMAND test_head_coordinator)
+  add_executable(test_head_status test/test_head_status.cpp)
+  target_link_libraries(test_head_status qbo_serial)
+  add_test(NAME test_head_status COMMAND test_head_status)
   add_executable(test_dynamixel_feedback test/test_dynamixel_feedback.cpp)
   add_test(NAME test_dynamixel_feedback COMMAND test_dynamixel_feedback)
   add_executable(test_dynamixel_command_guard test/test_dynamixel_command_guard.cpp)
@@ -181,4 +195,6 @@ if(BUILD_TESTING)
 endif()
 
 ament_package()
+
+
 

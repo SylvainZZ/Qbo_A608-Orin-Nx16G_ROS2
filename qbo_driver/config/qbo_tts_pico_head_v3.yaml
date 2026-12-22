@@ -1,0 +1,6 @@
+# Profil complémentaire : uniquement pour une QBoard2 V3 qualifiée.
+# Charger APRÈS qbo_tts_pico.yaml. Ne change ni volume ni backend.
+# Le profil TTS commun reste compatible avec les anciennes cartes.
+/**:
+  ros__parameters:
+    mouth_animation_enabled: true

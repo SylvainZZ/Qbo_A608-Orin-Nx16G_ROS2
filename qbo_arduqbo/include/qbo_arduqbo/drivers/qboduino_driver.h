@@ -35,7 +35,8 @@
 #include <string>
 #include <map>
 #include <vector>
-#include <boost/thread/mutex.hpp>
+#include <mutex>
+#include "head_status.hpp"
 #include <tuple>
 
 //! Checksum calculation variable.
@@ -109,6 +110,10 @@ public:
   int setNose(uint8_t color);
   int testNose();
   int setMouthAnimation(bool enable);
+  int headVersion() const { return head_version_; }
+  int setMouthLevel(uint8_t level);
+  int readHeadStatus(qboHead::Sample &sample);
+  bool cachedHeadStatus(qboHead::Sample &sample, std::chrono::milliseconds max_age) const;
   int setLCD(std::string msg);
   int getBattery(float &level, uint8_t &stat);
   int getMicReport(int16_t &ambient_noise, uint8_t &sound_direction, uint16_t &m0, uint16_t &m1, uint16_t &m2);
@@ -131,14 +136,17 @@ protected:
   long timeout1_;
   long timeout2_;
 
-  boost::timed_mutex sending_data_mutex_;
-  boost::timed_mutex sending_data_head_mutex_;
+  std::timed_mutex sending_data_mutex_;
+  std::timed_mutex sending_data_head_mutex_;
 
   ComandosSet comandosSet_;
+  int head_version_ = -1; // negotiated once before publishing the driver
+  qboHead::Cache head_cache_;
 
   std::map<std::string, cereal::CerealPort *> boards_;
   std::map<std::string, long *> timeouts_;
 
+  int readHead(cereal::CerealPort *ser, std::string &lectura, long timeout);
   int read(cereal::CerealPort *ser, std::string &lectura, long timeout);
   int write(cereal::CerealPort *ser, std::string &escritura);
   int processResponse(uint8_t *buf, uint32_t length, std::string &lectura);
@@ -148,4 +156,5 @@ protected:
 };
 
 #endif
+
 

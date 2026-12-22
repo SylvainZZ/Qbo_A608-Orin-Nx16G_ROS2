@@ -39,7 +39,7 @@ def ensure_live(stop, item=None):
         raise TTSError("TTS request expired or cancelled")
 
 
-def run_checked(cmd, timeout, stop, item=None):
+def run_checked(cmd, timeout, stop, item=None, on_started=None):
     """Check exit status, kill/reap children on deadline or cancellation."""
     ensure_live(stop, item)
     deadline = time.monotonic() + validate_timeout(timeout)
@@ -48,6 +48,8 @@ def run_checked(cmd, timeout, stop, item=None):
     with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                           text=True, errors="replace") as proc:
         try:
+            if on_started is not None:
+                on_started()
             while True:
                 ensure_live(stop, item)
                 remaining = deadline - time.monotonic()
