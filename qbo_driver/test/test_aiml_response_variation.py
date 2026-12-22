@@ -32,7 +32,7 @@ class VariationTests(unittest.TestCase):
         v = self.make()
         self.assertEqual(len(INTENTS),95)
         self.assertEqual(sum(len(x["response_variants"]) for x in INTENTS.values()),190)
-        self.assertEqual(len(v.choices),76)
+        self.assertEqual(len(v.choices),92)
 
     def test_fixed(self):
         v = self.make("fixed")
@@ -129,5 +129,5 @@ class VariationTests(unittest.TestCase):
         self.assertEqual(len(rows),380)
         self.assertTrue(all(r["passed"] for r in rows))
         self.assertEqual(runtime.metrics()["inferences"],0)
-        self.assertEqual(runtime.metrics()["Presentation remembered intents"],76)
-        self.assertEqual(runtime.metrics()["Presentation alternate replies"],152)
+        self.assertEqual(runtime.metrics()["Presentation remembered intents"],92)
+        self.assertEqual(runtime.metrics()["Presentation alternate replies"],184)

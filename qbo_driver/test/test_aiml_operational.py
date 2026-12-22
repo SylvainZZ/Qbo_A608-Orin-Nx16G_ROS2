@@ -134,9 +134,11 @@ class OperationalTests(unittest.TestCase):
             self.start()
 
     def test_response_policy_default_and_cycle(self):
-        self.assertEqual(self.start().params["v2_response_policy"],"fixed")
-        FakeNode.overrides = {"v2_response_policy":"cycle"}
         self.assertEqual(self.start().params["v2_response_policy"],"cycle")
+        FakeNode.overrides = {"v2_response_policy":"fixed"}
+        self.assertEqual(self.start().params["v2_response_policy"],"fixed")
+        yaml = (Path(__file__).resolve().parents[1]/"config/qbo_aiml.yaml").read_text()
+        self.assertIn('v2_response_policy: "cycle"', yaml)
 
     def test_invalid_response_policy(self):
         for overrides in ({"v2_response_policy":"random"},
