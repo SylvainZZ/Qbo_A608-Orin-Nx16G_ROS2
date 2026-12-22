@@ -19,6 +19,7 @@ from std_srvs.srv import Trigger
 from qbo_driver.qbo_aiml.qa_loader import QALoader
 from qbo_driver.qbo_aiml.index_store import DEFAULT_INDEX_DIR, IndexStore
 from qbo_driver.qbo_aiml.llm_engine import LLMEngine
+from qbo_driver.qbo_aiml.runtime_v2 import (RuntimeV2, ShadowEvaluator, MODES, DEFAULT_MODEL_DIR)
 from qbo_driver.qbo_aiml.answer_policy import (
     DEFAULT_MARGIN,
     query_text, select_conversation, select_diagnostic, render_answer, conversation_answer,
@@ -48,6 +49,15 @@ class AIMLNode(Node):
         startup_only = ParameterDescriptor(read_only=True)
         self.declare_parameter('index_dir', DEFAULT_INDEX_DIR, startup_only)
         self.declare_parameter('embedding_batch_size', 32, startup_only)
+        self.declare_parameter('engine_mode', 'legacy', startup_only)
+        self.declare_parameter('v2_model_dir', DEFAULT_MODEL_DIR, startup_only)
+        self.declare_parameter('v2_source_root', '~/qbo_ws/src', startup_only)
+        self.engine_mode = self.get_parameter('engine_mode').value
+        if self.engine_mode not in MODES:
+            raise ValueError("engine_mode must be legacy, shadow or v2")
+        self.runtime = self.shadow = None
+        self.v2_error = ""
+        self.v2_metrics = {}
         index_dir = self.get_parameter('index_dir').value
         if not index_dir.strip():
             raise ValueError("index_dir must not be empty")
@@ -69,53 +79,67 @@ class AIMLNode(Node):
             # 🔹 1️⃣ Charger modèles
             # ==============================
 
-            self.qa_loader = QALoader(
-                model_name=self.get_parameter('embed_model').get_parameter_value().string_value,
-                logger=self.get_logger(),
-                data_dir=DATA_DIR,
-                index_dir=str(self.store.root)
-            )
+            self.qa_loader = self.qa_diag = None
+            if self.engine_mode != "v2":
+                self.qa_loader = QALoader(
+                    model_name=self.get_parameter('embed_model').get_parameter_value().string_value,
+                    logger=self.get_logger(),
+                    data_dir=DATA_DIR,
+                    index_dir=str(self.store.root)
+                )
 
-            self.qa_diag = QALoader(
-                model_name=None,  # on partage le même modèle que qa_loader
-                logger=self.get_logger(),
-                data_dir=DATA_DIR,
-                index_dir=str(self.store.root)
-            )
-            self.qa_diag.share_embedding(self.qa_loader)
+                self.qa_diag = QALoader(
+                    model_name=None,  # on partage le même modèle que qa_loader
+                    logger=self.get_logger(),
+                    data_dir=DATA_DIR,
+                    index_dir=str(self.store.root)
+                )
+                self.qa_diag.share_embedding(self.qa_loader)
 
-            _enable_llm = self.get_parameter('enable_llm_rewrite').get_parameter_value().bool_value
-            self.llm_engine = LLMEngine(
-                model_name=GEN_MODEL_NAME,
-                logger=self.get_logger(),
-                enable=_enable_llm
-            )
+                _enable_llm = self.get_parameter('enable_llm_rewrite').get_parameter_value().bool_value
+                self.llm_engine = LLMEngine(
+                    model_name=GEN_MODEL_NAME,
+                    logger=self.get_logger(),
+                    enable=_enable_llm
+                )
 
-            self.enable_style_rewrite = _enable_llm
+                self.enable_style_rewrite = _enable_llm
 
-            # ==============================
-            # 🔹 2️⃣ Configuration seuils
-            # ==============================
+                # ==============================
+                # 🔹 2️⃣ Configuration seuils
+                # ==============================
 
-            self.THRESHOLDS = {
-                "listen":     self.get_parameter('threshold_listen').get_parameter_value().double_value,
-                "diagnostic": self.get_parameter('threshold_diagnostic').get_parameter_value().double_value,
-                "dialog":     self.get_parameter('threshold_dialog').get_parameter_value().double_value,
-            }
+                self.THRESHOLDS = {
+                    "listen":     self.get_parameter('threshold_listen').get_parameter_value().double_value,
+                    "diagnostic": self.get_parameter('threshold_diagnostic').get_parameter_value().double_value,
+                    "dialog":     self.get_parameter('threshold_dialog').get_parameter_value().double_value,
+                }
 
-            self.margin = self.get_parameter('threshold_margin').value
-            if not all(0.0 <= x <= 1.0 for x in (*self.THRESHOLDS.values(), self.margin)):
-                raise ValueError("AIML thresholds and margin must be in [0, 1]")
+                self.margin = self.get_parameter('threshold_margin').value
+                if not all(0.0 <= x <= 1.0 for x in (*self.THRESHOLDS.values(), self.margin)):
+                    raise ValueError("AIML thresholds and margin must be in [0, 1]")
 
-            # ==============================
-            # 🔹 3️⃣ Charger index RAG
-            # ==============================
+                # ==============================
+                # 🔹 3️⃣ Charger index RAG
+                # ==============================
 
-            try:
-                self._activate_bundle(self.store.load(self.qa_loader.signature, DATA_DIR))
-            except Exception as exc:
-                self.last_index_error = str(exc)
-                self.get_logger().warn(f"Indexes unavailable: {exc}; call /aiml/vectorize_index")
+                try:
+                    self._activate_bundle(self.store.load(self.qa_loader.signature, DATA_DIR))
+                except Exception as exc:
+                    self.last_index_error = str(exc)
+                    self.get_logger().warn(f"Indexes unavailable: {exc}; call /aiml/vectorize_index")
+
+            if self.engine_mode != "legacy":
+                try:
+                    self.runtime = RuntimeV2.load(
+                        package_share, self.get_parameter('v2_source_root').value,
+                        self.get_parameter('v2_model_dir').value, self.batch_size)
+                    if self.engine_mode == "shadow":
+                        self.shadow = ShadowEvaluator(self.runtime)
+                    self.get_logger().info("AIML V2 ready")
+                except Exception as exc:
+                    self.v2_error = str(exc)
+                    self.get_logger().error(f"AIML V2 unavailable: {exc}")
 
             # ==============================
             # 🔹 4️⃣ Service de vectorisation à la demande
@@ -140,7 +164,9 @@ class AIMLNode(Node):
             self.diag_pub = self.create_publisher(DiagnosticArray, '/diagnostics', 10)
             self.diag_timer = self.create_timer(1.0, self.publish_diagnostics)
             self.publish_diagnostics()
-            if self.bundle is not None:
+            if self.engine_mode == "v2":
+                self.get_logger().info("AIML V2 service ready" if self.runtime else "AIML V2 service unavailable")
+            elif self.bundle is not None:
                 self.get_logger().info(f"✅ AIML prêt. Generation {self.bundle.generation}")
             else:
                 self.get_logger().warn("AIML services available; knowledge indexes unavailable.")
@@ -161,7 +187,11 @@ class AIMLNode(Node):
         self.bundle = bundle
 
     def publish_diagnostics(self):
-        if self.rebuilding:
+        mode = getattr(self, "engine_mode", "legacy")
+        if mode == "v2":
+            level, message, state = ((0, "OK", "READY") if self.runtime else
+                                     (2, "V2 engine unavailable", "UNAVAILABLE"))
+        elif self.rebuilding:
             level, message, state = 1, "Index rebuild in progress", "REBUILDING"
         elif self.bundle is None:
             level, message, state = 2, "Knowledge indexes unavailable", "UNAVAILABLE"
@@ -174,12 +204,13 @@ class AIMLNode(Node):
         status = DiagnosticStatus(level=bytes((level,)), name="qbo_aiml: AIML Status",
                                   message=message, hardware_id="AIML")
         for key, value in (
-            ("Engine", "E5 / FAISS"), ("Embedding model", self.qa_loader.model_name),
+            ("Engine", "Multilingual E5 / V2" if mode == "v2" else "E5 / FAISS"),
+            ("Embedding model", "intfloat/multilingual-e5-small" if mode == "v2" else self.qa_loader.model_name),
             ("Index directory", self.store.root),
             ("State", state), ("Index ready", self.bundle is not None),
             ("Generation", self.bundle.generation if self.bundle else "None"),
-            ("Main variants", len(self.qa_loader.qa_pairs)),
-            ("Diagnostic variants", len(self.qa_diag.qa_pairs)),
+            ("Main variants", len(self.qa_loader.qa_pairs) if self.qa_loader else 0),
+            ("Diagnostic variants", len(self.qa_diag.qa_pairs) if self.qa_diag else 0),
             ("Embedding batch size", self.batch_size),
             ("Rebuilds", self.rebuild_count), ("Rebuild failures", self.rebuild_failures),
             ("Last rebuild s", round(self.last_rebuild_s, 3)),
@@ -187,9 +218,33 @@ class AIMLNode(Node):
         ):
             status.values.append(KeyValue(key=key, value=str(value)))
         msg.status.append(status)
+        if mode != "legacy":
+            candidate = DiagnosticStatus(level=bytes((0 if self.runtime else 2,)),
+                name="qbo_aiml: AIML V2 Status",
+                message="OK" if self.runtime else "V2 engine unavailable", hardware_id="AIML")
+            values = {"Mode": mode, "Ready": self.runtime is not None,
+                      "Last startup error": self.v2_error or "None"}
+            if self.runtime:
+                metrics = self.runtime.metrics()
+                if metrics is not None:
+                    self.v2_metrics = metrics
+                values.update(self.v2_metrics)
+                values["Metrics busy"] = metrics is None
+                if self.v2_metrics.get("last_error", "None") != "None":
+                    candidate.level = bytes((1,))
+                    candidate.message = "V2 request processing error"
+            if self.shadow:
+                values.update({"Shadow " + k: v for k, v in self.shadow.metrics().items()})
+            for key, value in values.items():
+                candidate.values.append(KeyValue(key=key, value=str(value)))
+            msg.status.append(candidate)
         self.diag_pub.publish(msg)
 
     def vectorize_callback(self, request, response):
+        if getattr(self, "engine_mode", "legacy") == "v2":
+            response.success = False
+            response.message = "Legacy vectorization disabled in V2 mode"
+            return response
         # Both services use the default mutually exclusive callback group.
         # Publish state transitions even while the synchronous build occupies the executor.
         self.rebuilding = True
@@ -222,6 +277,25 @@ class AIMLNode(Node):
     # SERVICE GENERATION DE TEXTE
     # ==============================
     def generate_text_callback(self, request, response):
+        mode = getattr(self, "engine_mode", "legacy")
+        if mode == "v2":
+            response.success, response.response_text = False, ""
+            if self.runtime:
+                reply = self.runtime.handle(request.type, request.text, request.context_json)
+                response.success, response.response_text = reply.success, reply.response_text
+            return response
+        response = self._legacy_generate_text_callback(request, response)
+        if mode == "shadow" and self.shadow:
+            self.shadow.submit(request.type, request.text, request.context_json,
+                               response.success, response.response_text)
+        return response
+
+    def destroy_node(self):
+        if getattr(self, "shadow", None):
+            self.shadow.close()
+        return super().destroy_node()
+
+    def _legacy_generate_text_callback(self, request, response):
         response.success = False
         response.response_text = ""
         if self.bundle is None or request.type not in ("conversation", "diagnostic"):
