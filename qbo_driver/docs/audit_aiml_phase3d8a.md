@@ -1,6 +1,6 @@
 # Audit AIML — phase 3D.8A : basculement opérationnel vers V2
 
-**22 décembre 2026 — candidat à valider sur Qbo.**
+**22 décembre 2026 — validé sur Qbo par Sylvain.**
 Base : PR #29, phase 3D.7B validée (341 tests, 1 943 cas de frontière,
 90 appels ROS, mesures de latence documentées). Aucun changement SBE,
 interfaces ROS, environnement Python, modèle, index persistant ou
@@ -189,3 +189,13 @@ fraîcheur des données, diagnostics groupés), puis essai conjoint avec
 Listen/TTS. La suppression des chemins legacy intervient après cette
 validation ; les modèles et index sur le robot ne sont jamais supprimés
 automatiquement. Aucune modification du SBE ni du venv dans ce lot.
+
+## Clôture matérielle — 22 décembre 2026
+
+- 353/353 tests réussis sur Qbo. Benchmark 1 943/1 943, zéro erreur interne, 455 inférences et 1 488 chemins sans inférence. Les 1 943 résultats hors temps sont identiques au rapport 3D.7B.
+- Rapport aiml_phase3d8a.json SHA256 : 54167eaa932a218800bcf22c8dd2ea152fddb2e4356224b1b3acbf021628bdcf. Le champ phase reste 3D.7B (runner inchangé).
+- Latence benchmark moyenne 41,32 ms ; sans inférence 0,099 ms (p95 0,132 ms), sémantique 176,13 ms (p95 203,17 ms). RSS de pic 1 549 MiB.
+- ROS réel : mode v2 par défaut, statut unique READY, banque 688 passages, 30 demandes, 10 inférences, 20 sans, 5 rejets attendus, zéro erreur interne, moyenne interne 43,82 ms, maximum 178,25 ms. Démarrage environ 12 s. Vectorisation historique explicitement rejetée.
+- Modèle absent : ERROR/UNAVAILABLE, service joignable, success=False et texte vide, aucun fallback legacy. Essai confirmé par les logs et diagnostics transmis ; fichier JSON du probe ROS non transmis.
+
+Validation matérielle acceptée ; fusion autorisée par Sylvain. Le SBE reste hors périmètre et aucune modification du venv n'est nécessaire.
