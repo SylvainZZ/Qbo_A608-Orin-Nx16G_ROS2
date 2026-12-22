@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "identity_aliases": [
+    "Quel prénom portes-tu ?",
+    "Comment dois-je t’appeler ?",
+    "Comment te nommes-tu ?"
+  ],
+  "missing_reads": {
+    "battery.voltage": "Je ne dispose pas actuellement de la tension de ma batterie.",
+    "battery.nominal_voltage": "Je ne dispose pas de la tension nominale de ma batterie.",
+    "battery.capacity": "Je ne dispose pas de la capacité nominale de ma batterie.",
+    "battery.type": "Je ne dispose pas de la technologie de ma batterie.",
+    "battery.external_power": "Je ne peux pas vérifier actuellement si je suis alimenté par le secteur.",
+    "battery.charge_mode": "Je ne dispose pas actuellement de mon mode de charge.",
+    "battery.extras": "Je ne dispose pas de la puissance additionnelle estimée de mes accessoires.",
+    "orin.cpu_temp": "Je ne dispose pas actuellement de la température de mon processeur.",
+    "orin.gpu_temp": "Je ne dispose pas actuellement de la température de mon processeur graphique.",
+    "orin.ram": "Je ne dispose pas actuellement du taux d’utilisation de ma mémoire vive.",
+    "orin.cpu": "Je ne dispose pas actuellement de la charge de mon processeur.",
+    "orin.gpu": "Je ne dispose pas actuellement de la charge de mon processeur graphique.",
+    "orin.power": "Je ne dispose pas actuellement de la puissance consommée par mon Orin.",
+    "orin.fan_rpm": "Je ne dispose pas actuellement de la vitesse de mon ventilateur.",
+    "base.x": "Je ne dispose pas actuellement de ma position X dans le repère odométrique.",
+    "base.speed": "Je ne dispose pas actuellement de ma vitesse de déplacement.",
+    "base.angular_speed": "Je ne dispose pas actuellement de ma vitesse de rotation.",
+    "head.pan.temperature": "Je ne dispose pas actuellement de la température du moteur horizontal de ma tête.",
+    "head.pan.voltage": "Je ne dispose pas actuellement de la tension du moteur horizontal de ma tête.",
+    "head.pan.position": "Je ne dispose pas actuellement de la position angulaire du moteur horizontal de ma tête.",
+    "head.pan.torque": "Je ne peux pas vérifier actuellement si le couple du moteur horizontal de ma tête est activé.",
+    "head.tilt.temperature": "Je ne dispose pas actuellement de la température du moteur vertical de ma tête.",
+    "head.tilt.voltage": "Je ne dispose pas actuellement de la tension du moteur vertical de ma tête.",
+    "head.tilt.position": "Je ne dispose pas actuellement de la position angulaire du moteur vertical de ma tête.",
+    "head.tilt.torque": "Je ne peux pas vérifier actuellement si le couple du moteur vertical de ma tête est activé.",
+    "range.front_left": "Je ne dispose pas actuellement de la distance mesurée par mon capteur avant gauche.",
+    "range.front_right": "Je ne dispose pas actuellement de la distance mesurée par mon capteur avant droit.",
+    "range.floor": "Je ne dispose pas actuellement de la distance mesurée par mon capteur de sol."
+  }
+}
