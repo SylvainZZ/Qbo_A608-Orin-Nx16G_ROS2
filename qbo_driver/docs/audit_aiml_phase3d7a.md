@@ -171,3 +171,22 @@ candidat. Validation utilisateur et rapport réel nécessaires avant fusion.
   et mémoire des deux moteurs, comportement en cas de modèle absent.
 - Fournisseur de mesures de confiance et contrat de diagnostics par lot à
   étudier séparément ; aucune modification du SBE à ce stade.
+
+## Clôture — validation Qbo le 22 décembre 2026
+
+Rapport aiml_phase3d7a.json, SHA-256
+`026fb17c0ca4c90d8a0d8c85c1de8f3ec867da62f4abfd81d31340b096c2f8ad`.
+333/333 tests unitaires confirmés par Sylvain ; 1574/1574 internes,
+1462/1462 frontière historique, 464/464 sémantiques et 17/17 sondes
+de frontière (1943/1943). 112 non représentables comme prévu.
+Les trois écarts du rejeu local tronqué disparaissent. safety_gate,
+unchanged et reference_bank_matches sont true. Génération
+3743a7a246534050a1d29ca3c0fb1231, banque 688 passages inchangées.
+CPU : chargement 2,519 s, banque 6,387 s, 453 requêtes distinctes,
+moyenne encodage 145,9 ms, max 225,0 ms, pic RSS 1554,8 Mio.
+98 abstentions de catégorie diagnostic_text sont intentionnelles :
+messages isolés reçus comme utterances (92 historiques, 6 sémantiques).
+Les diagnostics structurés reconnus produisent une formulation, les
+inconnus sont silencieux via GenerateText. Validation de fusion par
+Sylvain ; priorité à la latence de réponse pour l'intégration suivante,
+sans modifier les environnements ni le SBE.
