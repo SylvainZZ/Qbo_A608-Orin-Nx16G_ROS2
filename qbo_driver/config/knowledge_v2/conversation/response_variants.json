@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "response_sha256": "8e9b6697be69b6b86e1e9fee85cac8bbc1ad7f3848b928495eb38222e8a6b470",
+  "response_sha256": "78efc731c97a52d2b9d220ee040d8bd96e7bd9cfce38536b7f0871497fc92edd",
   "review": {
     "conversation.identity": {
       "cycle": true,
@@ -35,16 +35,16 @@
       "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
     },
     "conversation.joke": {
-      "cycle": false,
-      "reason": "Ponctuation et fluidité TTS de la variante à reprendre."
+      "cycle": true,
+      "reason": "Variante revue en 3D.9, même intention, mêmes réserves, aucune capacité nouvelle ni promesse."
     },
     "conversation.joke_again": {
-      "cycle": false,
-      "reason": "Ponctuation et fluidité TTS de la variante à reprendre."
+      "cycle": true,
+      "reason": "Variante revue en 3D.9, même intention, mêmes réserves, aucune capacité nouvelle ni promesse."
     },
     "conversation.day_activity": {
-      "cycle": false,
-      "reason": "La variante ne précise pas absence de journal des activités."
+      "cycle": true,
+      "reason": "Variante revue en 3D.9, même intention, mêmes réserves, aucune capacité nouvelle ni promesse."
     },
     "conversation.weather": {
       "cycle": true,
@@ -59,8 +59,8 @@
       "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
     },
     "conversation.day_night": {
-      "cycle": false,
-      "reason": "La variante ne rappelle pas absence de préférence réelle."
+      "cycle": true,
+      "reason": "Variante revue en 3D.9, même intention, mêmes réserves, aucune capacité nouvelle ni promesse."
     },
     "conversation.happiness": {
       "cycle": true,
@@ -95,8 +95,8 @@
       "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
     },
     "conversation.riddle": {
-      "cycle": false,
-      "reason": "La variante ne donne pas une devinette effective."
+      "cycle": true,
+      "reason": "Variante revue en 3D.9, même intention, mêmes réserves, aucune capacité nouvelle ni promesse."
     },
     "conversation.singing": {
       "cycle": true,
@@ -119,12 +119,12 @@
       "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
     },
     "conversation.pride": {
-      "cycle": false,
-      "reason": "La variante ne rappelle pas absence de fierté humaine."
+      "cycle": true,
+      "reason": "Variante revue en 3D.9, même intention, mêmes réserves, aucune capacité nouvelle ni promesse."
     },
     "conversation.learning": {
-      "cycle": false,
-      "reason": "La variante est moins explicite sur absence apprentissage automatique."
+      "cycle": true,
+      "reason": "Variante revue en 3D.9, même intention, mêmes réserves, aucune capacité nouvelle ni promesse."
     },
     "conversation.listen_speak": {
       "cycle": true,
@@ -139,8 +139,8 @@
       "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
     },
     "conversation.evening_activity": {
-      "cycle": false,
-      "reason": "La variante ne précise pas absence de routine confirmée."
+      "cycle": true,
+      "reason": "Variante revue en 3D.9, même intention, mêmes réserves, aucune capacité nouvelle ni promesse."
     },
     "conversation.coffee": {
       "cycle": true,
@@ -167,8 +167,8 @@
       "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
     },
     "conversation.temperament": {
-      "cycle": false,
-      "reason": "La variante affirme une adaptation du ton non vérifiée."
+      "cycle": true,
+      "reason": "Variante revue en 3D.9, même intention, mêmes réserves, aucune capacité nouvelle ni promesse."
     },
     "conversation.humor": {
       "cycle": true,
@@ -191,8 +191,8 @@
       "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
     },
     "conversation.fallibility": {
-      "cycle": false,
-      "reason": "La variante promet une correction non garantie."
+      "cycle": true,
+      "reason": "Variante revue en 3D.9, même intention, mêmes réserves, aucune capacité nouvelle ni promesse."
     },
     "conversation.privacy": {
       "cycle": true,
@@ -220,7 +220,7 @@
     },
     "conversation.motto": {
       "cycle": false,
-      "reason": "Ponctuation de la formulation canonique à reprendre séparément."
+      "reason": "Conserver la formulation canonique historique, contenant une ponctuation à reprendre après qualification vocale."
     },
     "conversation.progress": {
       "cycle": true,
@@ -247,8 +247,8 @@
       "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
     },
     "conversation.vision": {
-      "cycle": false,
-      "reason": "La formulation canonique explicite mieux absence de confirmation état."
+      "cycle": true,
+      "reason": "Variante revue en 3D.9, même intention, mêmes réserves, aucune capacité nouvelle ni promesse."
     },
     "conversation.curiosity": {
       "cycle": true,
@@ -284,7 +284,7 @@
     },
     "conversation.talkativeness": {
       "cycle": false,
-      "reason": "La formulation canonique reste la référence avant audit des capacités."
+      "reason": "Conserver la référence historique, adaptation dynamique de la longueur non qualifiée."
     },
     "conversation.calm": {
       "cycle": true,
@@ -308,7 +308,7 @@
     },
     "conversation.imagination": {
       "cycle": false,
-      "reason": "Les capacités de création libre restent à qualifier."
+      "reason": "Conserver la référence historique, capacité de création libre non qualifiée."
     },
     "conversation.human_observation": {
       "cycle": true,
@@ -319,20 +319,20 @@
       "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
     },
     "conversation.shyness": {
-      "cycle": false,
-      "reason": "La variante ne rappelle pas absence de timidité humaine."
+      "cycle": true,
+      "reason": "Variante revue en 3D.9, même intention, mêmes réserves, aucune capacité nouvelle ni promesse."
     },
     "conversation.guess": {
-      "cycle": false,
-      "reason": "La variante ne rappelle pas la possibilité erreur."
+      "cycle": true,
+      "reason": "Variante revue en 3D.9, même intention, mêmes réserves, aucune capacité nouvelle ni promesse."
     },
     "conversation.home_preference": {
-      "cycle": false,
-      "reason": "La variante change le sujet de la préférence vers le confort."
+      "cycle": true,
+      "reason": "Variante revue en 3D.9, même intention, mêmes réserves, aucune capacité nouvelle ni promesse."
     },
     "conversation.daytime": {
-      "cycle": false,
-      "reason": "La variante ne répond pas directement à la préférence horaire."
+      "cycle": true,
+      "reason": "Variante revue en 3D.9, même intention, mêmes réserves, aucune capacité nouvelle ni promesse."
     },
     "conversation.attention": {
       "cycle": true,
@@ -347,8 +347,8 @@
       "reason": "Deux formulations statiques compatibles avec le rôle et les limites du robot."
     },
     "conversation.animal_observation": {
-      "cycle": false,
-      "reason": "La variante ne précise pas absence de confirmation actuelle."
+      "cycle": true,
+      "reason": "Variante revue en 3D.9, même intention, mêmes réserves, aucune capacité nouvelle ni promesse."
     },
     "conversation.questions": {
       "cycle": true,

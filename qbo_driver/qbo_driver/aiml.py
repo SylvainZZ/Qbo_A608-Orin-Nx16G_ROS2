@@ -52,9 +52,9 @@ class AIMLNode(Node):
         self.declare_parameter('engine_mode', DEFAULT_MODE, startup_only)
         self.declare_parameter('v2_model_dir', DEFAULT_MODEL_DIR, startup_only)
         self.declare_parameter('v2_source_root', '~/qbo_ws/src', startup_only)
-        self.declare_parameter("v2_response_policy", "fixed", startup_only)
-        response_policy = self.get_parameter("v2_response_policy").value
         self.engine_mode = self.get_parameter('engine_mode').value
+        self.declare_parameter("v2_response_policy", "cycle" if self.engine_mode == "v2" else "fixed", startup_only)
+        response_policy = self.get_parameter("v2_response_policy").value
         if self.engine_mode not in MODES:
             raise ValueError("engine_mode must be legacy, shadow or v2")
         if response_policy not in ("fixed", "cycle") or (self.engine_mode != "v2" and response_policy != "fixed"):
