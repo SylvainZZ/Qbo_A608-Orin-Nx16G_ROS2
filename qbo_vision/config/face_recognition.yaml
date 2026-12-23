@@ -3,6 +3,9 @@ qbo_face_recognition:
     # Empty: installed SFace model (package share)
     sface_model: ""
 
+    # Diagnostic-only input contract: no model, database, inference or enrollment
+    input_audit_only: false
+
     # Time in seconds before re-processing the same face_id
     recognition_cache_time: 3.0
 

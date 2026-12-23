@@ -9,9 +9,8 @@
 #include <qbo_msgs/srv/start_enroll_person.hpp>
 #include <qbo_msgs/srv/list_persons.hpp>
 #include <qbo_msgs/srv/remove_person.hpp>
-#include <message_filters/subscriber.h>
-#include <message_filters/sync_policies/approximate_time.h>
-#include <message_filters/synchronizer.h>
+#include "face_recognition_input.hpp"
+#include <chrono>
 #include <diagnostic_updater/diagnostic_updater.hpp>
 #include <diagnostic_updater/publisher.hpp>
 
@@ -50,14 +49,26 @@ private:
     float calculateAverageSimilarity(const std::vector<cv::Mat> & embeddings);
     float calculateMinSimilarity(const cv::Mat & new_embedding, const std::vector<cv::Mat> & existing);
 
-    message_filters::Subscriber<sensor_msgs::msg::Image> image_sub_;
-    message_filters::Subscriber<qbo_msgs::msg::FaceObservation> face_sub_;
-
-    typedef message_filters::sync_policies::ApproximateTime<
-        sensor_msgs::msg::Image,
-        qbo_msgs::msg::FaceObservation> SyncPolicy;
-
-    std::shared_ptr<message_filters::Synchronizer<SyncPolicy>> sync_;
+    using ImagePtr = sensor_msgs::msg::Image::ConstSharedPtr;
+    using FacePtr = qbo_msgs::msg::FaceObservation::ConstSharedPtr;
+    rclcpp::Subscription<sensor_msgs::msg::Image>::SharedPtr image_sub_;
+    rclcpp::Subscription<qbo_msgs::msg::FaceObservation>::SharedPtr face_sub_;
+    rclcpp::TimerBase::SharedPtr input_timer_;
+    qbo_vision::RecognitionPairBuffer<ImagePtr, FacePtr> input_buffer_;
+    void receiveImage(ImagePtr image);
+    void receiveFace(FacePtr face);
+    void resetInput(bool clear_images);
+    void checkInputTimeout();
+    bool input_audit_only_{false};
+    uint32_t active_face_{0}, active_track_{0};
+    std::string active_frame_;
+    uint32_t active_width_{0}, active_height_{0};
+    int64_t last_image_stamp_{0}, last_face_stamp_{0}, invalid_before_{0};
+    std::chrono::steady_clock::time_point last_track_arrival_{};
+    uint64_t images_received_{0}, image_rejections_{0}, observations_received_{0},
+        observation_rejections_{0}, kcf_only_{0}, idle_observations_{0},
+        pair_rejections_{0}, pairs_accepted_{0}, pending_replaced_{0},
+        input_resets_{0}, input_timeouts_{0}, inference_attempts_{0}, inference_errors_{0};
 
     std::unordered_map<uint32_t, rclcpp::Time> recognition_cache_;
 

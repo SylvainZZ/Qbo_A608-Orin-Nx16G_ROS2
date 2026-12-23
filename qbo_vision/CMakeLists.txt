@@ -225,6 +225,11 @@ if(BUILD_TESTING)
   ament_target_dependencies(test_face_private_database rclcpp)
   target_link_libraries(test_face_private_database ${OpenCV_LIBRARIES} yaml-cpp)
   add_test(NAME test_face_private_database COMMAND test_face_private_database)
+  add_executable(test_face_recognition_input test/test_face_recognition_input.cpp)
+  target_include_directories(test_face_recognition_input PRIVATE include)
+  target_compile_features(test_face_recognition_input PRIVATE cxx_std_17)
+  target_compile_options(test_face_recognition_input PRIVATE -UNDEBUG)
+  add_test(NAME test_face_recognition_input COMMAND test_face_recognition_input)
   find_package(ament_lint_auto REQUIRED)
   # the following line skips the linter which checks for copyrights
   # comment the line when a copyright and license is added to all source files
