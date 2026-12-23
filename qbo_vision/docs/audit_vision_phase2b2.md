@@ -143,3 +143,17 @@ maintien combiné, absence de répétition et arrêt final. Le rapport affiche
 nombre commandes pan, première/max vitesse et min intervalle. Si une
 assertion temporelle échoue, relever le résultat sans relâcher les
 contraintes. Aucun mouvement physique dans le domaine de test.
+
+## Validation Jetson — 23 décembre 2026
+
+Six exécutables CTest réussis et 59/59 contrôles ROS (48 régression,
+11 mouvement). Profil synthétique : huit commandes pan, première/max
+0.080/0.218 rad/s, intervalle minimal 99.30 ms. Diagnostic final :
+197 observations acceptées, 18 rejetées volontairement, 90 ticks,
+92 observations limitées en cadence, zéro gap de contrôle, quatre
+maintiens individuels, 19 maintiens comptabilisés, trois indisponibilités
+de maintien dans les scénarios feedback invalide. Deux arrêts base
+simulés. Axes idle, vitesses demandées nulles, aucune possession
+d'actionneur, capacités désactivées. Gains d'essai 0.4/0.5 s^-1.
+Phase 2B.2 validée logiciellement; pas de mesure mécanique.
+Suite : [phase 2B.3](audit_vision_phase2b3.md).
