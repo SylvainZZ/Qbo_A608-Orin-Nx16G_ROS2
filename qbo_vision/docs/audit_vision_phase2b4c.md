@@ -115,3 +115,48 @@ Si réserve sur décrochage à mouvement rapide, documenter
 domaine d'usage et traiter une poursuite plus sportive plus
 tard seulement si nécessaire; ne pas prolonger l'audit
 par une recherche de performance maximale non requise.
+
+## Clôture de la phase 2B — 23 décembre 2026
+
+Validation physique par l'opérateur sur Orin NX / Humble :
+7 tests C++, 71 vérifications ROS follower (2B.4B), 28 tests
+Python (2B.4C) et 11 vérifications ROS tracker (2A), cumul de
+campagnes distinctes. Essai F : 40.006 s, contrat PASS et
+trace complète, 889 observations TRACKING, aucune perte
+tracker, 606 feedbacks, 377 commandes tête (75 combinées),
+aucune commande base ni consigne hors limites.
+
+- Latence observation médiane/max : 69.16/136.46 ms.
+- Deux timeouts follower avec reprise sur observation fraîche ;
+  quatre gaps d'arrivée >200 ms. Pas de défaut persistant.
+- Pan/Tilt : vitesse maximale commandée 0.300/0.166 rad/s ;
+  maximum des vitesses moyennées 0.290/0.174 rad/s.
+  Pics instantanés Pan jusqu'à 0.325 rad/s distincts des
+  moyennes. WARN position transitoires, retour OK au dernier
+  diagnostic moteur. Aucun défaut registre ou latched.
+- Tilt mesuré min -0.480647 rad, dépassement de 0.000647 rad
+  dans la tolérance feedback du banc (0.01 rad).
+- Erreur optique finale Pan/Tilt : +1.45/-1.09 degrés ;
+  dernier feedback vitesse nulle sur les deux axes. La trace
+  ne couvre pas une immobilité prolongée après désactivation.
+- Ressenti opérateur très satisfaisant ; réserve sur poursuite
+  rapide et variations d'éclairage en usage réel.
+
+**Décision : audit Face Tracker / Face Follower clos avec
+réserves d'usage.** Aucun changement de gains ou limites,
+pas de nouveau test physique systématique. Le profil
+`face_follower_fluidity_candidate.yaml` devient le profil de
+référence qualifié pour le suivi tête seul, à sélectionner
+explicitement avec activation contrôlée, limites driver
+0.30 rad/s et base/scan désactivés. Ne pas substituer
+automatiquement ce fichier au profil de production
+`face_follower.yaml` : plages, vitesse et activation diffèrent.
+La loi de fluidité reste opt-in ; son activation en production
+sera une décision d'intégration distincte. Ne pas augmenter
+les limites mécaniques à partir de ces mesures.
+
+Conserver l'overlay usb_cam validé ; aucune modification SBE,
+environnement AIML ou driver Dynamixel. La suite concerne
+la séparation des données personnelles et la reconnaissance,
+sur une nouvelle branche. Ne pas publier la trace physique
+brute ni les données nominatives.
