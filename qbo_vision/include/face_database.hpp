@@ -3,7 +3,7 @@
 
 #include <string>
 #include "face_private_storage.hpp"
-#include "face_identity_audit.hpp"
+#include "face_identity_state.hpp"
 #include <vector>
 #include <opencv2/opencv.hpp>
 #include <rclcpp/rclcpp.hpp>
@@ -42,6 +42,8 @@ public:
     std::vector<std::string> getPersonNames() const;
     size_t embeddingCount() const { return database_.size(); }
     qbo_vision::IdentityAuditReport auditIdentity() const;
+    qbo_vision::IdentityMatch matchIdentity(const cv::Mat &embedding,
+        double threshold, double margin) const;
 
 private:
 

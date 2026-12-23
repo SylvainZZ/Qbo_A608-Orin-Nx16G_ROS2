@@ -261,3 +261,35 @@ qbo_vision::IdentityAuditReport FaceDatabase::auditIdentity() const
     }
     return qbo_vision::audit_identity_samples(samples);
 }
+
+qbo_vision::IdentityMatch FaceDatabase::matchIdentity(
+    const cv::Mat &embedding, double threshold, double margin) const
+{
+    using namespace qbo_vision;
+    IdentityMatch result;
+    if (!valid_embedding(embedding)) return result;
+    IdentityVector probe{};
+    std::copy_n(embedding.ptr<float>(),probe.size(),probe.begin());
+    if (!valid_embedding_values(probe.data(),probe.size())) return result;
+    std::map<std::string,std::size_t> groups;
+    std::vector<std::string> names;
+    std::map<std::size_t,std::vector<double>> scores;
+    for (const auto &entry:database_) {
+        if (!valid_embedding(entry.embedding)) return {};
+        IdentityVector reference{};
+        std::copy_n(entry.embedding.ptr<float>(),reference.size(),reference.begin());
+        if (!valid_embedding_values(reference.data(),reference.size())) return {};
+        const auto group=groups.emplace(entry.name,groups.size());
+        if (group.second) names.push_back(entry.name);
+        scores[group.first->second].push_back(identity_cosine(probe,reference));
+    }
+    const auto ranked=identity_rank(std::move(scores),IdentityAggregation::Maximum);
+    result.decision=identity_decide(ranked,threshold,margin);
+    if (!ranked.empty()) {
+        result.score=ranked.front().score;
+        result.has_runner=ranked.size()>1;
+        if (result.has_runner) result.margin=ranked[0].score-ranked[1].score;
+        if (result.decision==IdentityDecision::Accepted) result.name=names.at(ranked[0].group);
+    }
+    return result;
+}

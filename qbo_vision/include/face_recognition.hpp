@@ -78,15 +78,20 @@ private:
         pair_rejections_{0}, pairs_accepted_{0}, pending_replaced_{0},
         input_resets_{0}, input_timeouts_{0}, inference_attempts_{0}, inference_errors_{0};
 
-    std::unordered_map<uint32_t, rclcpp::Time> recognition_cache_;
+    qbo_vision::IdentityConfirmation identity_;
+    std::chrono::steady_clock::time_point last_recognition_attempt_{};
+    double min_identity_margin_{0.10}, identity_max_gap_s_{1.2};
+    uint64_t identity_revocations_{}, identity_expirations_{}, identity_ambiguous_{},
+        identity_below_{}, identity_no_candidate_{}, recognition_rate_skips_{};
+    void invalidateIdentity(bool no_face = false);
+    void publishIdentityRevocation();
+
 
     rclcpp::Publisher<qbo_msgs::msg::FaceRecognitionResult>::SharedPtr result_pub_;
     rclcpp::Publisher<qbo_msgs::msg::EnrollmentProgress>::SharedPtr enrollment_progress_pub_;
-    rclcpp::Time last_recognition_time_;
 
     cv::Ptr<cv::FaceRecognizerSF> recognizer_;
 
-    double recognition_cache_time_;
     double min_quality_threshold_;
     double min_similarity_threshold_;
     int min_samples_for_publication_;
@@ -113,16 +118,10 @@ private:
     bool storage_ready_{false};
     bool privateStorageReady();
 
-    std::unordered_map<uint32_t, std::deque<std::string>> identity_history_;
-
-    int identity_window_;
 
     // Diagnostics
     diagnostic_updater::Updater diagnostic_updater_;
-    std::unordered_map<std::string, rclcpp::Time> last_positive_recognition_;
     rclcpp::Time last_face_seen_;
-    std::string current_face_name_;
-    float current_face_similarity_;
     bool current_face_present_;
     bool model_loaded_;
 

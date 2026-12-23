@@ -95,4 +95,36 @@ restent dans le stockage privé et ne doivent pas être envoyés.
 Une validation indépendante et temporelle, avec consentement des
 participants, sera nécessaire avant de retenir un réglage.
 
-**État : implémentation du banc, en attente des résultats Qbo.**
+
+
+## Résultats Qbo — validation
+
+13 tests C++, 56 Python validés. Rapport intégral des 41 politiques obtenu
+sur 2 identités, 30 empreintes : aucun doublon exact intra/inter-identité,
+30 essais connus évaluables et 30 pseudo-inconnus avec un seul candidat.
+
+| Politique (seuil / marge) | Correct / erroné / abstention | Pseudo-inconnus acceptés |
+| --- | --- | --- |
+| Legacy 0,45 / 0 | 26 / 0 / 4 | 0/30 |
+| Max 0,35 / 0,10 | 28 / 0 / 2 | 11/30 |
+| Max 0,45 / 0,10 | 26 / 0 / 4 | 0/30 |
+| Max 0,55 / 0,10 | 23 / 0 / 7 | 0/30 |
+| Max 0,65 / 0,10 | 19 / 0 / 11 | 0/30 |
+| Max 0,75 / 0,10 | 15 / 0 / 15 | 0/30 |
+| Top3 0,45 / 0,10 | 25 / 0 / 5 | 0/30 |
+
+Max : genuine min/médiane/max 0,2400/0,7545/0,9068;
+imposteur 0,2160/0,3252/0,3997; écart genuine-imposteur
+0,0019/0,3969/0,5662. Top3 : genuine médian 0,5893, imposteur
+médian 0,2953, écart médian 0,3019. Tous les cas connus ont une
+marge genuine positive, mais certaines empreintes sont faibles.
+Aucune confusion mesurée dans ces folds; l'ancien vote temporel
+reste une hypothèse non démontrée pour les confusions historiques.
+
+**Décision validée :** maximum par personne, seuil strict 0,45,
+marge 0,10 (égalité numérique rejetée) comme politique candidate
+3B.4. Ne pas réenrôler ni changer les empreintes. Trois confirmations
+consécutives à tester; validation indépendante réelle à venir
+en 3B.5. Le pseudo-inconnu à deux identités ne teste pas la marge.
+
+**État final : phase 3B.3 validée.**

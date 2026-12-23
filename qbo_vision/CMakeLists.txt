@@ -253,6 +253,11 @@ if(BUILD_TESTING)
   target_compile_features(test_face_identity_audit PRIVATE cxx_std_17)
   target_compile_options(test_face_identity_audit PRIVATE -UNDEBUG)
   add_test(NAME test_face_identity_audit COMMAND test_face_identity_audit)
+  add_executable(test_face_identity_state test/test_face_identity_state.cpp)
+  target_include_directories(test_face_identity_state PRIVATE include)
+  target_compile_features(test_face_identity_state PRIVATE cxx_std_17)
+  target_compile_options(test_face_identity_state PRIVATE -UNDEBUG)
+  add_test(NAME test_face_identity_state COMMAND test_face_identity_state)
   find_package(ament_lint_auto REQUIRED)
   # the following line skips the linter which checks for copyrights
   # comment the line when a copyright and license is added to all source files
