@@ -1,13 +1,13 @@
 qbo_face_recognition:
   ros__parameters:
-    # Path to SFace recognition model
-    sface_model: "/home/qbo-v2/qbo_ws/src/qbo_vision/config/models/face_recognition_sface_2021dec.onnx"
+    # Empty: installed SFace model (package share)
+    sface_model: ""
 
     # Time in seconds before re-processing the same face_id
     recognition_cache_time: 3.0
 
-    # Directory where face database and embeddings are stored
-    faces_path: "/home/qbo-v2/qbo_ws/src/qbo_vision/faces"
+    # Empty: effective user home/qbo_private/vision/faces; no fallback
+    faces_path: ""
 
     # Number of embedding samples to collect during enrollment
     # AUGMENTÉ de 5 à 10 pour avoir plus de variété et robustesse
@@ -27,4 +27,5 @@ qbo_face_recognition:
 
     # Size of identity history window for majority vote (smoothing)
     identity_window: 7              # AUGMENTÉ de 5 à 7 pour plus de lissage
+
 
