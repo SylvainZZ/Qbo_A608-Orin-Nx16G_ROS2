@@ -200,6 +200,10 @@ if(BUILD_TESTING)
   target_include_directories(test_face_follower_contract PRIVATE include)
   target_compile_features(test_face_follower_contract PRIVATE cxx_std_17)
   add_test(NAME test_face_follower_contract COMMAND test_face_follower_contract)
+  add_executable(test_face_head_motion test/test_face_head_motion.cpp)
+  target_include_directories(test_face_head_motion PRIVATE include)
+  target_compile_features(test_face_head_motion PRIVATE cxx_std_17)
+  add_test(NAME test_face_head_motion COMMAND test_face_head_motion)
   find_package(ament_lint_auto REQUIRED)
   # the following line skips the linter which checks for copyrights
   # comment the line when a copyright and license is added to all source files

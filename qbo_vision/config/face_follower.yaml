@@ -19,7 +19,7 @@ qbo_face_following:
     joint_max_age_s: 0.25
     joint_timeout_s: 0.25
     head_hold_speed: 0.2
-    head_max_speed: 2.0
+    head_max_speed: 0.8
     search_enabled: false  # Balayage sur SEARCH uniquement si explicitement autorisé
     # Ancien délai conservé pour compatibilité, ne retarde plus l'arrêt.
     auto_disable_timeout: 10.0
@@ -43,15 +43,29 @@ qbo_face_following:
     # ============================================================================
     # PID GAINS - CONTRÔLE DE LA TÊTE
     # ============================================================================
+    # Phase 2B.2: gains angulaires (rad/s), pas les anciens gains en pixels.
+    head_command_rate_hz: 15.0
+    head_motion_max_gap_s: 0.20
+    head_deadband_enter_rad: 0.045
+    head_deadband_exit_rad: 0.025
+    head_min_speed: 0.04
+    head_acceleration: 1.2
+    head_deceleration: 1.8
+    head_derivative_tau_s: 0.12
+    head_integral_limit: 0.2
+    head_pan_min_rad: -1.22
+    head_pan_max_rad: 1.22
+    head_tilt_min_rad: -0.5
+    head_tilt_max_rad: 0.3
     # Pan (horizontal) control - Centering face horizontally
-    head_pan_kp: 0.005    # Proportional gain (responsiveness)
-    head_pan_ki: 0.0003   # Integral gain (steady-state error)
-    head_pan_kd: 0.001    # Derivative gain (damping/smoothness)
+    head_pan_kp: 1.8    # Proportional gain (responsiveness)
+    head_pan_ki: 0.0   # Integral gain (steady-state error)
+    head_pan_kd: 0.08    # Derivative gain (damping/smoothness)
 
     # Tilt (vertical) control - Centering face vertically
-    head_tilt_kp: 0.005   # Proportional gain (responsiveness)
-    head_tilt_ki: 0.0003  # Integral gain (steady-state error)
-    head_tilt_kd: 0.001   # Derivative gain (damping/smoothness)
+    head_tilt_kp: 1.8   # Proportional gain (responsiveness)
+    head_tilt_ki: 0.0  # Integral gain (steady-state error)
+    head_tilt_kd: 0.08   # Derivative gain (damping/smoothness)
 
     # ============================================================================
     # PID GAINS - ROTATION DE LA BASE MOBILE

@@ -15,6 +15,7 @@
 #include <qbo_msgs/msg/follower_status.hpp>
 #include <qbo_msgs/srv/set_follower_status.hpp>
 #include "face_follower_contract.hpp"
+#include "face_head_motion.hpp"
 
 class FaceFollower : public rclcpp::Node
 {
@@ -38,7 +39,8 @@ private:
     void stopBase();
     void sendHead(double pan, double tilt, double pan_speed, double tilt_speed);
     void sendBase(double angular);
-    void follow(const qbo_vision::FollowerObservation& observation);
+    void follow(const qbo_vision::FollowerObservation& observation,int64_t stamp,int64_t steady);
+    void applyHeadMotion(const qbo_vision::HeadMotionStep& step);
     void scan();
     void publishStatus();
     void publishDiagnostics();
@@ -62,8 +64,12 @@ private:
     qbo_vision::FollowerTarget target_;
     bool head_enabled_=true, base_enabled_=false, scan_enabled_=false;
     bool pan_owned_=false, tilt_owned_=false, base_owned_=false;
-    bool have_u_=false, have_yaw_=false;
-    double u_prev_=0,v_prev_=0,yaw_prev_=0,integral_yaw_=0;
+    bool have_yaw_=false;
+    double yaw_prev_=0,integral_yaw_=0;
+    std::unique_ptr<qbo_vision::HeadMotion> head_motion_;
+    qbo_vision::HeadMotionStep last_motion_;
+    double command_rate_=15.0;
+    uint64_t motion_ticks_=0,motion_throttled_=0,motion_gaps_=0,motion_axis_holds_=0;
     double kp_u_,ki_u_,kd_u_,kp_v_,ki_v_,kd_v_,kp_yaw_,ki_yaw_,kd_yaw_;
     double search_min_pan_,search_max_pan_,search_pan_vel_;
     double search_min_tilt_,search_max_tilt_,search_tilt_vel_,scan_interval_;

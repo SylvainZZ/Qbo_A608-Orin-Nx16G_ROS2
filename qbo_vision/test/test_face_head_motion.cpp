@@ -1,0 +1,155 @@
+#include "face_head_motion.hpp"
+#include <iostream>
+#include <limits>
+#include <stdexcept>
+
+using namespace qbo_vision;
+namespace {
+int count=0;
+void check(bool v,const char* name) { ++count; if(!v) throw std::runtime_error(name); }
+bool near(double a,double b,double tol=1e-8) { return std::abs(a-b)<tol; }
+constexpr int64_t S=1000000000, M=1000000;
+}
+int main()
+{
+    AxisMotionConfig c;
+    check(c.valid(),"default axis config");
+    auto bad=c; bad.exit=bad.enter; check(!bad.valid(),"hysteresis order");
+    bad=c; bad.max_speed=.01; check(!bad.valid(),"speed bounds");
+    bad=c; bad.min_position=bad.max_position; check(!bad.valid(),"position bounds");
+    bad=c; bad.kd=std::numeric_limits<double>::quiet_NaN(); check(!bad.valid(),"finite gains");
+    bool threw=false;
+    bad=c; bad.min_speed=.08;
+    try { HeadMotion x(bad,c,30,.20); (void)x; } catch(const std::invalid_argument&) { threw=true; }
+    check(threw,"minimum speed compatible with first ramp");
+    threw=false;
+    try { HeadMotion x(c,c,15,.05); (void)x; } catch(const std::invalid_argument&) { threw=true; }
+    check(threw,"gap less than command period");
+    check(near(opticalError(327,327,462,true),0),"optical center not image center");
+    check(opticalError(400,327,462,true)<0,"pan sign preserved");
+    check(opticalError(300,233,463,false)>0,"tilt sign preserved");
+    check(near(opticalError(400,327,462,true),-std::atan2(73.,462.)),"angular projection");
+
+    c.kd=0;
+    AxisMotion axis(c);
+    auto r=axis.step(.035,0,.07,.07);
+    check(r.action==MotionAction::None,"inside entry band");
+    r=axis.step(.05,0,.07,.07);
+    check(r.action==MotionAction::Move && near(r.position,.05) && near(r.speed,.084),"initial ramp");
+    r=axis.step(.035,0,.07,.07);
+    check(r.action==MotionAction::Move && near(r.speed,.063),"hysteresis active");
+    r=axis.step(.025,0,.07,.07);
+    check(r.action==MotionAction::Hold && r.reason==MotionReason::Centered,"exit hold");
+    r=axis.step(.035,0,.07,.07);
+    check(r.action==MotionAction::None,"no rearm jitter");
+    r=axis.step(.024,0,.07,.07);
+    check(r.action==MotionAction::None,"center hold one shot");
+
+    r=axis.step(.5,0,.07,.07);
+    check(r.action==MotionAction::Move && near(r.speed,.084),"restart ramp");
+    r=axis.step(.5,0,.1,.1);
+    check(r.action==MotionAction::Move && near(r.speed,.204),"actual command dt acceleration");
+    r=axis.step(.5,0,.1,.1);
+    check(near(r.speed,.324),"acceleration step");
+    r=axis.step(.10,0,.07,.07);
+    check(r.action==MotionAction::Move && near(r.speed,.198),"bounded deceleration");
+    r=axis.step(-.2,0,.07,.07);
+    check(r.action==MotionAction::Hold && r.reason==MotionReason::Reversal,"hold before reversal");
+    r=axis.step(-.2,0,.07,.07);
+    check(r.action==MotionAction::Move && r.position<0 && near(r.speed,.084),"reversal ramps from rest");
+    axis.reset();
+    r=axis.step(.5,1.20,.07,.07);
+    check(r.action==MotionAction::Move && near(r.position,1.22),"position bound");
+    r=axis.step(.5,1.22,.07,.07);
+    check(r.action==MotionAction::Hold && r.reason==MotionReason::Limit,"at limit releases prior goal");
+    r=axis.step(.5,1.22,.07,.07);
+    check(r.action==MotionAction::None,"no repeated limit command");
+    r=axis.step(-.5,1.22,.07,.07);
+    check(r.action==MotionAction::Move && r.position<1.22,"inward command allowed");
+    axis.reset();
+    for(int i=0;i<20;++i) r=axis.step(1,0,.07,.07);
+    check(r.action==MotionAction::Move && near(r.speed,c.max_speed),"saturation bound");
+    r=axis.step(.1,1.21,.07,.07);
+    check(r.action==MotionAction::Hold && r.reason==MotionReason::Brake,"shortened stopping distance holds");
+    r=axis.step(.3,0,.07,.07);
+    check(r.action==MotionAction::Move && near(r.speed,.084),"brake resets ramp");
+    r=axis.step(.3,0,.3,.07);
+    check(r.action==MotionAction::Hold && r.reason==MotionReason::TimingGap,"axis gap hold");
+    r=axis.step(.3,0,.3,.07);
+    check(r.action==MotionAction::None,"axis gap no repeat");
+    r=axis.step(std::numeric_limits<double>::infinity(),0,.07,.07);
+    check(r.action==MotionAction::None,"nonfinite no command");
+
+    // Time-normalized, filtered derivative; compare same change with different dt.
+    auto pd=c; pd.kp=1.; pd.kd=.08; pd.acceleration=10.; pd.deceleration=10.;
+    AxisMotion fast(pd),slow(pd);
+    fast.step(.1,0,.07,.07); slow.step(.1,0,.07,.07);
+    auto a=fast.step(.2,0,.04,.07);
+    auto b=slow.step(.2,0,.10,.07);
+    check(a.action==MotionAction::Move && b.action==MotionAction::Move && a.speed>b.speed,"source dt derivative");
+    check(near(a.speed,.25),"filtered derivative formula");
+    check(near(b.speed,.2+.08*.1/.22),"slower derivative formula");
+    auto pi=c; pi.kp=1.; pi.ki=.5; pi.integral_limit=.05; pi.acceleration=10;
+    AxisMotion integ(pi);
+    for(int i=0;i<20;++i) r=integ.step(.1,0,.07,.07);
+    check(near(r.speed,.125),"bounded optional integral");
+    integ.release(MotionReason::Centered,0);
+    r=integ.step(.1,0,.07,.07);
+    check(near(r.speed,.1035),"integral reset");
+
+    AxisMotionConfig tilt=c; tilt.min_position=-.5; tilt.max_position=.3;
+    HeadMotion head(c,tilt,15,.20);
+    auto h=head.update(10*S,S,.3,.3,0,0);
+    check(h.due && !h.gap && h.pan.action==MotionAction::Move && h.tilt.action==MotionAction::Move,"first two axis tick");
+    check(!head.update(10*S+32*M,S+32*M,.3,.3,0,0).due,"rate gate first interval");
+    check(!head.update(10*S+64*M,S+64*M,.3,.3,0,0).due,"rate gate second interval");
+    h=head.update(10*S+96*M,S+96*M,.0,.3,0,0);
+    check(h.due && near(h.source_dt,.096) && near(h.command_dt,.096),"source and monotonic dt");
+    check(h.pan.action==MotionAction::Hold && h.tilt.action==MotionAction::Move,"independent axis hold and move");
+    h=head.update(10*S+170*M,S+170*M,0,.3,0,.29);
+    check(h.pan.action==MotionAction::None && near(h.tilt.position,.3),"no repeated centered hold and bounded tilt");
+    h=head.update(10*S+450*M,S+450*M,.3,.3,0,0);
+    check(h.gap && h.pan.action==MotionAction::None,"long accepted gap barrier");
+    h=head.update(10*S+520*M,S+520*M,.3,.3,0,0);
+    check(h.due && !h.gap && h.pan.action==MotionAction::Move && near(h.pan.speed,.084),"fresh sample starts after gap");
+    h=head.update(10*S+520*M,S+600*M,.3,.3,0,0);
+    check(h.gap && h.pan.action==MotionAction::Hold,"duplicate at due tick holds");
+    head.reset();
+    h=head.update(11*S,2*S,.3,.3,0,0);
+    check(h.due && near(h.pan.speed,.0800000004,1e-7),"new session no inherited velocity");
+    // Deliberately idealized position-servo model, not mechanical dynamics:
+    // each 32 ms it approaches the last setpoint at the commanded speed.
+    // This checks the command law and absence of repeated holds at equilibrium.
+    AxisMotionConfig nominal;
+    AxisMotionConfig nominal_tilt=nominal;
+    nominal_tilt.min_position=-.5; nominal_tilt.max_position=.3;
+    HeadMotion simulated(nominal,nominal_tilt,15,.20);
+    double p=0,t=0,goal_p=0,goal_t=0,speed_p=0,speed_t=0,max_p=0,max_t=0;
+    int moves=0,holds=0,last_motion_tick=-1;
+    const auto plant=[](double position,double goal,double speed) {
+        return position+std::clamp(goal-position,-speed*.032,speed*.032);
+    };
+    for(int tick=0;tick<160;++tick) {
+        p=plant(p,goal_p,speed_p); t=plant(t,goal_t,speed_t);
+        const auto step=simulated.update(20*S+tick*32*M,3*S+tick*32*M,.5-p,-.25-t,p,t);
+        if(!step.due) continue;
+        const auto drive=[&](const AxisMotionStep& a,double measured,double& goal,double& speed,double& max) {
+            if(a.action==MotionAction::Move) {
+                goal=a.position; speed=a.speed; max=std::max(max,speed);
+                ++moves; last_motion_tick=tick;
+            } else if(a.action==MotionAction::Hold) {
+                goal=measured; speed=.2; ++holds;
+            }
+        };
+        drive(step.pan,p,goal_p,speed_p,max_p);
+        drive(step.tilt,t,goal_t,speed_t,max_t);
+    }
+    check(std::abs(.5-p)<=nominal.enter && std::abs(-.25-t)<=nominal.enter,"idealized plant converges");
+    check(p<=.5 && t>=-.25,"idealized plant no overshoot");
+    check(max_p<=nominal.max_speed && max_t<=nominal_tilt.max_speed,"idealized speed envelope");
+    check(holds==2 && last_motion_tick<120,"idealized centered hold no chatter");
+    std::cout<<"Idealized plant: pan/tilt final error rad "<<.5-p<<"/"<<-.25-t
+             <<", max speeds "<<max_p<<"/"<<max_t<<", move axes "<<moves
+             <<", holds "<<holds<<", last move s "<<last_motion_tick*.032<<"\n";
+    std::cout<<"PASS face head motion: "<<count<<" checks\n";
+}

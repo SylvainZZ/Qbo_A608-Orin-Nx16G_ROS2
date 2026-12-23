@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""2B.1 synthetic contract probe; all I/O must be remapped to /follower_audit."""
+"""2B.2 synthetic contract and angular motion probe; all I/O must be remapped to /follower_audit."""
 import math
 import time
 
@@ -54,11 +54,11 @@ def main():
         m.header.stamp = stamp()
         m.header.frame_id = FRAME
         m.width, m.height = 640, 480
-        m.p = [462.0 if valid else 0.0, 0.0, 320.0, 0.0,
-               0.0, 463.0, 240.0, 0.0, 0.0, 0.0, 1.0, 0.0]
+        m.p = [462.0 if valid else 0.0, 0.0, 290.0, 0.0,
+               0.0, 463.0, 210.0, 0.0, 0.0, 0.0, 1.0, 0.0]
         camera_pub.publish(m)
 
-    def obs(state=3, track=1, offset=0.0, bad=None, exact_stamp=None):
+    def obs(state=3, track=1, offset=0.0, bad=None, exact_stamp=None, center=(400., 300.)):
         m = FaceObservation()
         m.tracking_state = state
         if state != 0:
@@ -67,8 +67,8 @@ def main():
             m.image_width, m.image_height = 640, 480
             if state == 3:
                 m.face_id, m.track_id = track, track
-                m.x, m.y, m.width, m.height = 360., 250., 80., 100.
-                m.center_x, m.center_y, m.distance = 400., 300., 1.2
+                m.x, m.y, m.width, m.height = center[0]-40., center[1]-50., 80., 100.
+                m.center_x, m.center_y, m.distance = center[0], center[1], 1.2
                 m.faces_detected = 1
         if bad == "nan":
             m.distance = float("nan")
@@ -83,7 +83,7 @@ def main():
         obs_pub.publish(m)
         return m.header.stamp
 
-    def pump(seconds=0.12, feedback=True, faces=False, track=1):
+    def pump(seconds=0.12, feedback=True, faces=False, track=1, center=(400., 300.)):
         end = time.monotonic() + seconds
         next_tick = 0.0
         while time.monotonic() < end and rclpy.ok():
@@ -91,7 +91,7 @@ def main():
                 if feedback:
                     joints()
                 if faces:
-                    obs(track=track)
+                    obs(track=track, center=center)
                 next_tick = time.monotonic() + 0.04
             rclpy.spin_once(node, timeout_sec=0.01)
 
@@ -121,7 +121,7 @@ def main():
                    for axis in ("x", "y", "z"))
 
     def establish(track=1):
-        pump(0.20, feedback=True, faces=True, track=track)
+        pump(0.28, feedback=True, faces=True, track=track)
         if not statuses or statuses[-1].tracking_state != 2 or not heads or is_hold(heads[-1]):
             raise RuntimeError("active tracking command not established")
 
@@ -185,7 +185,7 @@ def main():
         m = heads[-1]
         check(m.name == ["head_pan_joint", "head_tilt_joint"]
               and all(math.isfinite(v) and v > 0 for v in m.velocity)
-              and all(abs(v - e) < 1e-5 for v, e in zip(m.velocity, (0.32, 0.30)))
+              and all(abs(v - e) < 1e-5 for v, e in zip(m.velocity, (0.4*math.atan2(110., 462.), 0.5*math.atan2(90., 463.))))
               and not bases, "valid face uses configured gains, positive velocity, no base")
         invalidate_then_check(lambda: obs(state=0), "state 0 invalidates immediately")
         for state in (1, 2):
@@ -278,7 +278,73 @@ def main():
         pump(1.05)
         check(any(s.name == "face_follower" for a in diagnostics for s in a.status),
               "follower diagnostics present")
-        print(f"PASS phase 2B.1: {count} ROS checks")
+        print(f"PASS phase 2B.1 regression: {count} ROS checks")
+        before_motion = count
+
+        # Head only from here. The principal point deliberately differs from
+        # the image midpoint; head feedback remains exactly fixed.
+        capabilities(True, False)
+        h, b = len(heads), len(bases)
+        pump(0.26, faces=True, center=(290., 210.))
+        check((len(heads), len(bases)) == (h, b) and statuses[-1].tracking_state == 2,
+              "calibrated optical center generates no command")
+
+        def axis_commands(messages, name):
+            return [(m.header.stamp.sec + m.header.stamp.nanosec/1e9, p, v)
+                    for m in messages for n, p, v in zip(m.name, m.position, m.velocity)
+                    if n == name]
+
+        obs(state=0)
+        pump()
+        h = len(heads)
+        pump(0.72, faces=True, center=(570., 300.))
+        commands = heads[h:]
+        pan = axis_commands(commands, "head_pan_joint")
+        tilt = axis_commands(commands, "head_tilt_joint")
+        check(len(pan) >= 4 and len(tilt) >= 4 and all(p < .2 for _, p, _ in pan)
+              and all(p > -.1 for _, p, _ in tilt), "angular signs and independent axes")
+        check(abs(pan[0][2]-.08) < .003 and pan[-1][2] > pan[0][2]+.06
+              and all(0 < v <= .8 for _, _, v in pan), "initial ramp and speed bounds")
+        gaps = [b[0]-a[0] for a, b in zip(pan, pan[1:])]
+        check(all(dt >= .060 for dt in gaps) and all(
+            -.02 <= q[2]-p[2] <= 1.2*(q[0]-p[0])+.02
+            for p, q in zip(pan, pan[1:])), "command cadence and acceleration envelope")
+        print(f"Motion profile: pan {len(pan)} commands, "
+              f"first/max rad/s {pan[0][2]:.3f}/{max(v for _,_,v in pan):.3f}, "
+              f"min interval ms {min(gaps)*1000:.2f}")
+
+        h = len(heads)
+        pump(0.30, faces=True, center=(290., 300.))
+        pan = axis_commands(heads[h:], "head_pan_joint")
+        tilt = axis_commands(heads[h:], "head_tilt_joint")
+        check(len(pan) == 1 and abs(pan[0][1]-.2)<1e-5
+              and abs(pan[0][2]-.2)<1e-5 and len(tilt)>=2,
+              "centered pan holds once while tilt continues")
+        h = len(heads)
+        pump(0.26, faces=True, center=(302., 300.))
+        check(not axis_commands(heads[h:], "head_pan_joint"),
+              "pan hysteresis rejects small jitter")
+
+        h = len(heads)
+        pump(0.30, faces=True, center=(180., 300.))
+        pan = axis_commands(heads[h:], "head_pan_joint")
+        check(bool(pan) and all(p>.2 for _,p,_ in pan), "pan reenters out of deadband")
+        h = len(heads)
+        pump(0.36, faces=True, center=(500., 300.))
+        pan = axis_commands(heads[h:], "head_pan_joint")
+        check(len(pan)>=2 and abs(pan[0][1]-.2)<1e-5 and abs(pan[0][2]-.2)<1e-5
+              and all(p<.2 for _,p,_ in pan[1:]), "direction reversal holds before moving")
+        h = len(heads)
+        pump(0.30, faces=True, center=(290., 210.))
+        check(len(heads)==h+1 and is_hold(heads[-1]) and len(heads[-1].name)==2,
+              "both centered axes release together in one message")
+        h = len(heads)
+        pump(0.25, faces=True, center=(290., 210.))
+        check(len(heads)==h and len(bases)==b, "centered idle has no repeated head or base command")
+        capabilities(False, False)
+        pump(0.3)
+        check(idle(), "motion test ends inhibited")
+        print(f"PASS phase 2B.2: {count-before_motion} motion checks; {count} ROS checks total")
     finally:
         # Isolated graph only; no physical cleanup command.
         for sub in (head_sub, base_sub, status_sub, diag_sub):

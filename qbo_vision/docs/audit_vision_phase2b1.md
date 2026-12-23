@@ -145,3 +145,29 @@ de cible, silence, perte de feedback, changement de calibration, services,
 rotation de base simulée et arrêt unique. Le test commande uniquement
 des topics de simulation et ne vérifie ni réponse physique ni freinage.
 Aucune commande réelle avant validation 2B.1 et préparation de 2B.2.
+
+## Validation Jetson — 23 décembre 2026
+
+Référence testée : e87e28fe9c329295af0172392adfcc7311eefd19.
+Le correctif Humble retire const des méthodes jointsReady/faceReady
+(clock::now non const). Compilation ROS2 réussie; 5/5 CTest (262 contrôles
+autonomes), 48/48 vérifications ROS dans le domaine 79 et topics isolés.
+
+Diagnostic final :
+- State=0, Reason=observation_timeout, calibration valide, observation
+  et feedback non frais après fin des publications; Head/Base/Search
+  enabled=false, Head/Base owned=false. OK signifie ici inhibition
+  attendue, pas disponibilité physique.
+- 115 observations acceptées, 18 rejetées, 2 invalidations, 2 retours
+  articulaires rejetés, 2 timeouts observation, 1 timeout articulation,
+  1 changement direct de cible.
+- 100 commandes tête, 15 rotation, 16 demandes de maintien, 3 maintiens
+  indisponibles, 2 arrêts base. Tous synthétiques; aucun test moteur.
+- Kp pan 0.004 (override de test), tilt 0.005 et base 0.35 : confirmation
+  du chargement YAML et du gain effectif par test de vitesse.
+
+Phase 2B.1 validée dans le périmètre synthétique. Limitation inchangée :
+perte de feedback / arrêt brutal ne garantit pas l'arrêt mécanique
+d'une consigne antérieure. La phase 2B.2 modifie les unités des gains
+tête et étend le même probe; utiliser le nouveau protocole 2B.2, pas
+l'ancien override 0.004.

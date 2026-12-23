@@ -86,17 +86,35 @@ void FaceFollower::declareParameters()
     scan_interval_=finiteParam(*this,"scan_interval",1.0,0.1,60);
     if(search_min_pan_>search_max_pan_ || search_min_tilt_>search_max_tilt_)
         throw std::invalid_argument("Invalid follower scan bounds");
-    kp_u_=finiteParam(*this,"head_pan_kp",0.005,0,10);
-    ki_u_=finiteParam(*this,"head_pan_ki",0.0003,0,10);
-    kd_u_=finiteParam(*this,"head_pan_kd",0.001,0,10);
-    kp_v_=finiteParam(*this,"head_tilt_kp",0.005,0,10);
-    ki_v_=finiteParam(*this,"head_tilt_ki",0.0003,0,10);
-    kd_v_=finiteParam(*this,"head_tilt_kd",0.001,0,10);
+    kp_u_=finiteParam(*this,"head_pan_kp",1.8,0,10);
+    ki_u_=finiteParam(*this,"head_pan_ki",0.0,0,10);
+    kd_u_=finiteParam(*this,"head_pan_kd",0.08,0,10);
+    kp_v_=finiteParam(*this,"head_tilt_kp",1.8,0,10);
+    ki_v_=finiteParam(*this,"head_tilt_ki",0.0,0,10);
+    kd_v_=finiteParam(*this,"head_tilt_kd",0.08,0,10);
     kp_yaw_=finiteParam(*this,"base_yaw_kp",0.35,0,10);
     ki_yaw_=finiteParam(*this,"base_yaw_ki",0.01,0,10);
     kd_yaw_=finiteParam(*this,"base_yaw_kd",0.05,0,10);
     hold_speed_=finiteParam(*this,"head_hold_speed",0.2,0.02,2.0);
-    max_head_speed_=finiteParam(*this,"head_max_speed",2.0,0.02,2.0);
+    max_head_speed_=finiteParam(*this,"head_max_speed",0.8,0.02,2.0);
+    qbo_vision::AxisMotionConfig pan,tilt;
+    pan.kp=kp_u_; pan.ki=ki_u_; pan.kd=kd_u_;
+    pan.enter=finiteParam(*this,"head_deadband_enter_rad",0.045,0.005,0.3);
+    pan.exit=finiteParam(*this,"head_deadband_exit_rad",0.025,0.001,0.3);
+    pan.min_speed=finiteParam(*this,"head_min_speed",0.04,0.02,0.5);
+    pan.max_speed=max_head_speed_;
+    pan.acceleration=finiteParam(*this,"head_acceleration",1.2,0.1,10);
+    pan.deceleration=finiteParam(*this,"head_deceleration",1.8,0.1,10);
+    pan.derivative_tau=finiteParam(*this,"head_derivative_tau_s",0.12,0.01,1);
+    pan.integral_limit=finiteParam(*this,"head_integral_limit",0.2,0,1);
+    tilt=pan; tilt.kp=kp_v_; tilt.ki=ki_v_; tilt.kd=kd_v_;
+    pan.min_position=finiteParam(*this,"head_pan_min_rad",-1.22,-1.22,1.22);
+    pan.max_position=finiteParam(*this,"head_pan_max_rad",1.22,-1.22,1.22);
+    tilt.min_position=finiteParam(*this,"head_tilt_min_rad",-0.5,-0.5,0.3);
+    tilt.max_position=finiteParam(*this,"head_tilt_max_rad",0.3,-0.5,0.3);
+    command_rate_=finiteParam(*this,"head_command_rate_hz",15.0,5,30);
+    const auto motion_gap=finiteParam(*this,"head_motion_max_gap_s",0.2,0.05,0.25);
+    head_motion_=std::make_unique<qbo_vision::HeadMotion>(pan,tilt,command_rate_,motion_gap);
     const auto future=finiteParam(*this,"future_tolerance_s",0.05,0,0.5);
     const auto face_age=finiteParam(*this,"observation_max_age_s",0.35,0.01,2);
     const auto face_timeout=finiteParam(*this,"observation_timeout_s",0.5,0.05,2);
@@ -217,14 +235,16 @@ void FaceFollower::facePositionCallback(const qbo_msgs::msg::FaceObservation::Sh
     state_=2;
     reason_="tracking";
     faces_=msg->faces_detected;
-    follow(o);
+    follow(o,stamp,steady);
     publishStatus();
 }
 
 void FaceFollower::resetPid()
 {
-    u_prev_=v_prev_=yaw_prev_=integral_yaw_=0;
-    have_u_=have_yaw_=false;
+    yaw_prev_=integral_yaw_=0;
+    have_yaw_=false;
+    head_motion_->reset();
+    last_motion_={};
 }
 void FaceFollower::clearFace()
 {
@@ -336,9 +356,45 @@ double FaceFollower::pid(double x,double ix,double dx,double kp,double ki,double
     return kp*x+ki*ix+kd*dx;
 }
 
-void FaceFollower::follow(const qbo_vision::FollowerObservation& o)
+void FaceFollower::applyHeadMotion(const qbo_vision::HeadMotionStep& step)
 {
-    // Keep the historical optical projection and control law for 2B.2 calibration.
+    if(!head_enabled_ || !faceReady() || !jointsReady()) {
+        invalidate("motion_input_expired");
+        return;
+    }
+    sensor_msgs::msg::JointState cmd;
+    cmd.header.stamp=now();
+    bool moved=false,held=false;
+    const auto axis=[&](const char* name,const qbo_vision::AxisMotionStep& a,double measured,bool& owned) {
+        if(a.action==qbo_vision::MotionAction::Move) {
+            cmd.name.push_back(name);
+            cmd.position.push_back(a.position);
+            cmd.velocity.push_back(a.speed);
+            owned=true; moved=true;
+        } else if(a.action==qbo_vision::MotionAction::Hold && owned) {
+            // A speed of zero would not release a prior Dynamixel goal.
+            cmd.name.push_back(name);
+            cmd.position.push_back(measured);
+            cmd.velocity.push_back(std::min(hold_speed_,max_head_speed_));
+            owned=false; held=true;
+            ++motion_axis_holds_;
+        }
+    };
+    axis("head_pan_joint",step.pan,head_.pan,pan_owned_);
+    axis("head_tilt_joint",step.tilt,head_.tilt,tilt_owned_);
+    // One JointState for simultaneous move/hold: depth-1 publisher cannot
+    // overwrite a separate hold message for the other axis in this tick.
+    if(!cmd.name.empty()) {
+        joint_pub_->publish(cmd);
+        if(moved) ++head_commands_;
+        if(held) ++head_holds_;
+    }
+}
+
+void FaceFollower::follow(const qbo_vision::FollowerObservation& o,int64_t stamp,int64_t steady)
+{
+    // Preserve the legacy status fields and approximate 3D position for SBE.
+    // The head control itself now uses calibrated angular errors.
     face_distance_=o.distance;
     face_u_=o.cx-o.width/2.0;
     face_v_=o.cy-o.height/2.0;
@@ -346,14 +402,16 @@ void FaceFollower::follow(const qbo_vision::FollowerObservation& o)
     face_y_=o.distance*std::cos(head_.tilt)*std::sin(head_.pan);
     face_z_=-o.distance*std::sin(head_.tilt);
     if(head_enabled_) {
-        const double du=have_u_?face_u_-u_prev_:0, dv=have_u_?face_v_-v_prev_:0;
-        const double pan_speed=std::abs(pid(face_u_,0,du,kp_u_,ki_u_,kd_u_,2));
-        const double tilt_speed=std::abs(pid(face_v_,0,dv,kp_v_,ki_v_,kd_v_,2));
-        u_prev_=face_u_; v_prev_=face_v_; have_u_=true;
-        const double pan=head_.pan-std::atan2(o.cx-calibration_.cx,calibration_.fx);
-        const double tilt=head_.tilt+std::atan2(o.cy-calibration_.cy,calibration_.fy);
-        if(std::abs(pan-head_.pan)>=0.05 || std::abs(tilt-head_.tilt)>=0.05)
-            sendHead(pan,tilt,pan_speed,tilt_speed);
+        const double pan=qbo_vision::opticalError(o.cx,calibration_.cx,calibration_.fx,true);
+        const double tilt=qbo_vision::opticalError(o.cy,calibration_.cy,calibration_.fy,false);
+        const auto step=head_motion_->update(stamp,steady,pan,tilt,head_.pan,head_.tilt);
+        if(step.due) {
+            ++motion_ticks_;
+            if(step.gap) ++motion_gaps_;
+            last_motion_=step;
+            applyHeadMotion(step);
+            if(state_!=2) return;
+        } else ++motion_throttled_;
     }
     if(base_enabled_) {
         const double dy=have_yaw_?head_.pan-yaw_prev_:0;
@@ -457,6 +515,19 @@ void FaceFollower::publishDiagnostics()
     add("Pan Kp",std::to_string(kp_u_));
     add("Tilt Kp",std::to_string(kp_v_));
     add("Base yaw Kp",std::to_string(kp_yaw_));
+    add("Head command rate Hz",std::to_string(command_rate_));
+    add("Head control ticks",std::to_string(motion_ticks_));
+    add("Head rate limited observations",std::to_string(motion_throttled_));
+    add("Head control gaps",std::to_string(motion_gaps_));
+    add("Head control axis holds",std::to_string(motion_axis_holds_));
+    add("Head source dt s",std::to_string(last_motion_.source_dt));
+    add("Head command dt s",std::to_string(last_motion_.command_dt));
+    add("Pan error rad",std::to_string(last_motion_.pan.error));
+    add("Tilt error rad",std::to_string(last_motion_.tilt.error));
+    add("Pan requested speed",std::to_string(last_motion_.pan.speed));
+    add("Tilt requested speed",std::to_string(last_motion_.tilt.speed));
+    add("Pan control",qbo_vision::motionReason(last_motion_.pan.reason));
+    add("Tilt control",qbo_vision::motionReason(last_motion_.tilt.reason));
     array.status.push_back(s);
     diag_pub_->publish(array);
 }
