@@ -116,8 +116,11 @@ def main():
             raise RuntimeError("tracker enable service unavailable")
         set_enabled(False)
         set_enabled(True)
-        wait(lambda: images.get_subscription_count() > 0 and infos.get_subscription_count() > 0
-             and sub.get_publisher_count() > 0, "isolated ROS graph not ready")
+        # Humble exposes publisher discovery on Node, not Subscription.
+        wait(lambda: node.count_subscribers(PREFIX + "/image_raw") > 0
+             and node.count_subscribers(PREFIX + "/camera_info") > 0
+             and node.count_publishers(PREFIX + "/face_observation") > 0,
+             "isolated ROS graph not ready")
         previous_stamp = fresh_frame()
         passed("source stamp, frame_id and empty SEARCH geometry")
         reject_frame(previous_stamp, "duplicate frame rejected")
@@ -134,7 +137,8 @@ def main():
         set_enabled(False)
         wait(lambda: any(empty(o) for o in observations[start:]), "explicit disable not published")
         passed("explicit DISABLED observation")
-        wait(lambda: images.get_subscription_count() == 0, "subscription retained while disabled")
+        wait(lambda: node.count_subscribers(PREFIX + "/image_raw") == 0,
+             "subscription retained while disabled")
         passed("camera subscription released")
         set_enabled(True)
         fresh_frame()
