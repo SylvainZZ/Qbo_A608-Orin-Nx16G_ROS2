@@ -1,707 +1,599 @@
-#include "../include/face_follower.hpp"
-#include <signal.h>  // pour signal()
+#include "face_follower.hpp"
 
+#include <algorithm>
+#include <csignal>
+#include <functional>
+#include <stdexcept>
+#include <thread>
+#include <rcl_interfaces/msg/parameter_descriptor.hpp>
 
+namespace
+{
+int64_t steadyNs()
+{
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+template<class Stamp>
+int64_t sourceNs(const Stamp& stamp)
+{
+    return qbo_vision::valid_stamp(stamp.sec,stamp.nanosec) ?
+        int64_t(stamp.sec)*1000000000LL+stamp.nanosec : 0;
+}
+rcl_interfaces::msg::ParameterDescriptor startupOnly()
+{
+    rcl_interfaces::msg::ParameterDescriptor d;
+    d.read_only=true;
+    d.description="Startup configuration; runtime capabilities via set_follower_status";
+    return d;
+}
+double finiteParam(rclcpp::Node& node, const char* name, double value,
+                   double low, double high)
+{
+    const double result=node.declare_parameter<double>(name,value,startupOnly());
+    if(!std::isfinite(result) || result<low || result>high)
+        throw std::invalid_argument(std::string("Invalid follower parameter: ")+name);
+    return result;
+}
+volatile std::sig_atomic_t stop_requested=0;
+void requestStop(int) { stop_requested=1; }
+}
 
 FaceFollower::FaceFollower(const rclcpp::NodeOptions & options)
-: rclcpp::Node("qbo_face_following", options),
-  last_scan_move_(this->get_clock()->now()),
-  scan_interval_(rclcpp::Duration::from_seconds(1.0)),
-  pause_duration_(rclcpp::Duration::from_seconds(3.0)),
-  auto_disable_timeout_(rclcpp::Duration::from_seconds(10.0)),
-  last_active_tracking_time_(this->get_clock()->now())
+: Node("qbo_face_following",options)
 {
-    RCLCPP_INFO(this->get_logger(), "Initializing Qbo face follower node");
-    onInit();
-    RCLCPP_INFO(this->get_logger(), "Ready for face following. Waiting for face positions");
-}
-
-
-void FaceFollower::declare_and_get_parameters()
-{
-    this->declare_parameter("send_stop", true);
-
-    // Paramètres de contrôle du follower (modifiables via service)
-    this->declare_parameter("head_movement_enabled", true);
-    this->declare_parameter("base_rotation_enabled", true);
-
-    this->declare_parameter("search_pan_vel", 0.3);
-    this->declare_parameter("search_pan_step", 0.2);
-    this->declare_parameter("search_min_pan", -0.3);
-    this->declare_parameter("search_max_pan", 0.3);
-
-    this->declare_parameter("search_tilt_vel", 0.3);
-    this->declare_parameter("search_tilt_levels", std::vector<double>{-0.5, 0.0, 0.3});
-    this->declare_parameter("search_min_tilt", -0.5);
-    this->declare_parameter("search_max_tilt", 0.3);
-
-    this->declare_parameter("scan_interval", 1.0);
-    this->declare_parameter("search_pause_duration", 3.0);
-
-    // PID gains for head control
-    this->declare_parameter("head_pan_kp", 0.005);
-    this->declare_parameter("head_pan_ki", 0.0003);
-    this->declare_parameter("head_pan_kd", 0.001);
-    this->declare_parameter("head_tilt_kp", 0.005);
-    this->declare_parameter("head_tilt_ki", 0.0003);
-    this->declare_parameter("head_tilt_kd", 0.001);
-
-    // PID gains for base control (rotation only)
-    this->declare_parameter("base_yaw_kp", 0.8);
-    this->declare_parameter("base_yaw_ki", 0.01);
-    this->declare_parameter("base_yaw_kd", 0.05);
-    // Base control configuration
-    this->declare_parameter("base_cmd_vel_topic", std::string("/qbo_arduqbo/base_ctrl/cmd_vel"));
-    this->declare_parameter("invert_linear_vel", false);
-    this->declare_parameter("camera_info_topic", std::string("camera_left/camera_info"));
-
-    // Auto-disable timeout when tracker is disabled
-    this->declare_parameter("auto_disable_timeout", 10.0);
-
-    // Lire send_stop
-    this->get_parameter("send_stop", send_stop_);
-
-    this->get_parameter("search_pan_vel", search_pan_vel_);
-    this->get_parameter("search_pan_step", pan_step_);
-    this->get_parameter("search_min_pan", search_min_pan_);
-    this->get_parameter("search_max_pan", search_max_pan_);
-
-    this->get_parameter("search_tilt_vel", search_tilt_vel_);
-    std::vector<double> tilt_d;
-    this->get_parameter("search_tilt_levels", tilt_d);
-    tilt_levels_.assign(tilt_d.begin(), tilt_d.end());
-    this->get_parameter("search_min_tilt", search_min_tilt_);
-    this->get_parameter("search_max_tilt", search_max_tilt_);
-
-    double scan_int, pause_dur;
-    this->get_parameter("scan_interval", scan_int);
-    this->get_parameter("search_pause_duration", pause_dur);
-    scan_interval_ = rclcpp::Duration::from_seconds(scan_int);
-    pause_duration_ = rclcpp::Duration::from_seconds(pause_dur);
-
-    // Get PID gains
-    this->get_parameter("head_pan_kp", kp_u_);
-    this->get_parameter("head_pan_ki", ki_u_);
-    this->get_parameter("head_pan_kd", kd_u_);
-    this->get_parameter("head_tilt_kp", kp_v_);
-    this->get_parameter("head_tilt_ki", ki_v_);
-    this->get_parameter("head_tilt_kd", kd_v_);
-    this->get_parameter("base_yaw_kp", kp_yaw_);
-    this->get_parameter("base_yaw_ki", ki_yaw_);
-    this->get_parameter("base_yaw_kd", kd_yaw_);
-
-    this->get_parameter("base_cmd_vel_topic", base_cmd_vel_topic_);
-    this->get_parameter("invert_linear_vel", invert_linear_vel_);
-    this->get_parameter("camera_info_topic", camera_info_topic_);
-
-    double auto_disable_timeout;
-    this->get_parameter("auto_disable_timeout", auto_disable_timeout);
-    auto_disable_timeout_ = rclcpp::Duration::from_seconds(auto_disable_timeout);
-
-    // Lire les paramètres de contrôle du follower
-    this->get_parameter("head_movement_enabled", head_movement_enabled_);
-    this->get_parameter("base_rotation_enabled", base_rotation_enabled_);
-
-    RCLCPP_INFO(this->get_logger(), "Base control topic: %s, invert_linear: %s",
-               base_cmd_vel_topic_.c_str(), invert_linear_vel_ ? "true" : "false");
-    RCLCPP_INFO(this->get_logger(), "Camera info topic: %s", camera_info_topic_.c_str());
-    RCLCPP_INFO(this->get_logger(), "Auto-disable timeout: %.1fs", auto_disable_timeout);
-    RCLCPP_INFO(this->get_logger(), "Follower control at startup: head=%s, base_rotation=%s",
-               head_movement_enabled_ ? "ENABLED" : "DISABLED",
-               base_rotation_enabled_ ? "ENABLED" : "DISABLED");
-}
-
-
-void FaceFollower::onInit()
-{
-    declare_and_get_parameters();
-
-    camera_info_sub_ = create_subscription<sensor_msgs::msg::CameraInfo>(
-        camera_info_topic_, 10,
-        std::bind(&FaceFollower::cameraInfoCallback, this, std::placeholders::_1));
-
-    joint_pub_ = create_publisher<sensor_msgs::msg::JointState>("/cmd_joints", 1);
-    base_control_pub_ = create_publisher<geometry_msgs::msg::Twist>(base_cmd_vel_topic_, 1);
-    status_pub_ = create_publisher<qbo_msgs::msg::FollowerStatus>("/qbo_face_following/status", 10);
-
-    // Service pour contrôler les capacités du follower (appelé par le SBE)
-    control_service_ = create_service<qbo_msgs::srv::SetFollowerStatus>(
+    declareParameters();
+    joint_pub_=create_publisher<sensor_msgs::msg::JointState>("/cmd_joints",1);
+    base_control_pub_=create_publisher<geometry_msgs::msg::Twist>(base_topic_,1);
+    status_pub_=create_publisher<qbo_msgs::msg::FollowerStatus>("/qbo_face_following/status",10);
+    diag_pub_=create_publisher<diagnostic_msgs::msg::DiagnosticArray>("/diagnostics",10);
+    auto qos=rclcpp::SensorDataQoS().keep_last(1);
+    camera_info_sub_=create_subscription<sensor_msgs::msg::CameraInfo>(
+        camera_topic_,qos,std::bind(&FaceFollower::cameraInfoCallback,this,std::placeholders::_1));
+    joint_states_sub_=create_subscription<sensor_msgs::msg::JointState>(
+        "/joint_states",qos,std::bind(&FaceFollower::jointStateCallback,this,std::placeholders::_1));
+    // Tracker observations are reliable, keep-last 1, including invalidation events.
+    face_pos_sub_=create_subscription<qbo_msgs::msg::FaceObservation>(
+        "/qbo_face_tracking/face_observation",rclcpp::QoS(1).reliable(),
+        std::bind(&FaceFollower::facePositionCallback,this,std::placeholders::_1));
+    control_service_=create_service<qbo_msgs::srv::SetFollowerStatus>(
         "/qbo_face_following/set_follower_status",
-        std::bind(&FaceFollower::setFollowerStatusCallback, this,
-                  std::placeholders::_1, std::placeholders::_2));
-
-    RCLCPP_INFO(this->get_logger(), "Service '/qbo_face_following/set_follower_status' ready");
-
-    yaw_from_joint_ = 0.0f;
-    pitch_from_joint_ = 0.0f;
-    min_pitch_ = -0.5f;
-
-    // PID init
-    // For head's pan movement
-    u_act_ = u_prev_ = diff_u_ = 0.0f;
-    // Default gains (will be overridden by parameters)
-    kp_u_ = 0.005f;
-    ki_u_ = 0.0003f;
-    kd_u_ = 0.001f;
-
-
-    // For head's tilt movement
-    v_act_ = v_prev_ = diff_v_ = 0.0f;
-    kp_v_ = 0.005f;
-    ki_v_ = 0.0003f;
-    kd_v_ = 0.001f;
-
-    // For base's angular movement
-    yaw_act_ = yaw_prev_ = diff_yaw_ = 0.0f;
-    integral_yaw_ = 0.0f;  // Accumulation intégrale
-    kp_yaw_ = 0.35f;
-    ki_yaw_ = 0.01f;
-    kd_yaw_ = 0.05f;
-
-    image_width_ = 640;
-    image_height_ = 480;
-    last_scan_move_ = this->get_clock()->now();
-
-    // Initialize auto-disable tracking
-    last_active_tracking_time_ = this->get_clock()->now();
-    tracking_was_active_ = false;
-    movements_auto_disabled_ = false;
-    previous_tracking_state_ = 255;  // Valeur invalide pour forcer le premier log
-    backward_blocked_ = false;  // Pas de blocage au démarrage
-    head_border_blocked_ = false;  // Pas de blocage au démarrage
-
-    // Initialiser les variables de statut
-    current_tracking_state_ = 0;  // IDLE
-    current_blocking_reason_ = "";
-    last_face_distance_ = 0.0f;
-    last_face_x_ = 0.0f;
-    last_face_y_ = 0.0f;
-    last_face_z_ = 0.0f;
-    last_face_u_ = 0.0f;
-    last_face_v_ = 0.0f;
-    last_faces_detected_ = 0;
+        std::bind(&FaceFollower::setFollowerStatusCallback,this,std::placeholders::_1,std::placeholders::_2));
+    watchdog_timer_=create_wall_timer(std::chrono::milliseconds(50),std::bind(&FaceFollower::watchdog,this));
+    diagnostic_timer_=create_wall_timer(std::chrono::seconds(1),std::bind(&FaceFollower::publishDiagnostics,this));
+    last_scan_ns_=steadyNs();
+    RCLCPP_INFO(get_logger(),"Follower ready; waiting for calibrated observations and complete head feedback");
 }
 
-
-void FaceFollower::jointStateCallback(const sensor_msgs::msg::JointState::SharedPtr msg)
+void FaceFollower::declareParameters()
 {
-    if (msg->position.size() != msg->name.size())
-    {
-        RCLCPP_ERROR(this->get_logger(), "Malformed JointState: name/position size mismatch");
-        return;
-    }
-
-    for (size_t i = 0; i < msg->name.size(); ++i)
-    {
-        if (msg->name[i] == "head_pan_joint")
-        {
-            yaw_from_joint_ = msg->position[i];
-        }
-        else if (msg->name[i] == "head_tilt_joint")
-        {
-            pitch_from_joint_ = msg->position[i];
-        }
-    }
-
-    joint_states_received_ = true;  // On a maintenant les vraies positions de tête
-
-    // Publier le statut avec les nouvelles positions de tête
-    publishStatus();
+    head_enabled_=declare_parameter<bool>("head_movement_enabled",true,startupOnly());
+    base_enabled_=declare_parameter<bool>("base_rotation_enabled",false,startupOnly());
+    scan_enabled_=declare_parameter<bool>("search_enabled",false,startupOnly());
+    // Deprecated compatibility parameters: may not override a loss stop.
+    declare_parameter<bool>("send_stop",true,startupOnly());
+    declare_parameter<double>("auto_disable_timeout",10.0,startupOnly());
+    declare_parameter<bool>("invert_linear_vel",false,startupOnly());
+    declare_parameter<double>("search_pan_step",0.2,startupOnly());
+    declare_parameter<std::vector<double>>("search_tilt_levels",{-0.5,0.0,0.3},startupOnly());
+    declare_parameter<double>("search_pause_duration",1.0,startupOnly());
+    search_min_pan_=finiteParam(*this,"search_min_pan",-0.3,-1.4,1.4);
+    search_max_pan_=finiteParam(*this,"search_max_pan",0.3,-1.4,1.4);
+    search_min_tilt_=finiteParam(*this,"search_min_tilt",-0.5,-0.5,0.3);
+    search_max_tilt_=finiteParam(*this,"search_max_tilt",0.3,-0.5,0.3);
+    search_pan_vel_=finiteParam(*this,"search_pan_vel",0.3,0.001,2.0);
+    search_tilt_vel_=finiteParam(*this,"search_tilt_vel",0.3,0.001,2.0);
+    scan_interval_=finiteParam(*this,"scan_interval",1.0,0.1,60);
+    if(search_min_pan_>search_max_pan_ || search_min_tilt_>search_max_tilt_)
+        throw std::invalid_argument("Invalid follower scan bounds");
+    kp_u_=finiteParam(*this,"head_pan_kp",1.8,0,10);
+    ki_u_=finiteParam(*this,"head_pan_ki",0.0,0,10);
+    kd_u_=finiteParam(*this,"head_pan_kd",0.08,0,10);
+    kp_v_=finiteParam(*this,"head_tilt_kp",1.8,0,10);
+    ki_v_=finiteParam(*this,"head_tilt_ki",0.0,0,10);
+    kd_v_=finiteParam(*this,"head_tilt_kd",0.08,0,10);
+    kp_yaw_=finiteParam(*this,"base_yaw_kp",0.35,0,10);
+    ki_yaw_=finiteParam(*this,"base_yaw_ki",0.01,0,10);
+    kd_yaw_=finiteParam(*this,"base_yaw_kd",0.05,0,10);
+    hold_speed_=finiteParam(*this,"head_hold_speed",0.2,0.02,2.0);
+    max_head_speed_=finiteParam(*this,"head_max_speed",0.8,0.02,2.0);
+    qbo_vision::AxisMotionConfig pan,tilt;
+    pan.kp=kp_u_; pan.ki=ki_u_; pan.kd=kd_u_;
+    pan.enter=finiteParam(*this,"head_deadband_enter_rad",0.045,0.005,0.3);
+    pan.exit=finiteParam(*this,"head_deadband_exit_rad",0.025,0.001,0.3);
+    pan.min_speed=finiteParam(*this,"head_min_speed",0.04,0.02,0.5);
+    pan.max_speed=max_head_speed_;
+    pan.acceleration=finiteParam(*this,"head_acceleration",1.2,0.1,10);
+    pan.deceleration=finiteParam(*this,"head_deceleration",1.8,0.1,10);
+    pan.derivative_tau=finiteParam(*this,"head_derivative_tau_s",0.12,0.01,1);
+    pan.integral_limit=finiteParam(*this,"head_integral_limit",0.2,0,1);
+    tilt=pan; tilt.kp=kp_v_; tilt.ki=ki_v_; tilt.kd=kd_v_;
+    pan.min_position=finiteParam(*this,"head_pan_min_rad",-1.22,-1.22,1.22);
+    pan.max_position=finiteParam(*this,"head_pan_max_rad",1.22,-1.22,1.22);
+    tilt.min_position=finiteParam(*this,"head_tilt_min_rad",-0.5,-0.5,0.3);
+    tilt.max_position=finiteParam(*this,"head_tilt_max_rad",0.3,-0.5,0.3);
+    command_rate_=finiteParam(*this,"head_command_rate_hz",15.0,5,30);
+    const auto motion_gap=finiteParam(*this,"head_motion_max_gap_s",0.2,0.05,0.25);
+    fluidity_=declare_parameter<bool>("head_fluidity_enabled",false,startupOnly());
+    pan.fluidity=tilt.fluidity=fluidity_;
+    head_motion_=std::make_unique<qbo_vision::HeadMotion>(pan,tilt,command_rate_,motion_gap,fluidity_);
+    const auto future=finiteParam(*this,"future_tolerance_s",0.05,0,0.5);
+    const auto face_age=finiteParam(*this,"observation_max_age_s",0.35,0.01,2);
+    const auto face_timeout=finiteParam(*this,"observation_timeout_s",0.5,0.05,2);
+    const auto joint_age=finiteParam(*this,"joint_max_age_s",0.25,0.01,2);
+    const auto joint_timeout=finiteParam(*this,"joint_timeout_s",0.25,0.05,2);
+    face_lease_=std::make_unique<qbo_vision::FollowerLease>(face_age,future,face_timeout);
+    joint_lease_=std::make_unique<qbo_vision::FollowerLease>(joint_age,future,joint_timeout);
+    base_topic_=declare_parameter<std::string>("base_cmd_vel_topic","/qbo_arduqbo/base_ctrl/cmd_vel",startupOnly());
+    camera_topic_=declare_parameter<std::string>("camera_info_topic","camera_left/camera_info",startupOnly());
 }
 
+bool FaceFollower::jointsReady()
+{
+    return joint_lease_->ready(get_clock()->now().nanoseconds(),steadyNs());
+}
+bool FaceFollower::faceReady()
+{
+    return face_lease_->ready(get_clock()->now().nanoseconds(),steadyNs());
+}
 
 void FaceFollower::cameraInfoCallback(const sensor_msgs::msg::CameraInfo::SharedPtr msg)
 {
-    // Initialiser la matrice de projection seulement une fois
-    if (p_.empty())
-    {
-        cv::Mat p = cv::Mat(3, 4, CV_64F);
-        for (int i = 0; i < 3; ++i)
-        {
-            for (int j = 0; j < 4; ++j)
-            {
-                p.at<double>(i, j) = msg->p[4 * i + j];
-            }
-        }
-
-        // Extraire la sous-matrice 3x3
-        p(cv::Rect(0, 0, 3, 3)).convertTo(p_, CV_32F);
-
-        // Maintenant que la caméra est calibrée, on peut s’abonner aux autres topics
-        joint_states_sub_ = create_subscription<sensor_msgs::msg::JointState>(
-            "/joint_states", 10,
-            std::bind(&FaceFollower::jointStateCallback, this, std::placeholders::_1));
-
-        face_pos_sub_ = create_subscription<qbo_msgs::msg::FaceObservation>(
-            "/qbo_face_tracking/face_observation", 10,
-            std::bind(&FaceFollower::facePositionCallback, this, std::placeholders::_1));
-
-        RCLCPP_INFO(this->get_logger(), "Camera calibration received, subscriptions initialized");
+    qbo_vision::FollowerCalibration c{msg->header.frame_id,msg->width,msg->height,
+        msg->p[0],msg->p[5],msg->p[2],msg->p[6]};
+    if(!c.valid()) {
+        calibration_={};
+        invalidate("invalid_calibration");
+        return;
+    }
+    if(!calibration_.same(c)) {
+        calibration_=c;
+        invalidate("calibration_changed");
     }
 }
 
+void FaceFollower::jointStateCallback(const sensor_msgs::msg::JointState::SharedPtr msg)
+{
+    qbo_vision::HeadFeedback sample;
+    const auto stamp=sourceNs(msg->header.stamp);
+    const auto ros=now().nanoseconds(), steady=steadyNs();
+    if(!qbo_vision::headFeedback(msg->name,msg->position,sample) ||
+       !joint_lease_->acceptable(stamp,ros,steady))
+    {
+        ++joint_rejected_;
+        joint_lease_->invalidate();
+        invalidate("invalid_joint_feedback");
+        return;
+    }
+    // A late new feedback sample cannot hide a prior outage before the timer runs.
+    if((state_!=0 || target_.active() || pan_owned_ || tilt_owned_ || base_owned_) && !jointsReady()) {
+        ++joint_timeouts_;
+        joint_lease_->invalidate();
+        invalidate("joint_feedback_timeout");
+    }
+    head_=sample;
+    joint_lease_->commit(stamp,steady);
+}
 
 void FaceFollower::facePositionCallback(const qbo_msgs::msg::FaceObservation::SharedPtr msg)
 {
-    // Ignorer les messages tant qu'on n'a pas reçu les vraies positions de tête
-    // (évite de perturber un tracking stable au démarrage)
-    if (!joint_states_received_)
-    {
-        RCLCPP_DEBUG(this->get_logger(), "Ignoring face message - waiting for joint states");
+    const qbo_vision::FollowerObservation o{msg->tracking_state,msg->face_id,msg->track_id,
+        msg->image_width,msg->image_height,msg->header.frame_id,msg->x,msg->y,msg->width,
+        msg->height,msg->center_x,msg->center_y,msg->distance};
+    if(o.state==0) {
+        ++control_events_;
+        invalidate("tracker_invalidated");
         return;
     }
-
-    image_width_ = msg->image_width;
-    image_height_ = msg->image_height;
-
-    auto now = this->get_clock()->now();
-
-    // 📊 Mapper l'état du tracker vers le statut du follower
-    // 0=DISABLED -> IDLE, 1=SEARCH -> SEARCHING, 2=CANDIDATE -> SEARCHING, 3=TRACKING -> TRACKING
-    uint8_t received_state = msg->tracking_state;
-    if (msg->tracking_state == 0) {
-        current_tracking_state_ = 0;  // IDLE
-    } else if (msg->tracking_state == 1 || msg->tracking_state == 2) {
-        current_tracking_state_ = 1;  // SEARCHING
-    } else if (msg->tracking_state == 3) {
-        current_tracking_state_ = 2;  // TRACKING
-    }
-
-    RCLCPP_DEBUG(this->get_logger(),
-        "FaceObservation received: tracker_state=%d (mapped to follower_state=%d), "
-        "faces=%d, distance=%.2f, center=(%.0f,%.0f)",
-        received_state, current_tracking_state_,
-        msg->faces_detected, msg->distance,
-        msg->center_x, msg->center_y);
-
-    // Sauvegarder les données du visage pour le topic de statut
-    last_face_distance_ = msg->distance;
-    last_faces_detected_ = msg->faces_detected;
-
-    // Logger uniquement les changements d'état importants
-    if (msg->tracking_state != previous_tracking_state_)
+    const auto stamp=sourceNs(msg->header.stamp);
+    const auto ros=now().nanoseconds(), steady=steadyNs();
+    if(!qbo_vision::validObservation(o,calibration_) ||
+       !face_lease_->acceptable(stamp,ros,steady))
     {
-        const char* state_names[] = {"🔴 DISABLED", "🔍 SEARCH", "⚠️  CANDIDATE", "✅ TRACKING"};
-        const char* state_str = (msg->tracking_state < 4) ? state_names[msg->tracking_state] : "❓ UNKNOWN";
-        RCLCPP_INFO(this->get_logger(), "État changé: %s", state_str);
-        previous_tracking_state_ = msg->tracking_state;
+        ++rejected_;
+        invalidate("invalid_observation");
+        return;
     }
-
-    // Check if tracking is disabled and handle auto-disable
-    if (msg->tracking_state == 0)  // 0 = DISABLED
-    {
-        if (tracking_was_active_)
-        {
-            // Just became disabled, start the timeout
-            last_active_tracking_time_ = now;
-            tracking_was_active_ = false;
-        }
-
-        auto elapsed = now - last_active_tracking_time_;
-        if (elapsed >= auto_disable_timeout_ && !movements_auto_disabled_)
-        {
-            // Timeout reached, disable movements
-            RCLCPP_WARN(this->get_logger(),
-                "⏱️ Tracking DISABLED for %.1fs - auto-disabling head and base movements",
-                elapsed.seconds());
-
-            // Stop base
-            if (base_rotation_enabled_)
-            {
-                sendVelocityBase(0.0f, 0.0f);
-            }
-
-            movements_auto_disabled_ = true;
-
-            // Don't process further
-            return;
-        }
-        else if (!movements_auto_disabled_)
-        {
-            RCLCPP_DEBUG(this->get_logger(),
-                "Tracking DISABLED for %.1fs / %.1fs before auto-disable",
-                elapsed.seconds(), auto_disable_timeout_.seconds());
-        }
-
-        // If movements are auto-disabled, don't do anything
-        if (movements_auto_disabled_)
-        {
-            return;
-        }
+    if((state_!=0 || target_.active() || pan_owned_ || tilt_owned_ || base_owned_) && !faceReady()) {
+        ++face_timeouts_;
+        invalidate("observation_timeout");
     }
-    else
-    {
-        // Tracking is active (SEARCH, CANDIDATE, or TRACKING)
-        if (movements_auto_disabled_)
-        {
-            RCLCPP_INFO(this->get_logger(), "✅ Mouvements réactivés");
-            movements_auto_disabled_ = false;
-        }
-        tracking_was_active_ = true;
-        last_active_tracking_time_ = now;
+    if(!jointsReady()) {
+        ++rejected_;
+        invalidate("joint_feedback_unavailable");
+        return;
     }
-
-    // Rafraîchir les paramètres dynamiques
-    this->get_parameter("send_stop", send_stop_);
-    this->get_parameter("search_min_pan", search_min_pan_);
-    this->get_parameter("search_max_pan", search_max_pan_);
-    this->get_parameter("search_pan_vel", search_pan_vel_);
-    this->get_parameter("search_min_tilt", search_min_tilt_);
-    this->get_parameter("search_max_tilt", search_max_tilt_);
-    this->get_parameter("search_tilt_vel", search_tilt_vel_);
-
-    // Face is being tracked (TRACKING state = 3)
-    if (msg->tracking_state == 3 && msg->center_x > 0 && msg->center_y > 0)
-    {
-        // Calculate u and v from center position (centered coordinates)
-        float u = msg->center_x - (msg->image_width / 2.0f);
-        float v = msg->center_y - (msg->image_height / 2.0f);
-
-        // Sauvegarder pour le statut
-        last_face_u_ = u;
-        last_face_v_ = v;
-
-        // Calculer les coordonnées 3D du visage dans le repère robot
-        calculateFace3DPosition(msg->distance, yaw_from_joint_, pitch_from_joint_,
-                                last_face_x_, last_face_y_, last_face_z_);
-
-        current_blocking_reason_ = "";
-
-        // === CONTRÔLE DE LA TÊTE (si activé) ===
-        if (head_movement_enabled_)
-        {
-            // === PAN PID (horizontal) ===
-            u_act_ = u;
-            diff_u_ = u_act_ - u_prev_;
-            float pan_vel = controlPID(u_act_, 0.0f, diff_u_, kp_u_, ki_u_, kd_u_, 2.0f);  // 2 pixels
-            u_prev_ = u_act_;
-
-            // === TILT PID (vertical) ===
-            v_act_ = v;
-            diff_v_ = v_act_ - v_prev_;
-            float tilt_vel = controlPID(v_act_, 0.0f, diff_v_, kp_v_, ki_v_, kd_v_, 2.0f);  // 2 pixels
-            v_prev_ = v_act_;
-
-            RCLCPP_DEBUG(this->get_logger(), "Moving head: pos(%.2f, %.2f), vel(%.3f, %.3f)", v_act_, u_act_, tilt_vel, pan_vel);
-            setHeadPositionToFace(v_act_, u_act_, tilt_vel, pan_vel);
-        }
-        else
-        {
-            RCLCPP_DEBUG(this->get_logger(), "Head movement disabled by SBE or parameter");
-        }
-
-        // === CONTRÔLE DE LA ROTATION BASE (si activé) ===
-        // Note: le contrôle linéaire (avance/recul) est délégué au SBE + move_base
-        if (base_rotation_enabled_)
-        {
-            // === YAW PID (rotation base pour centrer le visage) ===
-            yaw_act_ = yaw_from_joint_;
-            diff_yaw_ = yaw_act_ - yaw_prev_;
-            integral_yaw_ += yaw_act_;  // Accumulation de l'erreur
-            // Anti-windup : limiter l'intégrale
-            integral_yaw_ = std::clamp(integral_yaw_, -10.0f, 10.0f);
-
-            float angular_vel = controlPID(yaw_act_, integral_yaw_, diff_yaw_, kp_yaw_, ki_yaw_, kd_yaw_, 0.05f);  // ~3 degrés
-            yaw_prev_ = yaw_act_;
-
-            // Limiter les vitesses maximales
-            angular_vel = std::clamp(angular_vel, -0.8f, 0.8f);  // ±0.8 rad/s max
-
-            RCLCPP_DEBUG(this->get_logger(), "Base rotation: head_pan=%.2f rad, angular_vel=%.3f", yaw_from_joint_, angular_vel);
-
-            // ⚠️ Contrôle rotation uniquement (linear = 0)
-            sendVelocityBase(0.0f, angular_vel);
-        }
-        else
-        {
-            RCLCPP_DEBUG(this->get_logger(), "Base rotation disabled by SBE or parameter");
-            // Arrêter la base si désactivé
-            sendVelocityBase(0.0f, 0.0f);
-        }
-
-        // Publier le statut après traitement
+    face_lease_->commit(stamp,steady);
+    ++accepted_;
+    if(o.state!=3) {
+        if(target_.active() || o.state==2) stopHead();
+        if(target_.active()) last_scan_ns_=steady;
+        stopBase();
+        target_.clear();
+        resetPid();
+        clearFace();
+        state_=1;
+        reason_=o.state==1 ? "search" : "candidate";
+        if(qbo_vision::mayScan(o.state,scan_enabled_) && head_enabled_) scan();
         publishStatus();
+        return;
     }
-    else
-    {
-        // Visage non détecté ou en SEARCH/CANDIDATE
-        // Réinitialiser les coordonnées 3D
-        last_face_x_ = 0.0f;
-        last_face_y_ = 0.0f;
-        last_face_z_ = 0.0f;
-        last_face_u_ = 0.0f;
-        last_face_v_ = 0.0f;
-
-        // Réinitialiser l'intégrale du yaw quand le visage est perdu
-        integral_yaw_ = 0.0f;
-
-        auto now = this->get_clock()->now();
-
-        if ((now - last_scan_move_) > scan_interval_)
-        {
-            last_scan_move_ = now;
-
-            static std::random_device rd;
-            static std::mt19937 gen(rd());
-
-            std::uniform_real_distribution<float> rand_pan(
-                static_cast<float>(search_min_pan_), static_cast<float>(search_max_pan_));
-            std::uniform_real_distribution<float> rand_tilt(
-                static_cast<float>(search_min_tilt_), static_cast<float>(search_max_tilt_));
-
-            float pan = last_pan_;
-            float tilt = last_tilt_;
-            int max_attempts = 5;
-            do {
-                pan = rand_pan(gen);
-                tilt = rand_tilt(gen);
-                max_attempts--;
-            } while ((std::abs(pan - last_pan_) < min_angle_step_ ||
-                    std::abs(tilt - last_tilt_) < min_angle_step_) && max_attempts > 0);
-
-            last_pan_ = pan;
-            last_tilt_ = tilt;
-
-            RCLCPP_DEBUG(this->get_logger(), "Scanning: head pos(%.2f, %.2f)", tilt, pan);
-
-            if (head_movement_enabled_)
-            {
-                setHeadPositionGlobal(tilt, pan, static_cast<float>(search_tilt_vel_), static_cast<float>(search_pan_vel_));
-            }
-        }
-
-        if (send_stop_ && base_rotation_enabled_)
-        {
-            sendVelocityBase(0.0f, 0.0f);
-        }
-
-        // Publier le statut même quand pas de visage
+    if(!target_.accept(o.face,o.track)) {
+        ++target_changes_;
+        stopHead();
+        stopBase();
+        resetPid();
+        clearFace();
+        state_=0;
+        reason_="target_changed_wait_next_sample";
         publishStatus();
-    }
-}
-
-
-void FaceFollower::setHeadPositionToFace(float pos_updown, float pos_leftright, float vel_updown, float vel_leftright)
-{
-    if (p_.empty())
-        return;
-
-    float pan_pos = pos_leftright + image_width_ / 2.0f;
-    float tilt_pos = pos_updown + image_height_ / 2.0f;
-
-    pan_pos = std::atan2((pan_pos - p_.at<float>(0, 2)), p_.at<float>(0, 0));
-    tilt_pos = std::atan2((tilt_pos - p_.at<float>(1, 2)), p_.at<float>(1, 1));
-
-    pan_pos = yaw_from_joint_ - pan_pos;
-    tilt_pos = tilt_pos + pitch_from_joint_;
-
-    if (std::abs(pan_pos - yaw_from_joint_) < 0.05 && std::abs(tilt_pos - pitch_from_joint_) < 0.05)
-    {
-        RCLCPP_DEBUG(this->get_logger(), "Minimal head movement, ignoring");
         return;
     }
-
-    auto joint_msg = sensor_msgs::msg::JointState();
-    joint_msg.header.stamp = this->get_clock()->now();
-
-    joint_msg.name = {"head_pan_joint", "head_tilt_joint"};
-    joint_msg.position = {pan_pos, tilt_pos};
-    joint_msg.velocity = {std::abs(vel_leftright), std::abs(vel_updown)};
-
-    joint_pub_->publish(joint_msg);
+    if(state_!=2) {
+        // A SEARCH scan command must not remain active behind a centered face.
+        stopHead();
+        resetPid();
+    }
+    state_=2;
+    reason_="tracking";
+    faces_=msg->faces_detected;
+    follow(o,stamp,steady);
+    publishStatus();
 }
 
-
-void FaceFollower::setHeadPositionGlobal(float pos_updown, float pos_leftright, float vel_updown, float vel_leftright)
+void FaceFollower::resetPid()
 {
-    // Contrainte : valeur entre -1.4 et +1.4 (pan)
-    pos_leftright = std::clamp(pos_leftright, -1.4f, 1.4f);
-    pos_updown    = std::clamp(pos_updown,   -0.5f, 0.3f);
+    yaw_prev_=integral_yaw_=0;
+    have_yaw_=false;
+    head_motion_->reset();
+    last_motion_={};
+}
+void FaceFollower::clearFace()
+{
+    face_distance_=face_x_=face_y_=face_z_=face_u_=face_v_=0;
+    faces_=0;
+}
+void FaceFollower::invalidate(const char* reason)
+{
+    face_lease_->invalidate();
+    stopHead();
+    stopBase();
+    target_.clear();
+    resetPid();
+    clearFace();
+    state_=0;
+    reason_=reason;
+    last_scan_ns_=steadyNs();
+    publishStatus();
+}
 
-    // 🧠 Ignorer les commandes déjà envoyées (évite les à-coups)
-    if (std::abs(pos_leftright - last_sent_pan_) < 0.01f &&
-        std::abs(pos_updown - last_sent_tilt_) < 0.01f)
-    {
+void FaceFollower::watchdog()
+{
+    if(state_!=0 || target_.active() || pan_owned_ || tilt_owned_ || base_owned_) {
+        if(!jointsReady()) {
+            ++joint_timeouts_;
+            joint_lease_->invalidate();
+            invalidate("joint_feedback_timeout");
+        } else if(!faceReady()) {
+            ++face_timeouts_;
+            invalidate("observation_timeout");
+        }
+    }
+    publishStatus();
+}
+
+double FaceFollower::holdPosition(bool pan,double measured)
+{
+    const double goal=pan?head_motion_->panPosition(measured):head_motion_->tiltPosition(measured);
+    const double adjustment=std::abs(goal-measured);
+    if(adjustment>0) {
+        ++clamped_holds_;
+        max_hold_adjustment_=std::max(max_hold_adjustment_,adjustment);
+        // Nearest permitted goal, never a neutral/home command. When outside
+        // the window it is a bounded recovery request, not a physical stop.
+        if(adjustment>qbo_vision::head_feedback_limit_tolerance_rad)
+            RCLCPP_WARN(get_logger(),"Owned %s outside head window; hold limited to nearest boundary (%.3f rad)",
+                pan?"pan":"tilt",goal);
+    }
+    return goal;
+}
+void FaceFollower::stopHead()
+{
+    if(!pan_owned_ && !tilt_owned_) return;
+    if(jointsReady()) {
+        sensor_msgs::msg::JointState hold;
+        hold.header.stamp=now();
+        // Speed zero means NO NEW COMMAND in the Dynamixel driver.
+        // Hold the most recent measured position, with a positive bounded speed.
+        const auto speed=std::min(hold_speed_,max_head_speed_);
+        if(pan_owned_) {
+            hold.name.push_back("head_pan_joint");
+            hold.position.push_back(holdPosition(true,head_.pan));
+            hold.velocity.push_back(speed);
+        }
+        if(tilt_owned_) {
+            hold.name.push_back("head_tilt_joint");
+            hold.position.push_back(holdPosition(false,head_.tilt));
+            hold.velocity.push_back(speed);
+        }
+        joint_pub_->publish(hold);
+        ++head_holds_;
+    } else {
+        ++holds_unavailable_;
+    }
+    pan_owned_=tilt_owned_=false;
+}
+void FaceFollower::stopBase()
+{
+    if(!base_owned_) return;
+    base_control_pub_->publish(geometry_msgs::msg::Twist{});
+    base_owned_=false;
+    ++base_stops_;
+}
+
+void FaceFollower::sendHead(double pan,double tilt,double pan_speed,double tilt_speed)
+{
+    if(!head_enabled_ || !faceReady() || !jointsReady()) return;
+    if(!std::isfinite(pan) || !std::isfinite(tilt) ||
+       !std::isfinite(pan_speed) || !std::isfinite(tilt_speed)) return;
+    sensor_msgs::msg::JointState cmd;
+    cmd.header.stamp=now();
+    if(pan_speed>0 && !head_motion_->panOutsideTolerance(head_.pan)) {
+        cmd.name.push_back("head_pan_joint");
+        cmd.position.push_back(head_motion_->panPosition(pan));
+        cmd.velocity.push_back(std::min(pan_speed,max_head_speed_));
+        pan_owned_=true;
+    }
+    if(tilt_speed>0 && !head_motion_->tiltOutsideTolerance(head_.tilt)) {
+        cmd.name.push_back("head_tilt_joint");
+        cmd.position.push_back(head_motion_->tiltPosition(tilt));
+        cmd.velocity.push_back(std::min(tilt_speed,max_head_speed_));
+        tilt_owned_=true;
+    }
+    if(!cmd.name.empty()) {
+        joint_pub_->publish(cmd);
+        ++head_commands_;
+    }
+}
+
+void FaceFollower::sendBase(double angular)
+{
+    if(!base_enabled_ || !faceReady() || !jointsReady() || !std::isfinite(angular)) return;
+    if(angular==0) { stopBase(); return; }
+    geometry_msgs::msg::Twist cmd;
+    cmd.angular.z=angular;
+    base_control_pub_->publish(cmd);
+    base_owned_=true;
+    ++base_commands_;
+}
+
+double FaceFollower::pid(double x,double ix,double dx,double kp,double ki,double kd,double dead_zone)
+{
+    if(std::abs(x)<dead_zone) return 0;
+    return kp*x+ki*ix+kd*dx;
+}
+
+void FaceFollower::applyHeadMotion(const qbo_vision::HeadMotionStep& step)
+{
+    if(!head_enabled_ || !faceReady() || !jointsReady()) {
+        invalidate("motion_input_expired");
         return;
     }
-
-    last_sent_pan_ = pos_leftright;
-    last_sent_tilt_ = pos_updown;
-
-    auto joint_state = sensor_msgs::msg::JointState();
-    joint_state.name = {"head_pan_joint", "head_tilt_joint"};
-    joint_state.position = {pos_leftright, pos_updown};
-    joint_state.velocity = {std::abs(vel_leftright), std::abs(vel_updown)};
-    joint_state.header.stamp = this->get_clock()->now();
-
-    joint_pub_->publish(joint_state);
-}
-
-
-void FaceFollower::sendVelocityBase(float linear_vel, float angular_vel)
-{
-    // Appliquer l'inversion si nécessaire
-    if (invert_linear_vel_) {
-        linear_vel = -linear_vel;
+    sensor_msgs::msg::JointState cmd;
+    cmd.header.stamp=now();
+    bool moved=false,held=false;
+    const auto axis=[&](const char* name,const qbo_vision::AxisMotionStep& a,double measured,bool& owned,bool pan) {
+        if(a.action==qbo_vision::MotionAction::Move) {
+            cmd.name.push_back(name);
+            cmd.position.push_back(a.position);
+            cmd.velocity.push_back(a.speed);
+            owned=true; moved=true;
+        } else if(a.action==qbo_vision::MotionAction::Hold && owned) {
+            // A speed of zero would not release a prior Dynamixel goal.
+            cmd.name.push_back(name);
+            cmd.position.push_back(holdPosition(pan,measured));
+            cmd.velocity.push_back(std::min(hold_speed_,max_head_speed_));
+            owned=false; held=true;
+            ++motion_axis_holds_;
+        }
+    };
+    axis("head_pan_joint",step.pan,head_.pan,pan_owned_,true);
+    axis("head_tilt_joint",step.tilt,head_.tilt,tilt_owned_,false);
+    // One JointState for simultaneous move/hold: depth-1 publisher cannot
+    // overwrite a separate hold message for the other axis in this tick.
+    if(!cmd.name.empty()) {
+        joint_pub_->publish(cmd);
+        if(moved) ++head_commands_;
+        if(held) ++head_holds_;
     }
-
-    auto twist = geometry_msgs::msg::Twist();
-    twist.linear.x = linear_vel;
-    twist.angular.z = angular_vel;
-
-    RCLCPP_DEBUG(this->get_logger(), "🚗 Publishing Twist: linear.x=%.3f, angular.z=%.3f",
-                twist.linear.x, twist.angular.z);
-
-    base_control_pub_->publish(twist);
 }
 
-
-float FaceFollower::controlPID(float x, float ix, float dx, float Kp, float Ki, float Kd, float dead_zone)
+void FaceFollower::follow(const qbo_vision::FollowerObservation& o,int64_t stamp,int64_t steady)
 {
-    if (std::abs(x) < dead_zone)
-    {
-        RCLCPP_DEBUG(this->get_logger(), "PID error %.3f below threshold %.3f, skipped", x, dead_zone);
-        return 0.0f;
+    // Preserve the legacy status fields and approximate 3D position for SBE.
+    // The head control itself now uses calibrated angular errors.
+    face_distance_=o.distance;
+    face_u_=o.cx-o.width/2.0;
+    face_v_=o.cy-o.height/2.0;
+    face_x_=o.distance*std::cos(head_.tilt)*std::cos(head_.pan);
+    face_y_=o.distance*std::cos(head_.tilt)*std::sin(head_.pan);
+    face_z_=-o.distance*std::sin(head_.tilt);
+    if(head_enabled_) {
+        const double pan=qbo_vision::opticalError(o.cx,calibration_.cx,calibration_.fx,true);
+        const double tilt=qbo_vision::opticalError(o.cy,calibration_.cy,calibration_.fy,false);
+        const auto step=head_motion_->update(stamp,steady,pan,tilt,head_.pan,head_.tilt);
+        if(step.due) {
+            ++motion_ticks_;
+            if(step.gap) ++motion_gaps_;
+            if(step.timing_rebased) ++motion_rebases_;
+            for(const auto* axis: {&step.pan,&step.tilt}) {
+                if(axis->goal_stabilized) ++motion_stabilized_;
+                if(axis->derivative_limited) ++motion_derivative_limited_;
+            }
+            last_motion_=step;
+            applyHeadMotion(step);
+            if(state_!=2) return;
+        } else ++motion_throttled_;
     }
-    return Kp * x + Ki * ix + Kd * dx;
+    if(base_enabled_) {
+        const double dy=have_yaw_?head_.pan-yaw_prev_:0;
+        integral_yaw_=std::clamp(integral_yaw_+head_.pan,-10.0,10.0);
+        const double speed=pid(head_.pan,integral_yaw_,dy,kp_yaw_,ki_yaw_,kd_yaw_,0.05);
+        yaw_prev_=head_.pan; have_yaw_=true;
+        sendBase(std::clamp(speed,-0.8,0.8));
+    }
 }
 
+void FaceFollower::scan()
+{
+    const auto steady=steadyNs();
+    if((steady-last_scan_ns_)/1e9<scan_interval_) return;
+    last_scan_ns_=steady;
+    std::uniform_real_distribution<double> pan(search_min_pan_,search_max_pan_);
+    std::uniform_real_distribution<double> tilt(search_min_tilt_,search_max_tilt_);
+    for(int i=0;i<5;++i) {
+        const auto p=pan(rng_), t=tilt(rng_);
+        if(std::abs(p-last_pan_)>=0.1 && std::abs(t-last_tilt_)>=0.1) {
+            last_pan_=p; last_tilt_=t;
+            break;
+        }
+        if(i==4) { last_pan_=p; last_tilt_=t; }
+    }
+    sendHead(last_pan_,last_tilt_,search_pan_vel_,search_tilt_vel_);
+}
 
 void FaceFollower::setFollowerStatusCallback(
     const std::shared_ptr<qbo_msgs::srv::SetFollowerStatus::Request> request,
     std::shared_ptr<qbo_msgs::srv::SetFollowerStatus::Response> response)
 {
-    RCLCPP_INFO(this->get_logger(), "📡 Service call received: head=%s, base_rotation=%s",
-                request->enable_head_movement ? "ON" : "OFF",
-                request->enable_base_rotation ? "ON" : "OFF");
-
-    head_movement_enabled_ = request->enable_head_movement;
-    base_rotation_enabled_ = request->enable_base_rotation;
-
-    response->success = true;
-    response->message = "Follower status updated successfully";
-
-    // Publier le nouveau statut immédiatement
+    if(head_enabled_!=request->enable_head_movement || base_enabled_!=request->enable_base_rotation) {
+        // Release only our outstanding commands, never issue zero periodically
+        // over another base owner. A new accepted observation is required.
+        invalidate("capability_changed_wait_observation");
+        head_enabled_=request->enable_head_movement;
+        base_enabled_=request->enable_base_rotation;
+    }
+    response->success=true;
+    response->message="Follower capabilities updated; movement requires valid inputs";
     publishStatus();
-
-    RCLCPP_INFO(this->get_logger(), "✅ Follower capabilities updated");
 }
-
-
-void FaceFollower::calculateFace3DPosition(float distance, float head_pan, float head_tilt,
-                                            float& x, float& y, float& z)
-{
-    // Calcul des coordonnées 3D du visage dans le repère du robot
-    // Repère robot : X = avant, Y = gauche, Z = haut
-    // head_pan : rotation horizontale (positif = gauche)
-    // head_tilt : rotation verticale (positif = BAS pour le QBO, donc on inverse)
-
-    float cos_tilt = std::cos(head_tilt);
-
-    x = distance * cos_tilt * std::cos(head_pan);  // Avant
-    y = distance * cos_tilt * std::sin(head_pan);  // Gauche
-    z = -distance * std::sin(head_tilt);           // Haut (signe inversé pour convention QBO)
-}
-
 
 void FaceFollower::publishStatus()
 {
-    auto status_msg = qbo_msgs::msg::FollowerStatus();
-    status_msg.header.stamp = this->get_clock()->now();
-    status_msg.header.frame_id = "base_link";
-
-    // État de tracking
-    status_msg.tracking_state = current_tracking_state_;
-
-    // Capacités activées
-    status_msg.head_movement_enabled = head_movement_enabled_;
-    status_msg.base_rotation_enabled = base_rotation_enabled_;
-
-    // Raison de blocage
-    status_msg.blocking_reason = current_blocking_reason_;
-
-    // Position et distance du visage
-    status_msg.face_distance = last_face_distance_;
-    status_msg.face_x = last_face_x_;
-    status_msg.face_y = last_face_y_;
-    status_msg.face_z = last_face_z_;
-
-    // Position actuelle de la tête
-    status_msg.head_pan = yaw_from_joint_;
-    status_msg.head_tilt = pitch_from_joint_;
-
-    // Position dans l'image
-    status_msg.face_u = last_face_u_;
-    status_msg.face_v = last_face_v_;
-
-    // Nombre de visages
-    status_msg.faces_detected = last_faces_detected_;
-
-    status_pub_->publish(status_msg);
-}
-
-
-void FaceFollower::headToZeroPosition()
-{
-    RCLCPP_INFO(this->get_logger(), "Resetting head to default position...");
-
-    // On utilise le publisher ROS 2 existant, pas besoin d’en créer un autre
-    auto joint_state = sensor_msgs::msg::JointState();
-    joint_state.name = {"head_pan_joint", "head_tilt_joint"};
-    joint_state.position = {0.0, 0.0};
-    joint_state.velocity = {0.4, 0.4};
-
-    yaw_from_joint_ = 1.0f;
-    pitch_from_joint_ = 1.0f;
-
-    rclcpp::Time start = this->get_clock()->now();
-    rclcpp::Rate rate(10);
-
-    while (rclcpp::ok())
-    {
-        joint_state.header.stamp = this->get_clock()->now();
-        joint_pub_->publish(joint_state);
-        rclcpp::spin_some(shared_from_this());
-
-        if (yaw_from_joint_ == 0.0f && pitch_from_joint_ == 0.0f)
-            break;
-
-        if ((this->get_clock()->now() - start).seconds() >= 4.0)
-            break;
-
-        rate.sleep();
+    qbo_msgs::msg::FollowerStatus msg;
+    msg.header.stamp=now();
+    msg.header.frame_id="base_link";
+    const bool valid=calibration_.valid() && jointsReady() && faceReady();
+    msg.tracking_state=valid?state_:0;
+    msg.head_movement_enabled=head_enabled_;
+    msg.base_rotation_enabled=base_enabled_;
+    // Invalid observations never advertise the old pose.
+    if(valid && state_==2) {
+        msg.face_distance=face_distance_;
+        msg.face_x=face_x_; msg.face_y=face_y_; msg.face_z=face_z_;
+        msg.face_u=face_u_; msg.face_v=face_v_;
+        msg.faces_detected=static_cast<uint8_t>(std::min(faces_,uint32_t(255)));
     }
-
-    RCLCPP_INFO(this->get_logger(), "Reset complete.");
+    if(jointsReady()) { msg.head_pan=head_.pan; msg.head_tilt=head_.tilt; }
+    status_pub_->publish(msg);
 }
 
-std::shared_ptr<FaceFollower> node;
-
-void handleSigInt(int)
+void FaceFollower::publishDiagnostics()
 {
-    if (node) {
-        node->headToZeroPosition();
+    diagnostic_msgs::msg::DiagnosticArray array;
+    array.header.stamp=now();
+    diagnostic_msgs::msg::DiagnosticStatus s;
+    s.name="face_follower"; s.hardware_id="qbo_vision";
+    const bool ready=calibration_.valid() && jointsReady() && faceReady();
+    s.level=ready ? diagnostic_msgs::msg::DiagnosticStatus::OK :
+        ((head_enabled_ || base_enabled_) ? diagnostic_msgs::msg::DiagnosticStatus::WARN :
+         diagnostic_msgs::msg::DiagnosticStatus::OK);
+    s.message=ready ? "Inputs valid" : "Movement inhibited or waiting for inputs";
+    const bool outside=jointsReady() && (head_motion_->panOutsideTolerance(head_.pan) ||
+        head_motion_->tiltOutsideTolerance(head_.tilt));
+    if(outside && head_enabled_) {
+        s.level=diagnostic_msgs::msg::DiagnosticStatus::WARN;
+        s.message="Head feedback outside motion window";
     }
-    rclcpp::shutdown();  // Ensuite shutdown ROS proprement
+    const auto add=[&](const std::string& key,const std::string& value) {
+        diagnostic_msgs::msg::KeyValue kv; kv.key=key; kv.value=value; s.values.push_back(kv);
+    };
+    add("State",std::to_string(state_));
+    add("Reason",reason_);
+    add("Calibration valid",calibration_.valid()?"true":"false");
+    add("Joint feedback fresh",jointsReady()?"true":"false");
+    add("Observation fresh",faceReady()?"true":"false");
+    add("Head enabled",head_enabled_?"true":"false");
+    add("Base enabled",base_enabled_?"true":"false");
+    add("Search enabled",scan_enabled_?"true":"false");
+    add("Head owned",pan_owned_||tilt_owned_?"true":"false");
+    add("Base owned",base_owned_?"true":"false");
+    add("Accepted observations",std::to_string(accepted_));
+    add("Rejected observations",std::to_string(rejected_));
+    add("Invalidation events",std::to_string(control_events_));
+    add("Rejected joint feedback",std::to_string(joint_rejected_));
+    add("Observation timeouts",std::to_string(face_timeouts_));
+    add("Joint timeouts",std::to_string(joint_timeouts_));
+    add("Direct target changes",std::to_string(target_changes_));
+    add("Head commands",std::to_string(head_commands_));
+    add("Base commands",std::to_string(base_commands_));
+    add("Head holds",std::to_string(head_holds_));
+    add("Head holds unavailable",std::to_string(holds_unavailable_));
+    add("Head holds clamped",std::to_string(clamped_holds_));
+    add("Head hold max adjustment rad",std::to_string(max_hold_adjustment_));
+    add("Head feedback outside tolerance",jointsReady()?(outside?"true":"false"):"n/a");
+    add("Base stops",std::to_string(base_stops_));
+    add("Pan Kp",std::to_string(kp_u_));
+    add("Tilt Kp",std::to_string(kp_v_));
+    add("Base yaw Kp",std::to_string(kp_yaw_));
+    // Explicit read-only envelope for the passive physical bench observer.
+    for(const char* key: {"head_pan_min_rad","head_pan_max_rad",
+                         "head_tilt_min_rad","head_tilt_max_rad","head_max_speed"})
+        add(key,std::to_string(get_parameter(key).as_double()));
+    add("Head command rate Hz",std::to_string(command_rate_));
+    add("Head control ticks",std::to_string(motion_ticks_));
+    add("Head rate limited observations",std::to_string(motion_throttled_));
+    add("Head control gaps",std::to_string(motion_gaps_));
+    add("head_fluidity_enabled",fluidity_?"true":"false");
+    add("Head timing rebases",std::to_string(motion_rebases_));
+    add("Head stabilized goals",std::to_string(motion_stabilized_));
+    add("Head derivative limited",std::to_string(motion_derivative_limited_));
+    add("Head ramp dt s",std::to_string(last_motion_.ramp_dt));
+    add("Head control axis holds",std::to_string(motion_axis_holds_));
+    add("Head source dt s",std::to_string(last_motion_.source_dt));
+    add("Head command dt s",std::to_string(last_motion_.command_dt));
+    add("Pan error rad",std::to_string(last_motion_.pan.error));
+    add("Tilt error rad",std::to_string(last_motion_.tilt.error));
+    add("Pan requested speed",std::to_string(last_motion_.pan.speed));
+    add("Tilt requested speed",std::to_string(last_motion_.tilt.speed));
+    add("Pan control",qbo_vision::motionReason(last_motion_.pan.reason));
+    add("Tilt control",qbo_vision::motionReason(last_motion_.tilt.reason));
+    array.status.push_back(s);
+    diag_pub_->publish(array);
 }
 
-int main(int argc, char **argv)
+void FaceFollower::stopForShutdown()
 {
-    rclcpp::init(argc, argv);
+    invalidate("shutdown");
+}
 
-    rclcpp::NodeOptions options;
-    options.allow_undeclared_parameters(true);
-    // options.automatically_declare_parameters_from_overrides(true);
-
-    node = std::make_shared<FaceFollower>(options);
-    signal(SIGINT, handleSigInt);  // Remplace le handler ROS interne
-    rclcpp::spin(node);
-
+int main(int argc,char** argv)
+{
+    // Signal handler only sets a flag. Never spin, sleep or move hardware
+    // inside a signal handler. Stop while ROS publishers are still usable.
+    rclcpp::init(argc,argv,rclcpp::InitOptions{},rclcpp::SignalHandlerOptions::None);
+    std::signal(SIGINT,requestStop);
+    std::signal(SIGTERM,requestStop);
+    auto node=std::make_shared<FaceFollower>(rclcpp::NodeOptions{});
+    rclcpp::executors::SingleThreadedExecutor executor;
+    executor.add_node(node);
+    while(rclcpp::ok() && !stop_requested)
+        executor.spin_once(std::chrono::milliseconds(50));
+    if(rclcpp::ok()) {
+        node->stopForShutdown();
+        // Best effort delivery only; no physical acknowledgement.
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        rclcpp::shutdown();
+    }
     return 0;
 }
-
-
-
-
-
-

@@ -1,0 +1,53 @@
+# Phase 2B.3 only. Not a production configuration. Explicit service activation.
+qbo_face_following:
+  ros__parameters:
+    head_movement_enabled: false
+    base_rotation_enabled: false
+    send_stop: true
+    observation_max_age_s: 0.35
+    observation_timeout_s: 0.5
+    future_tolerance_s: 0.05
+    joint_max_age_s: 0.25
+    joint_timeout_s: 0.25
+    head_hold_speed: 0.15
+    head_max_speed: 0.3
+    search_enabled: false
+    auto_disable_timeout: 10.0
+    search_pan_vel: 0.6
+    search_pan_step: 0.2
+    search_min_pan: -1.0
+    search_max_pan: 1.0
+    search_tilt_vel: 0.6
+    search_tilt_levels:
+    - -0.5
+    - 0.0
+    - 0.3
+    search_min_tilt: -0.5
+    search_max_tilt: 0.3
+    scan_interval: 2.0
+    search_pause_duration: 1.0
+    head_command_rate_hz: 15.0
+    head_motion_max_gap_s: 0.2
+    head_deadband_enter_rad: 0.045
+    head_deadband_exit_rad: 0.025
+    head_min_speed: 0.04
+    head_acceleration: 0.6
+    head_deceleration: 1.0
+    head_derivative_tau_s: 0.12
+    head_integral_limit: 0.2
+    head_pan_min_rad: -0.7
+    head_pan_max_rad: 0.7
+    head_tilt_min_rad: -0.35
+    head_tilt_max_rad: 0.25
+    head_pan_kp: 1.2
+    head_pan_ki: 0.0
+    head_pan_kd: 0.08
+    head_tilt_kp: 1.2
+    head_tilt_ki: 0.0
+    head_tilt_kd: 0.08
+    base_yaw_kp: 0.35
+    base_yaw_ki: 0.01
+    base_yaw_kd: 0.05
+    base_cmd_vel_topic: /qbo_arduqbo/base_ctrl/cmd_vel
+    invert_linear_vel: false
+    camera_info_topic: camera_left/camera_info

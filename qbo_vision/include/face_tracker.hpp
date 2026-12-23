@@ -2,6 +2,12 @@
 #define QBO_FACE_TRACKER_HPP
 
 #include <rclcpp/rclcpp.hpp>
+#include <map>
+#include "face_frame_contract.hpp"
+#include "face_track_motion.hpp"
+#include "face_target_association.hpp"
+#include "face_timing.hpp"
+#include "face_detection_stats.hpp"
 #include <sensor_msgs/msg/image.hpp>
 #include <sensor_msgs/msg/camera_info.hpp>
 
@@ -37,24 +43,37 @@ private:
     void subscribeToCamera();
     void unsubscribeFromCamera();
     void publishDiagnostics();
+    void checkFrameTimeout();
+    void invalidateStream(const std::string &reason);
+    void publishEmptyObservation(uint8_t state);
+    void clearTrackingSession(const char *reason);
+    void processFrame(const sensor_msgs::msg::Image::ConstSharedPtr &msg,
+                      cv::Mat frame);
 
     // Detection
     bool detectFaceHaar(const cv::Mat &gray, cv::Rect &face);
-    bool detectFaceYuNet(const cv::Mat &frame_bgr, cv::Rect &face, float *detector_score = nullptr, std::vector<float> *landmarks = nullptr);
-    bool detectFaceYuNetInRoi(const cv::Mat &frame_bgr, const cv::Rect &roi, cv::Rect &face, float *detector_score = nullptr, std::vector<float> *landmarks = nullptr);
+    struct Detection {
+        cv::Rect box;
+        float score;
+        std::vector<float> landmarks;
+    };
+    std::vector<Detection> detectYuNetCandidates(const cv::Mat &frame, const cv::Rect &roi, bool local, bool recheck=false);
+    std::vector<Detection> detectCandidates(const cv::Mat &frame, bool allow_haar, bool recheck=false);
+    static std::vector<qbo_vision::FaceCandidate> associationCandidates(
+        const std::vector<Detection> &detections);
 
     // Validation / scoring
-    bool validateFaceRect(const cv::Rect &face, const cv::Size &image_size, float *score = nullptr) const;
-    cv::Rect buildLocalRoiFromPrediction(const cv::Size &frame_size, int scale = 3) const;
+    bool validateFaceRect(const cv::Rect &face, const cv::Size &image_size, float *score = nullptr, const char **reason = nullptr, bool check_tracking = true) const;
+    cv::Rect buildLocalRoiFromPrediction(const cv::Size &frame_size, int64_t stamp, int scale = 3) const;
 
-    // Kalman helpers
-    void resetKalmanToFace(const cv::Rect &face);
-    cv::Point2f predictKalmanCenter();
-    cv::Point2f correctKalmanCenter(const cv::Point2f &meas);
+    void recordDetectorMetadata(const cv::Mat &frame, float score,
+                                const std::vector<float> &landmarks);
 
     // Tracking helpers
-    void resetTrackingState();
-    void smoothTrackedFaceSize(cv::Rect &face, const cv::Size &frame_size);
+    void resetTrackingState(const char *reason);
+    void loseTarget(const char *reason, int64_t stamp);
+    void confirmTarget(const cv::Mat &frame, int64_t stamp, cv::Rect &measured);
+    bool recoverTracking(const cv::Mat &frame, int64_t stamp, cv::Rect &measured);
     float computeDistance(const cv::Rect &face) const;
 
     // ROS
@@ -65,6 +84,7 @@ private:
     rclcpp::Service<std_srvs::srv::SetBool>::SharedPtr enable_service_;
     rclcpp::Publisher<diagnostic_msgs::msg::DiagnosticArray>::SharedPtr diagnostic_pub_;
     rclcpp::TimerBase::SharedPtr diagnostic_timer_;
+    rclcpp::TimerBase::SharedPtr frame_timer_;
 
     bool publish_debug_image_;
     std::string debug_image_topic_;
@@ -86,27 +106,59 @@ private:
     bool tracker_initialized_;
 
     cv::Rect tracked_face_;
-    cv::Rect previous_face_;
-    cv::Rect local_roi_;
-
-    // Kalman
-    cv::KalmanFilter kalman_;
+    qbo_vision::TrackMotion motion_;
+    qbo_vision::TrackCadence cadence_;
+    uint64_t rechecks_ = 0;
+    uint64_t recheck_misses_ = 0;
+    uint64_t kcf_refreshes_ = 0;
+    uint64_t tracking_losses_ = 0;
+    qbo_vision::RecoveryBudget recovery_budget_;
+    uint64_t kcf_update_failures_ = 0, kcf_geometry_rejections_ = 0;
+    uint64_t recovery_attempts_ = 0, recovery_successes_ = 0;
+    uint64_t recovery_failures_ = 0, recovery_skipped_ = 0;
+    std::string last_kcf_failure_ = "None", last_recovery_result_ = "None";
+    std::string last_track_loss_reason_ = "None";
+    std::map<std::string, uint64_t> loss_reasons_;
+    qbo_vision::TargetReservation reservation_;
+    int64_t candidate_stamp_ = 0;
+    uint64_t association_checks_ = 0, association_ambiguities_ = 0;
+    uint64_t multi_face_frames_ = 0, reservation_starts_ = 0;
+    uint64_t reservation_waits_ = 0, reservation_expirations_ = 0;
+    uint64_t reservation_reacquisitions_ = 0;
+    size_t last_global_candidates_ = 0;
+    uint64_t global_recheck_matches_=0, global_recheck_empty_=0;
+    uint64_t global_recheck_filtered_=0, global_recheck_incompatible_=0;
+    uint64_t global_recheck_ambiguous_=0;
+    uint64_t local_confirm_attempts_=0, local_confirm_successes_=0;
+    uint64_t local_confirm_failures_=0, local_confirm_blocked_=0;
+    std::string last_local_confirm_="None";
+    qbo_vision::DetectionStats yunet_search_stats_, yunet_recheck_stats_, yunet_local_stats_;
+    qbo_vision::TimingStats callback_time_, kcf_time_, kcf_init_time_,
+        global_detector_time_, local_detector_time_, debug_draw_time_,
+        debug_publish_time_, observation_publish_time_;
+    qbo_vision::GapTiming arrival_gap_, source_gap_;
+    double last_timeout_since_commit_ms_=0, last_timeout_callback_ms_=0;
+    double refresh_iou_ = 0.85;
 
     // Camera
     float fx_;
     int image_width_;
     int image_height_;
-    int frame_count_;
 
     // Diagnostic monitoring
-    rclcpp::Time last_image_time_;
+    qbo_vision::FrameContract frame_contract_{0.35, 0.05, 0.5};
     bool video_stream_ok_;
-    int frames_received_;
-
-    // Periodic re-check
-    int recheck_period_;
-    int missed_rechecks_;
-    int max_missed_rechecks_;
+    bool invalidation_sent_ = false;
+    std::string stream_error_;
+    std::string camera_frame_;
+    uint64_t frames_received_;
+    uint64_t frames_rejected_ = 0;
+    uint64_t stream_timeouts_ = 0;
+    uint64_t frames_accepted_ = 0;
+    std::string calibration_frame_;
+    uint32_t calibration_width_ = 0;
+    uint32_t calibration_height_ = 0;
+    float calibration_fx_ = 0.0f;
 
     // Tracking state machine
     enum class TrackingState
@@ -139,12 +191,6 @@ private:
     double haar_scale_factor_;
     int haar_min_neighbors_;
     int haar_min_face_size_px_;
-
-    // Temporal smoothing for tracked face size
-    float size_smoothing_alpha_;
-    bool smoothed_face_valid_;
-    float smoothed_face_width_;
-    float smoothed_face_height_;
 
     // Tracker confidence
     float tracker_confidence_;

@@ -13,6 +13,7 @@ endif()
 # --------------------
 find_package(ament_cmake REQUIRED)
 find_package(rclcpp REQUIRED)
+find_package(rcl_interfaces REQUIRED)
 find_package(rclcpp_components REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(image_transport REQUIRED)
@@ -40,13 +41,16 @@ add_executable(face_follower_node
 )
 ament_target_dependencies(face_follower_node
   rclcpp
+  rcl_interfaces
   sensor_msgs
   geometry_msgs
   qbo_msgs
   cv_bridge
   OpenCV
   diagnostic_updater
+  diagnostic_msgs
 )
+target_compile_features(face_follower_node PRIVATE cxx_std_17)
 install(TARGETS face_follower_node
   DESTINATION lib/${PROJECT_NAME}
 )
@@ -68,6 +72,8 @@ ament_target_dependencies(face_tracker_node
   diagnostic_msgs
   diagnostic_updater
 )
+
+target_compile_features(face_tracker_node PRIVATE cxx_std_17)
 
 target_include_directories(face_tracker_node PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -176,6 +182,34 @@ install(
 
 
 if(BUILD_TESTING)
+  enable_testing()
+  add_executable(test_face_frame_contract test/test_face_frame_contract.cpp)
+  target_include_directories(test_face_frame_contract PRIVATE include)
+  add_test(NAME test_face_frame_contract COMMAND test_face_frame_contract)
+  add_executable(test_face_track_motion test/test_face_track_motion.cpp)
+  target_include_directories(test_face_track_motion PRIVATE include)
+  target_compile_features(test_face_track_motion PRIVATE cxx_std_17)
+  add_test(NAME test_face_track_motion COMMAND test_face_track_motion)
+  add_executable(test_face_target_association test/test_face_target_association.cpp)
+  target_include_directories(test_face_target_association PRIVATE include)
+  target_compile_features(test_face_target_association PRIVATE cxx_std_17)
+  add_test(NAME test_face_target_association COMMAND test_face_target_association)
+  add_executable(test_face_timing test/test_face_timing.cpp)
+  target_include_directories(test_face_timing PRIVATE include)
+  target_compile_features(test_face_timing PRIVATE cxx_std_17)
+  add_test(NAME test_face_timing COMMAND test_face_timing)
+  add_executable(test_face_follower_contract test/test_face_follower_contract.cpp)
+  target_include_directories(test_face_follower_contract PRIVATE include)
+  target_compile_features(test_face_follower_contract PRIVATE cxx_std_17)
+  add_test(NAME test_face_follower_contract COMMAND test_face_follower_contract)
+  add_executable(test_face_head_motion test/test_face_head_motion.cpp)
+  target_include_directories(test_face_head_motion PRIVATE include)
+  target_compile_features(test_face_head_motion PRIVATE cxx_std_17)
+  add_test(NAME test_face_head_motion COMMAND test_face_head_motion)
+  add_executable(test_face_detection_stats test/test_face_detection_stats.cpp)
+  target_include_directories(test_face_detection_stats PRIVATE include)
+  target_compile_features(test_face_detection_stats PRIVATE cxx_std_17)
+  add_test(NAME test_face_detection_stats COMMAND test_face_detection_stats)
   find_package(ament_lint_auto REQUIRED)
   # the following line skips the linter which checks for copyrights
   # comment the line when a copyright and license is added to all source files
