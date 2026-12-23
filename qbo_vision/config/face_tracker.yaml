@@ -59,7 +59,7 @@ qbo_face_tracker:
     haar_min_face_size_px: 50
 
     use_yunet: true
-    use_haar_fallback: true
+    use_haar_fallback: false
 
 
     yunet_model_path: "/home/qbo-v2/qbo_ws/src/qbo_vision/config/models/face_detection_yunet_2022mar.onnx"

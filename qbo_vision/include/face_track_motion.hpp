@@ -32,6 +32,35 @@ inline bool compatible_recheck(const TrackBox &tracked, const TrackBox &detected
         std::abs(tracked.cy()-detected.cy()) <= 0.5*tracked.h;
 }
 
+// A recovery is a new detector measurement, never a predicted-only observation.
+inline bool compatible_recovery(const TrackBox &last, const TrackBox &prediction,
+                                const TrackBox &detected, int count,
+                                bool valid_landmarks, double score, double threshold)
+{
+    if (count != 1 || !valid_landmarks || !std::isfinite(score) ||
+        score < threshold || score > 1 || detected.w < 40 || detected.h < 40)
+        return false;
+    const auto compatible = [&](const TrackBox &reference) {
+        return reference.w > 0 && reference.h > 0 &&
+            detected.w >= reference.w/1.6 && detected.w <= reference.w*1.6 &&
+            detected.h >= reference.h/1.6 && detected.h <= reference.h*1.6 &&
+            compatible_recheck(reference, detected);
+    };
+    return compatible(last) && compatible(prediction);
+}
+
+class RecoveryBudget
+{
+public:
+    bool available(double elapsed) const {
+        return elapsed > 0 && elapsed <= 0.2 && consecutive_ < 2;
+    }
+    void recovered() { ++consecutive_; }
+    void reset() { consecutive_ = 0; }
+private:
+    unsigned consecutive_ = 0;
+};
+
 class TrackCadence
 {
 public:
@@ -68,6 +97,7 @@ public:
     void reset() { stamp_ = 0; dt_ = 0; x_ = {}; y_ = {}; w_ = h_ = 0; }
     bool valid() const { return stamp_ > 0; }
     double dt() const { return dt_; }
+    double elapsed(int64_t stamp) const { return valid() ? (stamp-stamp_)/1e9 : 0; }
     bool gap(int64_t stamp) const {
         return valid() && (stamp <= stamp_ || (stamp-stamp_)/1e9 > max_gap_);
     }

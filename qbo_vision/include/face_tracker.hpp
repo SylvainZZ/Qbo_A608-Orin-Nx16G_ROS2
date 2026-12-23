@@ -2,6 +2,7 @@
 #define QBO_FACE_TRACKER_HPP
 
 #include <rclcpp/rclcpp.hpp>
+#include <map>
 #include "face_frame_contract.hpp"
 #include "face_track_motion.hpp"
 #include <sensor_msgs/msg/image.hpp>
@@ -42,7 +43,7 @@ private:
     void checkFrameTimeout();
     void invalidateStream(const std::string &reason);
     void publishEmptyObservation(uint8_t state);
-    void clearTrackingSession();
+    void clearTrackingSession(const char *reason);
     void processFrame(const sensor_msgs::msg::Image::ConstSharedPtr &msg,
                       cv::Mat frame);
 
@@ -52,7 +53,7 @@ private:
     bool detectFaceYuNetInRoi(const cv::Mat &frame_bgr, const cv::Rect &roi, cv::Rect &face, float *detector_score = nullptr, std::vector<float> *landmarks = nullptr);
 
     // Validation / scoring
-    bool validateFaceRect(const cv::Rect &face, const cv::Size &image_size, float *score = nullptr) const;
+    bool validateFaceRect(const cv::Rect &face, const cv::Size &image_size, float *score = nullptr, const char **reason = nullptr) const;
     cv::Rect buildLocalRoiFromPrediction(const cv::Size &frame_size, int64_t stamp, int scale = 3) const;
 
     bool detectMeasurement(const cv::Mat &frame, int64_t stamp, cv::Rect &face,
@@ -61,7 +62,8 @@ private:
                                 const std::vector<float> &landmarks);
 
     // Tracking helpers
-    void resetTrackingState();
+    void resetTrackingState(const char *reason);
+    bool recoverTracking(const cv::Mat &frame, int64_t stamp, cv::Rect &measured);
     float computeDistance(const cv::Rect &face) const;
 
     // ROS
@@ -100,6 +102,13 @@ private:
     uint64_t recheck_misses_ = 0;
     uint64_t kcf_refreshes_ = 0;
     uint64_t tracking_losses_ = 0;
+    qbo_vision::RecoveryBudget recovery_budget_;
+    uint64_t kcf_update_failures_ = 0, kcf_geometry_rejections_ = 0;
+    uint64_t recovery_attempts_ = 0, recovery_successes_ = 0;
+    uint64_t recovery_failures_ = 0, recovery_skipped_ = 0;
+    std::string last_kcf_failure_ = "None", last_recovery_result_ = "None";
+    std::string last_track_loss_reason_ = "None";
+    std::map<std::string, uint64_t> loss_reasons_;
     double refresh_iou_ = 0.85;
 
     // Camera

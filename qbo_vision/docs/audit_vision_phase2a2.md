@@ -99,3 +99,63 @@ track_id. Pour un contrôle visuel local s'abonner à debug_image, mais
 désactiver debug pour mesure de performance. Phase suivante 2A.3 :
 association de cible, cas plusieurs visages et occlusions. Pas de
 reconnaissance, pas de données personnelles, pas de mouvements jusqu'à 2B.
+
+## Résultats Jetson — 23 décembre 2026
+
+CTest 2/2 (92 contrôles) et 11 vérifications ROS isolées validés.
+Overlay caméra maintenu. Aucun contrat de géométrie violé par les probes.
+
+| Essai | TRACKING / SEARCH / CANDIDATE | IDs | Âge médian / max (ms) | Saut médian / max (px) |
+|---|---:|---:|---:|---:|
+| Immobile 15 s | 433 / 1 / 2 | 2 | 61,947 / 81,456 | 0,112 / 3,133 |
+| Déplacement 15 s | 446 / 0 / 0 | 1 | 63,725 / 74,155 | 0,040 / 0,837 |
+| Déplacement répété 15 s | 444 / 0 / 0 | 1 | 62,313 / 75,882 | 1,422 / 6,033 |
+| Deux sorties/retours 30 s | 511 / 168 / 64 | 11 | 56,839 / 137,986 | 1,505 / 10,516 |
+
+Cadence médiane ~32 ms en suivi. Le test immobile strict échoue à cause
+du changement d'ID; les deux essais de mouvement passent. Sorties/retours
+passent le contrat structurel, mais onze IDs sont excessifs. 329 rechecks,
+0 miss, 39 rafraîchissements KCF, 9 pertes cumulées au second diagnostic :
+cela ne prouve pas une cause KCF (les causes n'étaient pas instrumentées).
+Le suivi est visuellement fluide. Des casques LEGO en arrière-plan sont
+parfois détectés; l'opérateur confirme que désactiver Haar supprime ces
+accrochages lors de son essai. Ne pas généraliser à tous les objets.
+Phase 2A.2 validée pour le contrat temporel et le filtre, stabilité
+des sessions encore à confirmer en 2A.2B.
+
+## Phase 2A.2B — récupération locale et causes de perte
+
+- YuNet seul par défaut; Haar non chargé sauf opt-in explicite
+  (`use_haar_fallback: true`, compatibilité). Aucun fallback Haar pendant
+  récupération KCF. Aucun changement de modèle, d'environnement, de SBE,
+  de follower ou de commande moteur.
+- En cas d'échec KCF ou rectangle invalide, essai sur la même image valide
+  avec YuNet dans la ROI prédite, sans recherche globale. Une seule
+  détection, score au seuil YuNet, landmarks valides dans l'image,
+  taille >=40 px sur chaque axe, ratio de taille entre 1/1,6 et 1,6,
+  compatibilité IoU et centres avec dernier rectangle brut et prédiction.
+  Intervalle source >0 et <=200 ms; maximum deux récupérations consécutives
+  sans nouvelle mesure KCF valide. Initialisation KCF réussie obligatoire.
+  Si succès, conserver ID, état TRACKING, Kalman et cadence réarmée;
+  sinon terminer session et republier sans géométrie. Aucun passage
+  prédictif seul, aucune récupération après invalidation caméra.
+- Diagnostics cumulatifs `loss_*` par cause, `last_track_loss_reason`,
+  `kcf_update_failures`, `kcf_geometry_rejections`, `last_kcf_failure`,
+  `recovery_attempts/successes/failures/skipped`, `last_recovery_result`.
+  Un échec KCF récupéré ne compte pas comme perte de session.
+  Les seuils de récupération sont conservateurs et à valider sur Qbo;
+  une compatibilité géométrique ne garantit pas l'identité d'une personne.
+- Refaire CTest et 11 ROS isolés selon 2A.2; en réel, trois tests immobiles
+  15 s, deux déplacements 15 s avec --expect-stable, puis deux sorties
+  et reprises sur 30 s sans option. Comparer les compteurs avant/après.
+  Vérifier la perte et reprise caméra et l'absence de faux suivi sans
+  visage devant les casques LEGO :
+  `python3 ~/qbo_ws/src/qbo_vision/tools/face_motion_ros_probe.py --expect-empty --seconds 20`.
+  Attendu : uniquement SEARCH sur images fraîches, aucun CANDIDATE ou
+  TRACKING. Pas de follower, pas de moteur. Les résultats matériels
+  conditionnent la phase 2A.3 (association de cible).
+
+Validation locale 2A.2B : 48 contrôles frame contract + 66 contrôles
+track motion (dont 22 nouveaux sur la récupération), UBSan OK;
+syntaxe du probe Python OK. Compilation ROS/OpenCV et essais sur Jetson
+restent à valider.

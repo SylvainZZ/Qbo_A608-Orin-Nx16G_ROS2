@@ -75,7 +75,7 @@ FaceTracker::FaceTracker()
     this->declare_parameter("confidence_decay",0.20);
     this->declare_parameter("candidate_confidence_max",0.55);
     this->declare_parameter("use_yunet", true);
-    this->declare_parameter("use_haar_fallback", true);
+    this->declare_parameter("use_haar_fallback", false);
     this->declare_parameter(
         "haar_cascade_path",
         std::string("/home/qbo-v2/qbo_ws/src/qbo_vision/config/classifier/haarcascade_frontalface_default.xml"));
@@ -150,7 +150,7 @@ FaceTracker::FaceTracker()
         RCLCPP_INFO(this->get_logger(), "Debug image publisher enabled on: %s", debug_image_topic_.c_str());
     }
 
-    if(!face_cascade_.load(haar_cascade_path_))
+    if(use_haar_fallback_ && !face_cascade_.load(haar_cascade_path_))
     {
         RCLCPP_ERROR(this->get_logger(),
             "Impossible de charger le cascade : %s",
@@ -212,28 +212,29 @@ float FaceTracker::computeDistance(const cv::Rect &face) const
     return (fx_ * REAL_FACE_HEIGHT) / face.height;
 }
 
-bool FaceTracker::validateFaceRect(const cv::Rect &face, const cv::Size &image_size, float *score) const
+bool FaceTracker::validateFaceRect(const cv::Rect &face, const cv::Size &image_size, float *score, const char **reason) const
 {
+    const auto reject = [reason](const char *why) { if(reason) *reason = why; return false; };
     if(!qbo_vision::valid_box(face.x, face.y, face.width, face.height,
                               image_size.width, image_size.height))
-        return false;
+        return reject("bounds");
 
     float ratio = static_cast<float>(face.height) / static_cast<float>(face.width);
     if(ratio < face_ratio_min_ || ratio > face_ratio_max_)
-        return false;
+        return reject("aspect_ratio");
 
     int margin = edge_margin_px_;
     if(face.x < margin ||
     face.y < margin ||
     face.x + face.width > image_size.width - margin ||
     face.y + face.height > image_size.height - margin)
-        return false;
+        return reject("edge_margin");
 
     if(fx_ > 0.0f)
     {
         float dist = computeDistance(face);
         if(!std::isfinite(dist) || dist < min_face_distance_m_ || dist > max_face_distance_m_)
-            return false;
+            return reject("distance");
     }
 
     if(tracker_initialized_)
@@ -242,7 +243,7 @@ bool FaceTracker::validateFaceRect(const cv::Rect &face, const cv::Size &image_s
         float dy = std::abs(face.y - tracked_face_.y);
 
         if(dx > max_tracking_jump_px_ || dy > max_tracking_jump_px_)
-            return false;
+            return reject("position_jump");
 
         if(tracked_face_.height > 0)
         {
@@ -252,7 +253,7 @@ bool FaceTracker::validateFaceRect(const cv::Rect &face, const cv::Size &image_s
 
             if(scale_ratio > max_scale_jump_ ||
             scale_ratio < (1.0f / max_scale_jump_))
-                return false;
+                return reject("scale_jump");
         }
     }
 
@@ -533,10 +534,60 @@ void FaceTracker::recordDetectorMetadata(
     }
 }
 
-void FaceTracker::resetTrackingState()
+bool FaceTracker::recoverTracking(const cv::Mat &frame, int64_t stamp, cv::Rect &measured)
+{
+    if(!use_yunet_ || !yunet_ || !recovery_budget_.available(motion_.elapsed(stamp)))
+    {
+        ++recovery_skipped_;
+        last_recovery_result_ = "unavailable_or_budget";
+        return false;
+    }
+    ++recovery_attempts_;
+    try {
+        cv::Rect face;
+        float score = 0;
+        std::vector<float> landmarks;
+        const auto roi = buildLocalRoiFromPrediction(frame.size(), stamp);
+        const bool found = roi.area() > 0 &&
+            detectFaceYuNetInRoi(frame, roi, face, &score, &landmarks);
+        bool valid = landmarks.size() == 10;
+        for(size_t i=0; valid && i<10; i+=2)
+            valid = std::isfinite(landmarks[i]) && std::isfinite(landmarks[i+1]) &&
+                landmarks[i]>0 && landmarks[i]<frame.cols &&
+                landmarks[i+1]>0 && landmarks[i+1]<frame.rows;
+        if(found && qbo_vision::compatible_recovery(
+            asBox(tracked_face_), motion_.predict(stamp), asBox(face),
+            total_faces_detected_, valid, score, yunet_score_threshold_))
+        {
+            auto replacement = cv::TrackerKCF::create();
+            replacement->init(frame, face);
+            tracker_ = replacement;
+            tracked_face_ = measured = face;
+            cadence_.mark(stamp);
+            missed_rechecks_ = 0;
+            recordDetectorMetadata(frame, score, landmarks);
+            recovery_budget_.recovered();
+            ++recovery_successes_;
+            last_recovery_result_ = "recovered";
+            return true;
+        }
+        last_recovery_result_ = found ? "incompatible_or_ambiguous" : "no_local_detection";
+    } catch(const cv::Exception &) {
+        last_recovery_result_ = "opencv_exception";
+    }
+    ++recovery_failures_;
+    return false;
+}
+
+void FaceTracker::resetTrackingState(const char *reason)
 {
     if(tracker_initialized_)
+    {
         ++tracking_losses_;
+        ++loss_reasons_[reason];
+        last_track_loss_reason_ = reason;
+    }
+    recovery_budget_.reset();
     tracker_initialized_ = false;
     tracker_.release();
     tracked_face_ = candidate_face_ = cv::Rect();
@@ -580,7 +631,7 @@ void FaceTracker::enableCallback(
     {
         // Enable tracking
         enabled_ = true;
-        clearTrackingSession();
+        clearTrackingSession("enable");
         frame_contract_.start(steadyNowNs());
         invalidation_sent_ = false;
         stream_error_.clear();
@@ -596,7 +647,7 @@ void FaceTracker::enableCallback(
         // Disable tracking
         enabled_ = false;
         unsubscribeFromCamera();
-        clearTrackingSession();
+        clearTrackingSession("disable");
         frame_contract_.start(steadyNowNs());
         video_stream_ok_ = false;
         stream_error_.clear();
@@ -716,6 +767,18 @@ void FaceTracker::publishDiagnostics()
     add("recheck_attempts", std::to_string(rechecks_));
     add("recheck_misses", std::to_string(recheck_misses_));
     add("kcf_refreshes", std::to_string(kcf_refreshes_));
+    add("last_track_loss_reason", last_track_loss_reason_);
+    for(const char *reason : {"enable", "disable", "stream", "calibration", "motion_gap",
+                             "kcf_update", "kcf_geometry", "recheck", "filtered_geometry"})
+        add(std::string("loss_")+reason, std::to_string(loss_reasons_[reason]));
+    add("kcf_update_failures", std::to_string(kcf_update_failures_));
+    add("kcf_geometry_rejections", std::to_string(kcf_geometry_rejections_));
+    add("last_kcf_failure", last_kcf_failure_);
+    add("recovery_attempts", std::to_string(recovery_attempts_));
+    add("recovery_successes", std::to_string(recovery_successes_));
+    add("recovery_failures", std::to_string(recovery_failures_));
+    add("recovery_skipped", std::to_string(recovery_skipped_));
+    add("last_recovery_result", last_recovery_result_);
     add("motion_dt_s", motion_.valid() ? std::to_string(motion_.dt()) : "n/a");
 
     // YuNet detector status
@@ -755,9 +818,9 @@ void FaceTracker::publishEmptyObservation(uint8_t state)
     face_observation_pub_->publish(obs);
 }
 
-void FaceTracker::clearTrackingSession()
+void FaceTracker::clearTrackingSession(const char *reason)
 {
-    resetTrackingState();
+    resetTrackingState(reason);
     last_detector_score_ = 0.0f;
     last_landmarks_.assign(10, 0.0f);
     total_faces_detected_ = 0;
@@ -768,7 +831,7 @@ void FaceTracker::invalidateStream(const std::string &reason)
     frame_contract_.invalidate();
     video_stream_ok_ = false;
     stream_error_ = reason;
-    clearTrackingSession();
+    clearTrackingSession("stream");
     if(!invalidation_sent_)
     {
         publishEmptyObservation(0);
@@ -833,7 +896,7 @@ void FaceTracker::imageCallback(
         }
         if(camera_frame_ != msg->header.frame_id || frame.cols != image_width_ ||
            frame.rows != image_height_ || fx_ != calibration_fx_)
-            clearTrackingSession();
+            clearTrackingSession("calibration");
         camera_frame_ = msg->header.frame_id;
         image_width_ = frame.cols;
         image_height_ = frame.rows;
@@ -855,7 +918,7 @@ void FaceTracker::processFrame(const sensor_msgs::msg::Image::ConstSharedPtr &ms
     last_landmarks_.assign(10, 0.0f);
     total_faces_detected_ = 0;
     if(tracker_initialized_ && motion_.gap(stamp))
-        resetTrackingState();
+        resetTrackingState("motion_gap");
     cv::Rect measured;
     if(!tracker_initialized_)
     {
@@ -902,13 +965,35 @@ void FaceTracker::processFrame(const sensor_msgs::msg::Image::ConstSharedPtr &ms
     }
     else
     {
-        // KCF must produce a fresh, valid measurement even on recheck frames.
         cv::Rect updated = tracked_face_;
-        if(!tracker_->update(frame, updated) || updated.width<40 || updated.height<40 ||
-           !validateFaceRect(updated, frame.size()))
-            resetTrackingState();
+        bool updated_ok = false;
+        const char *failure = "update_false";
+        try {
+            updated_ok = tracker_->update(frame, updated);
+        } catch(const cv::Exception &) {
+            failure = "update_exception";
+        }
+        bool geometry_ok = false;
+        const char *loss = "kcf_update";
+        if(!updated_ok)
+            ++kcf_update_failures_;
+        else {
+            loss = "kcf_geometry";
+            failure = "minimum_size";
+            geometry_ok = updated.width >= 40 && updated.height >= 40 &&
+                validateFaceRect(updated, frame.size(), nullptr, &failure);
+            if(!geometry_ok)
+                ++kcf_geometry_rejections_;
+        }
+        if(!updated_ok || !geometry_ok)
+        {
+            last_kcf_failure_ = failure;
+            if(!recoverTracking(frame, stamp, measured))
+                resetTrackingState(loss);
+        }
         else
         {
+            recovery_budget_.reset();
             tracked_face_ = measured = updated;  // never feed smoothed geometry back into KCF
             tracker_confidence_ = std::min(1.0f, tracker_confidence_+confidence_rise_);
             if(cadence_.due(stamp))
@@ -938,7 +1023,7 @@ void FaceTracker::processFrame(const sensor_msgs::msg::Image::ConstSharedPtr &ms
                 {
                     ++recheck_misses_;
                     if(++missed_rechecks_ >= max_missed_rechecks_)
-                        resetTrackingState();
+                        resetTrackingState("recheck");
                 }
             }
         }
@@ -954,7 +1039,7 @@ void FaceTracker::processFrame(const sensor_msgs::msg::Image::ConstSharedPtr &ms
         if(!std::isfinite(distance) || distance <= 0 ||
            !qbo_vision::valid_box(output.x, output.y, output.w, output.h, frame.cols, frame.rows))
         {
-            resetTrackingState();
+            resetTrackingState("filtered_geometry");
             face_detected = false;
         }
         else if(publish_debug_image_)

@@ -15,8 +15,11 @@ from qbo_msgs.msg import FaceObservation
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--seconds", type=float, default=15)
-    parser.add_argument("--expect-stable", action="store_true",
+    expectations = parser.add_mutually_exclusive_group()
+    expectations.add_argument("--expect-stable", action="store_true",
                         help="Start upon TRACKING and require one uninterrupted track")
+    expectations.add_argument("--expect-empty", action="store_true",
+                              help="Require SEARCH only, with live source images")
     args = parser.parse_args()
     if not 0 < args.seconds <= 120:
         parser.error("--seconds must be between 0 and 120")
@@ -112,6 +115,9 @@ def main():
         passed = rclpy.ok() and not errors and sum(states.values()) >= 2
         if args.expect_stable:
             passed = passed and len(ids) == 1 and states[3] == sum(states.values()) and states[3] >= 2
+        if args.expect_empty:
+            passed = (passed and states[1] == sum(states.values()) and len(ages) >= 2
+                      and min(ages) >= -50 and max(ages) <= 350)
         print("PASS face motion observations" if passed else "FAIL face motion observations")
         node.destroy_subscription(sub)
         return 0 if passed else 1
