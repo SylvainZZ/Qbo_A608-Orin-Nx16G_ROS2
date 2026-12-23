@@ -108,11 +108,11 @@ void FaceFollower::declareParameters()
     camera_topic_=declare_parameter<std::string>("camera_info_topic","camera_left/camera_info",startupOnly());
 }
 
-bool FaceFollower::jointsReady() const
+bool FaceFollower::jointsReady()
 {
     return joint_lease_->ready(get_clock()->now().nanoseconds(),steadyNs());
 }
-bool FaceFollower::faceReady() const
+bool FaceFollower::faceReady()
 {
     return face_lease_->ready(get_clock()->now().nanoseconds(),steadyNs());
 }

@@ -42,8 +42,8 @@ private:
     void scan();
     void publishStatus();
     void publishDiagnostics();
-    bool jointsReady() const;
-    bool faceReady() const;
+    bool jointsReady();
+    bool faceReady();
     static double pid(double x,double ix,double dx,double kp,double ki,double kd,double dead_zone);
 
     rclcpp::Subscription<sensor_msgs::msg::CameraInfo>::SharedPtr camera_info_sub_;
