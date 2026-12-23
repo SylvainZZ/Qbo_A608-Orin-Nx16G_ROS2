@@ -38,8 +38,10 @@ le tracker ou le follower. Aucun réglage définitif de cadence à ce stade.
 
 Tests nouveaux : `test_face_embedding_contract` (C++ pur, valeurs et
 statistiques bornées) et `test_face_sface_contract` (OpenCV, matrices).
-Localement : test C++ pur réussi ; OpenCV C++ et ROS restent à valider
-sur Jetson. Régression attendue 12 C++ et 50 Python.
+Compilation Humble/Jetson confirmée : 12/12 C++ et 50/50 Python réussis
+sur Qbo avant correction du banc. Six tests Python autonomes supplémentaires
+valident le cadencement synthétique et ses contrôles (56/56 locaux).
+Le moteur C++ est inchangé par cette correction.
 
 ### Compilation
 
@@ -87,9 +89,18 @@ python3 ~/qbo_ws/src/qbo_vision/tools/face_sface_ros_probe.py
 ros2 topic echo /recognition_audit/diagnostics --once
 ```
 
-Attendu : 9/9 checks ; au moins 20 extractions fraîches pour les 30 paires
-artificielles, zéro erreur, aucun résultat d'identité. Une extraction à
-froid devenue trop ancienne peut être rejetée et comptée. Le motif RGB
+Attendu après correction : 12/12 checks, 30 images et observations reçues,
+30 paires exactes traitées, aucun rejet d'entrée ni saut de cadence,
+27 mesures à chaud et un seul timeout après l'arrêt des publications,
+tampons vides. Au moins 20 extractions fraîches, zéro erreur, aucun résultat
+d'identité. Une extraction à froid devenue trop ancienne peut être rejetée
+après extraction et comptée sans masquer une perte de transport.
+Les 30 paires sont envoyées à intervalle de 300 ms (calculé à partir du
+début de l'émission précédente sur horloge monotone, sans rattrapage en rafale).
+Les messages sont construits avant leur horodatage et réutilisés pour éviter
+la construction coûteuse de l'image à chaque période. Le script affiche
+l'intervalle réel min/max des débuts de publication. Les six tests Python
+du correctif s'exécutent sans ROS. Le motif RGB
 artificiel n'est pas un visage, ce test vérifie l'exécution et le contrat,
 pas la qualité biométrique. Arrêter le nœud du terminal 1 (Ctrl+C).
 
@@ -137,6 +148,59 @@ si le débit est suffisant; aucun objectif de latence imposé avant mesure.
 Les compteurs sont des deltas entre diagnostics (incluant jusqu'à 2 s
 de queue de mesure), les statistiques sont la fenêtre chaude de la durée
 de vie du nœud, d'où le redémarrage entre A et B. Arrêter les 3 nodes.
+
+## Résultats Qbo — 23 décembre 2026
+
+### A initial — partiel (7/9, à reprendre)
+
+30 images et 30 observations reçues, 13 de chaque rejetées, 17 paires
+acceptées, 17 extractions toutes utilisables, 0 erreur, 0 crop/embedding
+invalide, 0 extraction périmée, 17 réinitialisations et timeouts, tampons
+vides. Les deux échecs sont le minimum de 20 sorties utilisables et
+la fenêtre chaude de 14 au lieu de 17 minimum. L'ancien banc attendait
+500 ms *après* chaque envoi, au seuil du timeout du moteur (500 ms),
+sans tenir compte du coût de construction et de publication du message.
+Cela explique vraisemblablement la succession de pertes de session et
+rejets; à confirmer sur le banc corrigé. Ne pas modifier le timeout
+du moteur. Le nouvel essai réduit la période à 300 ms et contrôle
+explicitement la livraison des 30 paires et l'unique timeout final.
+
+### B réel — 9/9, validation de l'extraction
+
+77 paires éligibles, 77 extractions utilisables, 0 erreur, 0 crop/embedding
+invalide, 0 extraction périmée, 0 saut de cadence pendant la mesure,
+626 observations KCF seules. Diagnostic ultérieur cumulatif : 167 extractions
+utilisables sur 167 tentatives; 5 sauts de cadence sur 172 éligibles,
+0 rejet de paire, 0 timeout, 21 observations rejetées, 23 resets
+(durée de vie du nœud; causes exactes non établies). Pas de résultat
+d'identité ni de message d'enrôlement pendant la mesure.
+L'essai B est accepté dans ces conditions; ne pas le recommencer pour
+la correction de cadence du script synthétique.
+
+| Mesure (ms) | A initial | B réel |
+| --- | ---: | ---: |
+| Chargement modèle | 76,941 | 77,759 |
+| Première extraction valide | 64,835 | 52,257 |
+| Conversion moyenne | 0,081 | 0,227 |
+| Alignement moyen | 1,084 | 1,034 |
+| Feature moyenne | 29,691 | 29,655 |
+| Total moyen | 30,885 | 30,941 |
+| Total médian | 30,468 | 30,731 |
+| Total P95 | 34,729 | 36,872 |
+| Total maximum | 34,729 | 39,530 |
+| Âge source médian | 107,934 | 132,361 |
+| Âge source P95 | 111,281 | 142,054 |
+| Âge source maximum | 111,281 | 156,028 |
+| Mesures chaudes (fenêtre du nœud) | 14 | 145 |
+
+Le moteur CPU existant est satisfaisant dans ce scénario. La cadence
+mesurée (environ 2,4–2,6 extractions/s sur la fenêtre de 30–32 s)
+ne justifie pas une optimisation prématurée. Ces résultats ne
+qualifient pas encore les distances biométriques, la précision des
+identités ou les performances avec le SBE actif.
+
+**État : phase 3B.2 en attente de la nouvelle validation A, pas de 3B.3
+avant accord.**
 
 ## Suite
 

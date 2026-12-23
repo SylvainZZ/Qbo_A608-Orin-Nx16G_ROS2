@@ -6,11 +6,6 @@ import math
 import os
 import time
 
-import rclpy
-from diagnostic_msgs.msg import DiagnosticArray
-from qbo_msgs.msg import EnrollmentProgress, FaceObservation, FaceRecognitionResult
-from rclpy.qos import QoSProfile, ReliabilityPolicy
-from sensor_msgs.msg import Image
 
 
 ROOT = "/recognition_audit/"
@@ -20,6 +15,43 @@ COUNTERS = (
     "Usable embeddings", "Timing valid extractions", "KCF only",
 )
 STAGES = ("Convert", "Align", "Feature", "Total", "Source age")
+SYNTHETIC_PAIRS = 30
+SYNTHETIC_PERIOD_S = 0.300
+SYNTHETIC_COUNTERS = (
+    "Images received", "Images rejected", "Observations received", "Observations rejected",
+    "Pairs rejected", "Input resets", "Input timeouts",
+)
+
+
+def run_synthetic(send_pair, spin, clock=time.monotonic):
+    """Pace relative to the actual start, never catch up by emitting a burst."""
+    starts = []
+    for index in range(SYNTHETIC_PAIRS):
+        if index:
+            remaining = starts[-1] + SYNTHETIC_PERIOD_S - clock()
+            if remaining > 0:
+                spin(remaining)
+        starts.append(clock())
+        send_pair()
+    return [b-a for a, b in zip(starts, starts[1:])]
+
+
+def synthetic_checks(delta, latest, gaps):
+    """Distinguish a broken input stream from a valid extraction measurement."""
+    return {
+        "Synthetic cadence within input and rate limits": len(gaps) == SYNTHETIC_PAIRS-1
+            and all(math.isfinite(g) and .200 <= g < .500 for g in gaps),
+        "All synthetic pairs delivered and processed": delta["Images received"] ==
+            delta["Observations received"] == delta["Pairs accepted"] ==
+            delta["Extraction eligible"] == delta["Inference attempts"] == SYNTHETIC_PAIRS
+            and delta["Images rejected"] == delta["Observations rejected"] ==
+            delta["Audit rate skips"] == 0
+            and delta["Pairs rejected"] == delta["Stale extractions"]
+            and int(latest["Timing window samples"]) == SYNTHETIC_PAIRS-3,
+        "Only final silence invalidates and clears buffers": delta["Input timeouts"] ==
+            delta["Input resets"] == 1
+            and latest["Buffered images"] == "0" and latest["Pending observation"] == "No",
+    }
 
 
 def main():
@@ -31,6 +63,12 @@ def main():
         parser.error("--seconds must be between 15 and 120")
     if os.environ.get("ROS_DOMAIN_ID") != "79" or os.environ.get("ROS_LOCALHOST_ONLY") != "1":
         raise RuntimeError("Use isolated domain 79 and ROS_LOCALHOST_ONLY=1")
+    import rclpy
+    from diagnostic_msgs.msg import DiagnosticArray
+    from qbo_msgs.msg import EnrollmentProgress, FaceObservation, FaceRecognitionResult
+    from rclpy.qos import QoSProfile, ReliabilityPolicy
+    from sensor_msgs.msg import Image
+
     rclpy.init()
     node = rclpy.create_node("sface_extraction_probe")
     latest = {}
@@ -68,9 +106,8 @@ def main():
 
     # Artificial RGB gradient, not a photograph or a synthetic identity.
     pattern = bytes(range(256)) * 900
-    def send_pair():
+    def prepare_pair():
         image = Image()
-        image.header.stamp = node.get_clock().now().to_msg()
         image.header.frame_id = "synthetic_camera"
         image.width, image.height, image.step = 320, 240, 960
         image.encoding = "rgb8"
@@ -85,8 +122,7 @@ def main():
         face.detector_score = face.quality = .9
         face.landmarks = [125.0, 85.0, 175.0, 85.0, 150.0, 110.0,
                           130.0, 140.0, 170.0, 140.0]
-        images.publish(image)
-        faces.publish(face)
+        return image, face
 
     try:
         wait(lambda: bool(latest) and node.count_publishers(ROOT+"result") == 1
@@ -105,19 +141,30 @@ def main():
             wait(lambda: node.count_publishers("/camera_left/image_raw") == 1 and
                  node.count_publishers("/qbo_face_tracking/face_observation") == 1,
                  "Live camera/tracker inputs unavailable")
-        before = {key: int(latest[key]) for key in COUNTERS}
-        if not args.live and before["Inference attempts"] != 0:
+        keys = COUNTERS if args.live else COUNTERS + SYNTHETIC_COUNTERS
+        before = {key: int(latest[key]) for key in keys}
+        if not args.live and any(before.values()):
             raise RuntimeError("Restart recognition for a fresh synthetic report")
         if args.live:
             print(f"Live passive measurement for {args.seconds:g} s; no image subscription", flush=True)
             spin(args.seconds)
         else:
-            print("Synthetic extraction: 30 pairs, approximately 15 seconds", flush=True)
-            for _ in range(30):
-                send_pair()
-                spin(.5)
+            # Construct the expensive Python image payload once; stamp immediately
+            # before publish so construction overhead does not age the input.
+            image, face = prepare_pair()
+
+            def send_pair():
+                stamp = node.get_clock().now().to_msg()
+                image.header.stamp = stamp
+                face.header.stamp = copy.deepcopy(stamp)
+                images.publish(image)
+                faces.publish(face)
+
+            print("Synthetic extraction: 30 pairs at 300 ms, approximately 9 seconds", flush=True)
+            gaps = run_synthetic(send_pair, spin)
+            print(f"Publisher gap min/max ms: {1000*min(gaps):.3f} / {1000*max(gaps):.3f}")
         spin(2.0)  # receive final diagnostics; live measurements include this tail
-        delta = {key: int(latest[key])-before[key] for key in COUNTERS}
+        delta = {key: int(latest[key])-before[key] for key in keys}
         for key, value in delta.items():
             print(f"{key}: {value}")
         for key in ("Model load ms", "First valid extraction ms", "Timing warmup", "Timing window samples"):
@@ -147,6 +194,8 @@ def main():
             "Finite ordered statistics": valid_stats,
             "No identity or enrollment messages": forbidden[0] == 0,
         }
+        if not args.live:
+            checks.update(synthetic_checks(delta, latest, gaps))
         for label, passed in checks.items():
             print(("PASS " if passed else "FAIL ") + label)
         print(f"Phase 3B.2: {sum(checks.values())}/{len(checks)} checks")
