@@ -10,6 +10,7 @@
 #include <qbo_msgs/srv/list_persons.hpp>
 #include <qbo_msgs/srv/remove_person.hpp>
 #include "face_recognition_input.hpp"
+#include "face_embedding_contract.hpp"
 #include <chrono>
 #include <diagnostic_updater/diagnostic_updater.hpp>
 #include <diagnostic_updater/publisher.hpp>
@@ -60,6 +61,13 @@ private:
     void resetInput(bool clear_images);
     void checkInputTimeout();
     bool input_audit_only_{false};
+    bool embedding_audit_only_{false};
+    bool auditOnly() const { return input_audit_only_ || embedding_audit_only_; }
+    qbo_vision::SFaceTiming sface_timing_;
+    double model_load_ms_{0};
+    std::chrono::steady_clock::time_point last_audit_attempt_{};
+    uint64_t audit_rate_skips_{0}, extraction_eligible_{0}, invalid_crops_{0},
+        invalid_embeddings_{0}, stale_extractions_{0}, usable_embeddings_{0};
     uint32_t active_face_{0}, active_track_{0};
     std::string active_frame_;
     uint32_t active_width_{0}, active_height_{0};

@@ -99,3 +99,15 @@ finies, les distances/similarités et les temps réels d'extraction. Ne pas
 modifier les seuils de décision d'identité sans mesure dédiée. La validation
 d'identité, des inconnus, de la stabilité temporelle et de l'enrôlement
 reste distincte de celle du transport.
+
+## Clôture sur Qbo — 23 décembre 2026
+
+Compilation Humble/Jetson confirmée. 10/10 tests C++ (0,10 s), 50/50 Python
+(0,688 s) et 10/10 vérifications ROS (70 vérifications, toutes réussies).
+Sur le graphe isolé : 9 images reçues, 1 rejetée ; 10 observations reçues,
+2 rejetées ; 1 KCF seul, 1 observation inactive ; 4 paires acceptées,
+1 paire rejetée, 1 attente remplacée, 4 réinitialisations et 1 timeout.
+Aucun essai ni erreur d'inférence, zéro image en mémoire, aucune observation
+en attente. Diagnostic OK « Input audit only; inference disabled ».
+Validation du transport et de la remise à zéro, pas encore de mesure
+de SFace ni d'identification réelle. Phase 3B.1 clôturée.

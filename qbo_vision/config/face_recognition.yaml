@@ -6,6 +6,10 @@ qbo_face_recognition:
     # Diagnostic-only input contract: no model, database, inference or enrollment
     input_audit_only: false
 
+    # Load SFace and measure extraction without opening the private database.
+    # Mutually exclusive with input_audit_only; maximum 5 attempts/s in this mode.
+    embedding_audit_only: false
+
     # Time in seconds before re-processing the same face_id
     recognition_cache_time: 3.0
 

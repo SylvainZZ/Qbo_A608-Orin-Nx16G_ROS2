@@ -1,5 +1,6 @@
 #include "face_recognition.hpp"
 #include "face_private_storage.hpp"
+#include "face_sface_contract.hpp"
 #include <ament_index_cpp/get_package_share_directory.hpp>
 
 std::string majorityVote(const std::deque<std::string> & history);
@@ -17,6 +18,9 @@ FaceRecognitionNode::FaceRecognitionNode()
   successful_recognitions_(0)
 {
     input_audit_only_ = declare_parameter<bool>("input_audit_only", false);
+    embedding_audit_only_ = declare_parameter<bool>("embedding_audit_only", false);
+    if (input_audit_only_ && embedding_audit_only_)
+        throw std::invalid_argument("Select only one recognition audit mode");
 
     result_pub_ = this->create_publisher<qbo_msgs::msg::FaceRecognitionResult>(
         "/qbo_face_recognition/result",
@@ -31,6 +35,7 @@ FaceRecognitionNode::FaceRecognitionNode()
         "sface_model",
         "");
 
+    const auto model_start = std::chrono::steady_clock::now();
     try
     {
         if (!input_audit_only_) {
@@ -42,7 +47,7 @@ FaceRecognitionNode::FaceRecognitionNode()
                 "",
                 cv::dnn::DNN_BACKEND_DEFAULT,
                 cv::dnn::DNN_TARGET_CPU);
-            model_loaded_ = true;
+            model_loaded_ = !recognizer_.empty();
         }
     }
     catch(const std::exception &)
@@ -50,6 +55,9 @@ FaceRecognitionNode::FaceRecognitionNode()
         RCLCPP_ERROR(this->get_logger(), "Failed to load SFace model");
         model_loaded_ = false;
     }
+
+    if (!input_audit_only_) model_load_ms_ = std::chrono::duration<double, std::milli>(
+        std::chrono::steady_clock::now() - model_start).count();
 
     recognition_cache_time_ =
         this->declare_parameter<double>("recognition_cache_time", 3.0);
@@ -64,9 +72,9 @@ FaceRecognitionNode::FaceRecognitionNode()
         this->declare_parameter<int>("min_samples_for_publication", 3);
 
     const auto configured_path = declare_parameter<std::string>("faces_path", "");
-    if (!input_audit_only_) db_path_ = qbo_private::database_path(configured_path).string();
-    storage_ready_ = !input_audit_only_ && !db_path_.empty() && database_.load(db_path_, get_logger());
-    if (!storage_ready_ && !input_audit_only_)
+    if (!auditOnly()) db_path_ = qbo_private::database_path(configured_path).string();
+    storage_ready_ = !auditOnly() && !db_path_.empty() && database_.load(db_path_, get_logger());
+    if (!storage_ready_ && !auditOnly())
         RCLCPP_WARN(get_logger(), "Private face storage unavailable; recognition and enrollment inhibited");
 
     enroll_mode_ = false;
@@ -128,6 +136,7 @@ FaceRecognitionNode::FaceRecognitionNode()
 
 bool FaceRecognitionNode::privateStorageReady()
 {
+    if (auditOnly()) return false;
     const auto path = qbo_private::database_path(db_path_);
     if (storage_ready_ &&
         (!qbo_private::database_layout(path) ||
@@ -280,7 +289,8 @@ void FaceRecognitionNode::synchronizedCallback(
     }
     ++pairs_accepted_;
     if (input_audit_only_) return;
-    if (!privateStorageReady() || !model_loaded_) {
+    if (embedding_audit_only_ && !model_loaded_) return;
+    if (!embedding_audit_only_ && (!privateStorageReady() || !model_loaded_)) {
         qbo_msgs::msg::FaceRecognitionResult result;
         result.header = face->header;
         result.face_id = face->face_id;
@@ -293,41 +303,60 @@ void FaceRecognitionNode::synchronizedCallback(
         return;
     }
     if (face->face_size < 80 || face->quality < min_quality_threshold_) return;
-    for (auto it = recognition_cache_.begin(); it != recognition_cache_.end(); ) {
-        if ((now - it->second).seconds() > 10.0) it = recognition_cache_.erase(it);
-        else ++it;
-    }
-
-    // Check if this face was recently processed
-    auto it = recognition_cache_.find(face->face_id);
-    if(it != recognition_cache_.end())
-    {
-        double elapsed = (now - it->second).seconds();
-        if(elapsed < recognition_cache_time_)
-        {
-            RCLCPP_DEBUG(this->get_logger(),
-                "Skipping face_id=%u (cached %.1fs ago, threshold=%.1fs)",
-                face->face_id, elapsed, recognition_cache_time_);
+    ++extraction_eligible_;
+    const auto attempt_start = std::chrono::steady_clock::now();
+    if (embedding_audit_only_) {
+        // Benchmark cap only; do not change production recognition cadence.
+        if (last_audit_attempt_ != std::chrono::steady_clock::time_point{} &&
+                attempt_start-last_audit_attempt_ < std::chrono::milliseconds(200)) {
+            ++audit_rate_skips_;
             return;
         }
-        else
+        last_audit_attempt_ = attempt_start;
+    } else {
+        for (auto it = recognition_cache_.begin(); it != recognition_cache_.end(); ) {
+            if ((now - it->second).seconds() > 10.0) it = recognition_cache_.erase(it);
+            else ++it;
+        }
+
+        // Check if this face was recently processed
+        auto it = recognition_cache_.find(face->face_id);
+        if(it != recognition_cache_.end())
+        {
+            double elapsed = (now - it->second).seconds();
+            if(elapsed < recognition_cache_time_)
+            {
+                RCLCPP_DEBUG(this->get_logger(),
+                    "Skipping face_id=%u (cached %.1fs ago, threshold=%.1fs)",
+                    face->face_id, elapsed, recognition_cache_time_);
+                return;
+            }
+            else
+            {
+                RCLCPP_DEBUG(this->get_logger(),
+                    "Reprocessing face_id=%u (cached %.1fs ago > %.1fs threshold)",
+                    face->face_id, elapsed, recognition_cache_time_);
+            }
+        }
+
+        // Global rate limiting (only applied after all other checks pass)
+        if((now - last_recognition_time_).seconds() < 0.2)
         {
             RCLCPP_DEBUG(this->get_logger(),
-                "Reprocessing face_id=%u (cached %.1fs ago > %.1fs threshold)",
-                face->face_id, elapsed, recognition_cache_time_);
+                "Global rate limit: %.3fs since last recognition",
+                (now - last_recognition_time_).seconds());
+            return;
         }
-    }
 
-    // Global rate limiting (only applied after all other checks pass)
-    if((now - last_recognition_time_).seconds() < 0.2)
-    {
-        RCLCPP_DEBUG(this->get_logger(),
-            "Global rate limit: %.3fs since last recognition",
-            (now - last_recognition_time_).seconds());
-        return;
     }
-
     cv::Mat embedding;
+    SFaceSample timing;
+    using Clock = std::chrono::steady_clock;
+    const auto ms = [](Clock::time_point a, Clock::time_point b) {
+        return std::chrono::duration<double, std::milli>(b-a).count();
+    };
+    const auto extraction_start = Clock::now();
+    ++inference_attempts_;
     try {
         auto cv_ptr = cv_bridge::toCvCopy(image, "bgr8");
         const auto &frame = cv_ptr->image;
@@ -345,24 +374,46 @@ void FaceRecognitionNode::synchronizedCallback(
         for (int i = 0; i < 10; ++i) face_box.at<float>(4+i) = face->landmarks[i];
         face_box.at<float>(14) = face->detector_score;
         cv::Mat aligned_face;
-        ++inference_attempts_;
+        const auto align_start = Clock::now();
+        timing.convert_ms = ms(extraction_start, align_start);
         recognizer_->alignCrop(frame, face_box, aligned_face);
+        const auto feature_start = Clock::now();
+        timing.align_ms = ms(align_start, feature_start);
+        if (!valid_sface_crop(aligned_face)) {
+            ++invalid_crops_;
+            ++inference_errors_;
+            return;
+        }
         recognizer_->feature(aligned_face, embedding);
+        // SFace may return storage owned by the DNN; own the accepted vector
+        // before any subsequent inference (including enrollment samples).
+        const auto feature_end = Clock::now();
+        timing.feature_ms = ms(feature_start, feature_end);
+        if (!valid_sface_embedding(embedding)) {
+            ++invalid_embeddings_;
+            ++inference_errors_;
+            return;
+        }
+        embedding = embedding.clone();
     } catch (const std::exception &) {
         ++inference_errors_;
         RCLCPP_WARN(get_logger(), "Recognition input conversion or inference failed");
         return;
     }
-    if (!recognition_fresh(f.stamp, this->now().nanoseconds())) {
+    timing.total_ms = ms(extraction_start, Clock::now());
+    const auto finished = this->now().nanoseconds();
+    timing.age_ms = (finished - f.stamp) / 1e6;
+    if (!sface_timing_.add(timing)) {
+        ++inference_errors_;
+        return;
+    }
+    if (!recognition_fresh(f.stamp, finished)) {
+        ++stale_extractions_;
         ++pair_rejections_;
         return;
     }
-
-    RCLCPP_DEBUG(this->get_logger(),
-        "Embedding extracted for face_id=%u (%d x %d)",
-        face->face_id,
-        embedding.rows,
-        embedding.cols);
+    ++usable_embeddings_;
+    if (embedding_audit_only_) return; // discard; no match, enrollment or identity publication
 
     if(enroll_mode_)
     {
@@ -792,7 +843,7 @@ void FaceRecognitionNode::startEnrollCallback(
     const std::shared_ptr<qbo_msgs::srv::StartEnrollPerson::Request> req,
     std::shared_ptr<qbo_msgs::srv::StartEnrollPerson::Response> res)
 {
-    if(input_audit_only_ || !privateStorageReady() || !qbo_private::identity(req->name))
+    if(auditOnly() || !privateStorageReady() || !qbo_private::identity(req->name))
     {
         res->success = false;
         RCLCPP_ERROR(this->get_logger(), "Private storage unavailable or identity invalid");
@@ -839,7 +890,7 @@ void FaceRecognitionNode::listPersonsCallback(
     const std::shared_ptr<qbo_msgs::srv::ListPersons::Request> /*req*/,
     std::shared_ptr<qbo_msgs::srv::ListPersons::Response> res)
 {
-    if (!input_audit_only_ && privateStorageReady()) res->names = database_.getPersonNames();
+    if (!auditOnly() && privateStorageReady()) res->names = database_.getPersonNames();
     else res->names.clear();
 
     RCLCPP_INFO(this->get_logger(), "Listed %zu persons in database", res->names.size());
@@ -849,7 +900,7 @@ void FaceRecognitionNode::removePersonCallback(
     const std::shared_ptr<qbo_msgs::srv::RemovePerson::Request> req,
     std::shared_ptr<qbo_msgs::srv::RemovePerson::Response> res)
 {
-    if(input_audit_only_ || !privateStorageReady() || !qbo_private::identity(req->name))
+    if(auditOnly() || !privateStorageReady() || !qbo_private::identity(req->name))
     {
         res->success = false;
         RCLCPP_ERROR(this->get_logger(), "Private storage unavailable or identity invalid");
@@ -900,6 +951,27 @@ void FaceRecognitionNode::removePersonCallback(
 void FaceRecognitionNode::diagnosticCallback(diagnostic_updater::DiagnosticStatusWrapper & stat)
 {
     stat.add("Input audit only", input_audit_only_ ? "Yes" : "No");
+    stat.add("Embedding audit only", embedding_audit_only_ ? "Yes" : "No");
+    stat.add("SFace model loaded", model_loaded_ ? "Yes" : "No");
+    stat.add("Model load ms", model_load_ms_);
+    stat.add("Extraction eligible", std::to_string(extraction_eligible_));
+    stat.add("Audit rate skips", std::to_string(audit_rate_skips_));
+    stat.add("Invalid crops", std::to_string(invalid_crops_));
+    stat.add("Invalid embeddings", std::to_string(invalid_embeddings_));
+    stat.add("Stale extractions", std::to_string(stale_extractions_));
+    stat.add("Usable embeddings", std::to_string(usable_embeddings_));
+    stat.add("Timing valid extractions", std::to_string(sface_timing_.count()));
+    stat.add("Timing warmup", std::to_string(qbo_vision::SFaceTiming::warmup));
+    stat.add("Timing window samples", std::to_string(sface_timing_.size()));
+    stat.add("First valid extraction ms", sface_timing_.first_ms());
+    const std::array<std::string, 5> names{"Convert", "Align", "Feature", "Total", "Source age"};
+    for (std::size_t i = 0; i < names.size(); ++i) {
+        const auto summary = sface_timing_.summary(i);
+        stat.add(names[i] + " mean ms", summary.mean);
+        stat.add(names[i] + " median ms", summary.median);
+        stat.add(names[i] + " p95 ms", summary.p95);
+        stat.add(names[i] + " max ms", summary.maximum);
+    }
     stat.add("Images received", std::to_string(images_received_));
     stat.add("Images rejected", std::to_string(image_rejections_));
     stat.add("Observations received", std::to_string(observations_received_));
@@ -927,6 +999,12 @@ void FaceRecognitionNode::diagnosticCallback(diagnostic_updater::DiagnosticStatu
         return;
     }
 
+    if (embedding_audit_only_) {
+        stat.summary(inference_errors_ ? diagnostic_msgs::msg::DiagnosticStatus::WARN :
+            diagnostic_msgs::msg::DiagnosticStatus::OK,
+            "Embedding audit only; identity and storage disabled");
+        return;
+    }
     const bool ready = privateStorageReady();
     stat.add("Private storage ready", ready ? "Yes" : "No");
     if (!ready)
