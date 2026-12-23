@@ -199,8 +199,31 @@ ne justifie pas une optimisation prématurée. Ces résultats ne
 qualifient pas encore les distances biométriques, la précision des
 identités ou les performances avec le SBE actif.
 
-**État : phase 3B.2 en attente de la nouvelle validation A, pas de 3B.3
-avant accord.**
+### A corrigé — 12/12, validation finale
+
+30 paires à 300 ms, intervalles de publication 300,449 à 306,144 ms.
+30 images et observations reçues et acceptées, 30 extractions utilisables,
+aucun rejet, saut de cadence, erreur, crop ou embedding invalide, ni extraction
+périmée. Un seul timeout et reset à la fin de la séquence, tampons vides.
+27 mesures chaudes après 3 extractions de warmup.
+
+| Mesure (ms) | A corrigé |
+| --- | ---: |
+| Chargement modèle | 80,771 |
+| Première extraction valide | 46,962 |
+| Total moyen | 31,260 |
+| Total médian | 31,094 |
+| Total P95 | 32,851 |
+| Total maximum | 33,510 |
+| Âge source médian | 32,201 |
+| Âge source P95 | 34,178 |
+| Âge source maximum | 34,936 |
+
+Le correctif du banc seul confirme le diagnostic de cadence synthétique.
+Le timeout de production n'a pas été modifié. Les tests validés sur Qbo
+sont 12 C++, 56 Python, A 12/12 et B 9/9 (89 vérifications au total).
+
+**État : phase 3B.2 validée, passage à 3B.3 autorisé.**
 
 ## Suite
 

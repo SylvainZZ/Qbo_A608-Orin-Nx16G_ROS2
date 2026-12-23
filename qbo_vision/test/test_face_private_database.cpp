@@ -33,6 +33,12 @@ int main()
         assert(qbo_private::private_file(entry.path()));
     assert(db.load(path, log) && db.embeddingCount() == 2);
     assert(db.match(sample).first == "Synthetic");
+    const auto manifest_time = fs::last_write_time(p / "persons.yaml");
+    const auto audit = db.auditIdentity();
+    assert(audit.samples == 2 && audit.persons == 1 && audit.duplicate_same == 1);
+    assert(audit.known_trials == 0 && audit.known_exact_loo_correct == 2);
+    assert(fs::last_write_time(p / "persons.yaml") == manifest_time);
+    assert(db.embeddingCount() == 2 && db.match(sample).first == "Synthetic");
     assert(chmod((p / "persons.yaml").c_str(), 0644) == 0);
     assert(!db.load(path, log) && db.embeddingCount() == 0);
     assert(!db.savePerson("Synthetic", {sample}, path, log));

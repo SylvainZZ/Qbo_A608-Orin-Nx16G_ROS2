@@ -243,3 +243,21 @@ std::vector<std::string> FaceDatabase::getPersonNames() const
         if (unique.insert(entry.name).second) names.push_back(entry.name);
     return names;
 }
+
+qbo_vision::IdentityAuditReport FaceDatabase::auditIdentity() const
+{
+    if (database_.size() > 512)
+        throw std::invalid_argument("Identity audit exceeds 512 samples");
+    std::map<std::string,std::size_t> groups;
+    std::vector<qbo_vision::IdentitySample> samples;
+    samples.reserve(database_.size());
+    for (const auto &entry : database_) {
+        if (!valid_embedding(entry.embedding))
+            throw std::invalid_argument("Invalid embedding in identity audit");
+        const auto group = groups.emplace(entry.name,groups.size()).first->second;
+        qbo_vision::IdentitySample sample{group,{}};
+        std::copy_n(entry.embedding.ptr<float>(),sample.vector.size(),sample.vector.begin());
+        samples.push_back(sample);
+    }
+    return qbo_vision::audit_identity_samples(samples);
+}
