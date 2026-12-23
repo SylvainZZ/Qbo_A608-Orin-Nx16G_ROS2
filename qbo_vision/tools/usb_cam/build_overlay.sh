@@ -8,6 +8,8 @@ if [[ "${1:-}" != "--isolated" ]]; then
   exec env -i HOME="$HOME" USER="${USER:-qbo}" PATH=/usr/bin:/bin LANG=C.UTF-8 \
     bash --noprofile --norc "$HERE/build_overlay.sh" --isolated
 fi
+# Keep Git output non-interactive even with TERM removed by env -i.
+export GIT_PAGER=cat
 WS="$HOME/qbo_usb_cam_ws"
 SRC="$WS/src/usb_cam"
 REV=cb2ae6bc0a312de629f84fef933fb3e07dac1ef8
@@ -34,7 +36,7 @@ fi
 git apply --reverse --check "$PATCH"
 cmp "$FILE" <(git show "HEAD:$FILE" | sed 's@epoch_time.tv_usec / 1000.0@epoch_time.tv_usec@')
 git diff --check
-git diff -- "$FILE"
+git --no-pager diff -- "$FILE"
 
 # Verify both the real corrected header and the timestamp conversion.
 mkdir -p "$WS/checks"
