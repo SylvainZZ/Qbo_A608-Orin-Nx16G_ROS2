@@ -10,9 +10,18 @@ qbo_face_following:
 
     head_movement_enabled: true  # Activer le contrôle de la tête
     base_rotation_enabled: false  # Activer le contrôle de la rotation base
-    send_stop: false  # Envoyer cmd_vel=0 quand pas de visage détecté
+    send_stop: true  # Compatibilité historique; arrêt de nos commandes obligatoire
 
-    # Auto-disable movements when tracker is DISABLED for this duration (seconds)
+    # Phase 2B.1 : paramètres au démarrage (redémarrer pour les modifier).
+    observation_max_age_s: 0.35
+    observation_timeout_s: 0.5
+    future_tolerance_s: 0.05
+    joint_max_age_s: 0.25
+    joint_timeout_s: 0.25
+    head_hold_speed: 0.2
+    head_max_speed: 2.0
+    search_enabled: false  # Balayage sur SEARCH uniquement si explicitement autorisé
+    # Ancien délai conservé pour compatibilité, ne retarde plus l'arrêt.
     auto_disable_timeout: 10.0
 
     # ============================================================================

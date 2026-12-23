@@ -99,3 +99,48 @@ Sur interruption, compléter si nécessaire par camera_stamp_probe.py
 dans un terminal séparé, pour comparer espacement source/callback réel;
 pas de changement de seuils avant identification. Le probe ne conserve
 que des agrégats, aucune image ni identité.
+
+## Validation Jetson et clôture de la phase 2A — 23 décembre 2026
+
+Référence testée : aee16b289e99fe95ca838b741c4c594e4989b0ae.
+4/4 CTest et 11/11 vérifications ROS confirmés sur Qbo.
+
+| Essai | Observations / IDs | Résultat et limites |
+|---|---:|---|
+| A fixe, debug off, 30 s | 784 / 2 | FAIL stable : 1 perte de flux, 73/73 rechecks globaux, zéro perte KCF/recheck |
+| B fixe, debug on, 30 s | 852 / 1 | PASS, aucune perte dans la fenêtre |
+| C deux personnes, 30 s | 838 / 1 | PASS mouvement, 74 images multi-visages, FAIL timing car mode attendu on et réel différent |
+| D occultation, debug off, 30 s | 778 / 2 | PASS, 50 globales + 5 locales réussies sur 56 rechecks, 1 perte finale, récupération KCF 4/4 |
+| E sortie/retour, debug off, 20 s | 551 / 3 | FAIL nombre attendu 2 : 2 pertes KCF, aucune perte flux/recheck, pas de changement direct |
+| F LEGO, debug off, 20 s | 565 / 0 | PASS, 594 images reçues/acceptées, uniquement SEARCH |
+
+Le premier bloc fourni pour C et le premier pour D répétaient des résultats
+précédents : ne pas les comptabiliser comme essais indépendants. Le vrai C
+valide la continuité multi-visage mais pas les timings détaillés.
+Aucun des six essais ne signale d'erreur de contrat ni de changement direct
+de cible. A : l'état 0 est l'invalidation du flux, pas une pose ni SEARCH;
+la transition vers une nouvelle acquisition ne garantit pas une observation
+SEARCH intermédiaire. Ne pas assouplir le test stable pour cacher la perte.
+Les deltas A/B/D/E/F (3660 images) n'ont aucun rejet d'image. Les compteurs
+et maxima cumulés peuvent inclure des événements hors fenêtre; les derniers
+événements ne sont pas forcément ceux de l'essai.
+
+Moyennes fenêtre A/B (ms) : callback 22.423/19.588, KCF 19.811/16.394,
+YuNet global 24.813/21.624, âge médian observation 60.060/55.015.
+Debug B : 2 passes dessin/image à 0.159 ms en moyenne + publication 0.649
+ms, soit ~0.967 ms/image. Le viewer n'est pas incriminé par ces résultats;
+A/B sont distincts et ne démontrent pas un gain avec debug. A: timeout
+depuis commit 520.917 ms, précédent callback 15.472 ms; origine amont ou
+ordonnancement non établie. Ne pas augmenter le timeout de 500 ms.
+D: local 6.467 ms contre global 23.145 ms, 5/6 confirmations locales et
+55/56 confirmations finales, aucune ambiguïté. E: une confirmation locale
+réussie, 2 pertes KCF, timing exact des pertes non connu.
+
+**Phase 2A clôturée pour le passage à l'audit du follower**, avec deux
+limites connues : interruptions vidéo ponctuelles encore non expliquées,
+et segmentation occasionnelle d'une session par KCF (E). La validation
+de continuité multi-visage repose sur le scénario testé; ce n'est pas une
+garantie d'identité biométrique. Distance estimée, pas de navigation
+autonome sur cette seule mesure. Pas de modification des seuils ni du
+pilote caméra dans la clôture. Phase 2B.1 : audit du consommateur et
+banc synthétique isolé, sans action physique.
