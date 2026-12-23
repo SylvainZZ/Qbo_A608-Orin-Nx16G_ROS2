@@ -166,6 +166,66 @@ int main()
     check(p<=.5 && t>=-.25,"idealized plant no overshoot");
     check(max_p<=nominal.max_speed && max_t<=nominal_tilt.max_speed,"idealized speed envelope");
     check(holds==2 && last_motion_tick<120,"idealized centered hold no chatter");
+
+    // 2B.4B: candidate remains opt-in. Time between actual observations
+    // and time between rate-limited command ticks are distinct.
+    auto fluid=c; fluid.fluidity=true;
+    fluid.kp=1.2; fluid.acceleration=.6; fluid.deceleration=1.; fluid.max_speed=.3;
+    HeadMotion smooth(fluid,fluid,15,.20,true);
+    h=smooth.update(30*S,4*S,.3,.3,0,0);
+    check(h.pan.action==MotionAction::Move && near(h.pan.speed,.04,1e-7),"candidate unchanged initial ramp");
+    check(!smooth.update(30*S+60*M,4*S+60*M,.3,.3,0,0).due,"candidate remembers throttled sample");
+    h=smooth.update(30*S+220*M,4*S+220*M,.3,.3,0,0);
+    check(h.due && !h.gap && h.timing_rebased,"continuous frames despite long control interval");
+    check(h.pan.action==MotionAction::Move && h.tilt.action==MotionAction::Move &&
+          near(h.pan.speed,.08,1e-7) && near(h.ramp_dt,1./15,1e-7),"rebase preserves motion without catch-up");
+    h=smooth.update(30*S+300*M,4*S+300*M,.3,.3,0,0);
+    check(!h.gap && !h.timing_rebased && near(h.pan.speed,.128,1e-7),"normal cadence restores actual ramp dt");
+    h=smooth.update(30*S+510*M,4*S+510*M,.3,.3,0,0);
+    check(h.gap && h.pan.action==MotionAction::Hold && h.tilt.action==MotionAction::Hold,"real gap still holds both");
+    h=smooth.update(30*S+590*M,4*S+590*M,.3,.3,0,0);
+    check(h.pan.action==MotionAction::Move && near(h.pan.speed,.048),"fresh sample restarts after real gap");
+    h=smooth.update(30*S+581*M,4*S+600*M,.3,.3,0,0);
+    check(h.gap && h.pan.action==MotionAction::Hold,"nonmonotonic input holds even inside rate gate");
+    smooth.reset();
+    smooth.update(40*S,5*S,.3,.3,0,0);
+    h=smooth.update(40*S+210*M,5*S+40*M,.3,.3,0,0);
+    check(h.gap && h.pan.action==MotionAction::Hold,"source discontinuity not masked by arrival cadence");
+    smooth.reset();
+    smooth.update(40*S,5*S,.3,.3,0,0);
+    h=smooth.update(40*S+40*M,5*S+210*M,.3,.3,0,0);
+    check(h.gap && h.pan.action==MotionAction::Hold,"arrival discontinuity not masked by source cadence");
+
+    AxisMotion stable(fluid);
+    r=stable.step(.065,0,.07,.07);
+    r=stable.step(.068,0,.07,.07);
+    check(r.goal_stabilized && near(r.position,.065),"outward sub-tick jitter retains safe closer goal");
+    r=stable.step(.062,0,.07,.07);
+    check(!r.goal_stabilized && near(r.position,.062),"closer goal not delayed");
+    r=stable.step(.085,0,.07,.07);
+    check(!r.goal_stabilized && near(r.position,.085),"meaningful movement responds immediately");
+    r=stable.step(-.085,0,.07,.07);
+    check(r.action==MotionAction::Hold && r.reason==MotionReason::Reversal,"candidate reversal remains hold");
+    r=stable.step(-.085,0,.07,.07);
+    check(r.action==MotionAction::Move && r.position<0,"candidate reversal resumes next fresh step");
+    r=stable.step(-.02,0,.07,.07);
+    check(r.action==MotionAction::Hold && r.reason==MotionReason::Centered,"candidate centering remains hold");
+
+    auto noise=fluid; noise.kd=1.; noise.acceleration=10.; noise.deceleration=10.;
+    AxisMotion damped(noise);
+    damped.step(.15,0,.07,.07);
+    r=damped.step(.045,0,.07,.07);
+    check(r.action==MotionAction::Move && r.derivative_limited && near(r.speed,.04),"negative derivative alone cannot stop approach");
+    r=damped.step(.06,0,.07,.07,true);
+    check(r.action==MotionAction::Move && !r.derivative_limited && near(r.speed,.072),"rebase clears derivative without suppressing new error");
+    r=damped.step(.3,noise.max_position,.07,.07);
+    check(r.action==MotionAction::Hold && r.reason==MotionReason::Limit,"candidate limit remains authoritative");
+    smooth.reset();
+    smooth.update(50*S,6*S,.3,.3,0,0);
+    h=smooth.update(50*S+160*M,6*S+160*M,-.3,0,0,0);
+    check(h.timing_rebased && h.pan.reason==MotionReason::Reversal && h.tilt.reason==MotionReason::Centered &&
+          h.pan.action==MotionAction::Hold && h.tilt.action==MotionAction::Hold,"rebase never overrides reversal or centering");
+
     std::cout<<"Idealized plant: pan/tilt final error rad "<<.5-p<<"/"<<-.25-t
              <<", max speeds "<<max_p<<"/"<<max_t<<", move axes "<<moves
              <<", holds "<<holds<<", last move s "<<last_motion_tick*.032<<"\n";

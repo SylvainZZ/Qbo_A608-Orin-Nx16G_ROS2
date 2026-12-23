@@ -35,6 +35,13 @@ def profile_from_params(params):
             raise ValueError(f"{axis} outside supervised bench ceiling")
     if not 0 < values["head_max_speed"] <= MAX_SPEED:
         raise ValueError("speed outside supervised bench ceiling")
+    policy = params.get("head_fluidity_enabled", False)
+    if type(policy) is not bool:
+        raise ValueError("invalid head_fluidity_enabled")
+    # Require explicit runtime policy on a candidate profile. Legacy
+    # profiles keep compatibility with previously captured diagnostics.
+    if "head_fluidity_enabled" in params:
+        values["head_fluidity_enabled"] = policy
     return values, bounds
 
 
@@ -57,8 +64,9 @@ def load_profile(path):
 
 def profile_matches(values, expected):
     try:
-        return all(math.isfinite(float(values[k])) and
-                   abs(float(values[k])-v) <= TOL for k, v in expected.items())
+        return all((values[k] == str(v).lower()) if type(v) is bool else
+                   (math.isfinite(float(values[k])) and abs(float(values[k])-v) <= TOL)
+                   for k, v in expected.items())
     except (KeyError, TypeError, ValueError):
         return False
 

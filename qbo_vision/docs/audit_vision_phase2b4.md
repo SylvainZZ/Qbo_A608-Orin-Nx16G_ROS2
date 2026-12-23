@@ -129,3 +129,171 @@ JSON, position initiale après centrage, ressenti et distance.
 Un seul rapport suffira à guider la phase de modification
 du générateur de consignes; aucune validation de fluidité
 nouvelle n'est revendiquée avant cet essai.
+
+## Résultat E et validation 2B.4A — 23 décembre 2026
+
+Référence 6709a06. Jetson : 7/7 exécutables C++ et 19/19 tests
+Python confirmés par l'opérateur. Acquisition passive 40.003 s,
+trace complète, aucune perte interne. 851 observations TRACKING
+(21.27 Hz), aucune perte de suivi, 96/96 rechecks globaux réussis.
+606 feedbacks (~15.15 Hz), âge médian/max 4.877/8.118 ms.
+264 messages tête (205 Pan, 176 Tilt, 117 combinés), aucune
+commande base, aucune consigne hors enveloppe, aucun feedback
+hors tolérance, aucun défaut de contrat. Diagnostics finaux OK.
+Pan mesuré [-0.352816, 0.143172] et Tilt [-0.398835,-0.199418]
+rad; nouvelle fenêtre effectivement utilisée, sans clamp. Première
+mesure dans la trace : Pan -0.046019 et Tilt -0.286343 rad,
+déjà en mouvement sur Pan; ce n'est pas une pose initiale stabilisée.
+Vitesse demandée médiane/max Pan 0.147249/0.207116 et Tilt
+0.079162/0.15 rad/s. Consigne âge médian ~1.76 ms; observations
+âge médian/max ~71.86/121.70 ms. Ces mesures ne sont pas un
+temps de réponse physique complet.
+
+16 gaps de contrôle supplémentaires, 19 messages de maintien,
+24 maintiens d'axes; zéro nouveau timeout observation/feedback.
+11 intervalles d'arrivée observation >200 ms et 5 intervalles
+source >200 ms. Plusieurs maintiens coïncident avec des gaps;
+ils peuvent aussi correspondre au centrage, à l'inversion ou
+au freinage. Cause exacte de chaque saccade non démontrée.
+Callback tracker ~24.55 ms, KCF ~20.98 ms, YuNet global ~27.90 ms
+(moyennes du snapshot). Intervalle de consigne médian 83.74 ms
+sur stamps, minimum 66.74 ms. Échantillonnage et vitesse
+quantifiée des AX limitent l'interprétation mécanique.
+L'enregistrement se termine en suivi actif et ne prouve pas un
+centrage final stable. Opérateur : tremblements légers persistants,
+réactivité importante. La phase 2B.4A est validée comme mesure
+de référence, pas comme validation de fluidité. Pas de nouvelle
+acquisition E. Rapports privés non ajoutés au dépôt.
+
+## 2B.4B — candidat fluidité et réactivité
+
+Les trois changements sont activés exclusivement par le paramètre
+de démarrage read-only head_fluidity_enabled (défaut false), dans
+config/face_follower_fluidity_candidate.yaml. Profil E original
+et configuration normale inchangés. Aucun changement de gains,
+bornes, seuils d'âge/timeout, hystérésis, cadence 15 Hz ou vitesse
+0.30 rad/s sur le banc. Aucun changement du tracker, driver,
+SBE, interfaces ROS ou environnement.
+
+1. Distinguer gaps de frames et gaps de ticks de commande.
+   Chaque observation valide, y compris rate-limited, actualise
+   le repère du flux. Discontinuité réelle source ou arrivée >0.20 s
+   (ou non-monotone) : maintien ponctuel immédiat, remise à zéro,
+   puis observation fraîche nécessaire. Les leases existants
+   restent prioritaires. Si flux continu mais intervalle de tick
+   >2 périodes nominales (ou seuil de gap si inférieur), rebaser
+   dérivée, ne pas intégrer la pause, borner la rampe à une période
+   nominale. Pas de rattrapage, extrapolation ni commande timer
+   avec observation cachée. Les gaps réels ne sont pas masqués.
+2. Dérivée filtrée comme auparavant en cadence régulière.
+   Contribution opposée au mouvement limitée à 50 % de P;
+   le freinage lié à l'enveloppe, le centrage, les inversions et
+   les limites gardent priorité. Pas de changement du terme D
+   accélérant; rampes et vitesses bornées comme avant.
+3. Stabilisation de petite correction à proximité de la cible
+   (erreur <=2*seuil d'entrée) : garder le dernier goal seulement
+   si la nouvelle consigne l'éloigne de moins d'un tick AX
+   (~0.005113 rad), et qu'il reste plus de deux ticks en avant
+   de la position mesurée. Jamais de retard pour une consigne
+   plus proche, une grande correction, une inversion/centrage.
+   Les vitesses restent recalculées, publications maintenues;
+   aucun filtrage du feedback ni changement du timeout moteur.
+
+Diagnostics supplémentaires : head_fluidity_enabled, Head timing
+rebases, Head stabilized goals, Head derivative limited, Head ramp
+dt s. Les trois derniers compteurs de correction (rebases, goals
+et derivative) sont cumulatifs, les deux derniers par axe pour
+les moves effectivement calculés. Head control gaps indique les
+barrières de timing, Head control axis holds les maintiens publiés.
+Le probe exige le mode actif true pour le profil candidat, en plus
+des limites/vitesse, avant/après acquisition (pas une vérification
+exhaustive de tous les paramètres). Les snapshots ne coïncident
+pas exactement avec les limites de la trace.
+
+Validation locale : 7 exécutables C++ autonomes (355 contrôles,
+dont 20 nouveaux dans head_motion, UBSan), 20 tests Python.
+Le probe ROS ajoute 6 contrôles (71 au total avec --fluidity)
+et doit être exécuté sur Humble; non exécuté hors Jetson.
+L'optimisation est une hypothèse à vérifier physiquement,
+pas une démonstration de réduction de tremblements. Les gaps
+réels >200 ms resteront cause possible de pause.
+
+### Compilation et test logiciel (aucun mouvement réel)
+
+Arrêter tous les nodes du banc. Shell hors venv :
+
+```bash
+cd ~/qbo_ws/src
+git switch feat/vision-tracking-reliability
+git pull --ff-only origin feat/vision-tracking-reliability
+source /opt/ros/humble/setup.bash
+cd ~/qbo_ws
+colcon build --symlink-install --packages-select qbo_vision --allow-overriding qbo_vision
+source install/setup.bash
+cd ~/qbo_ws/build/qbo_vision
+ctest --output-on-failure -R '^test_face_(frame_contract|track_motion|target_association|timing|follower_contract|head_motion|detection_stats)$'
+cd ~/qbo_ws/src/qbo_vision
+python3 -m unittest discover -s test -p 'test_face_head_physical_probe.py' -v
+```
+
+Domaine 79 : aucun driver, aucune caméra, aucun tracker réel.
+Terminal A :
+
+```bash
+source /opt/ros/humble/setup.bash
+source ~/qbo_ws/install/setup.bash
+export ROS_DOMAIN_ID=79
+ros2 node list
+ros2 run qbo_vision face_follower_node --ros-args \
+  --params-file ~/qbo_ws/src/qbo_vision/config/face_follower.yaml \
+  -p head_movement_enabled:=true -p base_rotation_enabled:=false \
+  -p search_enabled:=false -p head_pan_kp:=0.4 -p head_tilt_kp:=0.5 \
+  -p head_fluidity_enabled:=true \
+  -r camera_left/camera_info:=/follower_audit/camera_info \
+  -r /joint_states:=/follower_audit/joint_states \
+  -r /qbo_face_tracking/face_observation:=/follower_audit/face_observation \
+  -r /cmd_joints:=/follower_audit/cmd_joints \
+  -r /qbo_arduqbo/base_ctrl/cmd_vel:=/follower_audit/cmd_vel \
+  -r /qbo_face_following/status:=/follower_audit/status \
+  -r /qbo_face_following/set_follower_status:=/follower_audit/set_follower_status \
+  -r /diagnostics:=/follower_audit/diagnostics
+```
+
+Terminal B :
+
+```bash
+source /opt/ros/humble/setup.bash
+source ~/qbo_ws/install/setup.bash
+export ROS_DOMAIN_ID=79
+python3 ~/qbo_ws/src/qbo_vision/tools/face_follower_ros_probe.py --fluidity
+```
+
+Attendu 71 checks. Arrêter A (Ctrl+C). En cas d'échec, ne pas
+passer au banc physique; transmettre le résultat.
+
+### Essai physique unique E candidat — 40 secondes
+
+Même protocole, distance et hauteur que E référence (si possible
+position opérateur confortable), pas de répétition automatique.
+Domaine 80, cinq terminaux, procédure sûre du banc ci-dessus et
+audit_vision_phase2b3.md. Terminal 4 : remplacer uniquement le
+profil baseline par face_follower_fluidity_candidate.yaml.
+Vérifier diagnostics, graphe sans base, marges de position et
+head_fluidity_enabled true avant activation tête seule.
+Après START, mêmes phases 0–5, 5–15, 15–25, 25–35, 35–40 s.
+Acquisition :
+
+```bash
+python3 ~/qbo_ws/src/qbo_vision/tools/face_head_physical_probe.py \
+  --profile ~/qbo_ws/src/qbo_vision/config/face_follower_fluidity_candidate.yaml \
+  --trace --mode tracking --seconds 40 > ~/qbo_head_2b4_E_candidate.json
+```
+
+Désactiver tête/base dès END, vérifier arrêt réel et arrêter les
+nodes. Comparer à E à durée et protocole similaires, en tenant
+compte des gaps réels et des mouvements opérateur non mesurés :
+rebases/holds/gaps, maintien de la vitesse et cadence, amplitude,
+temps de reprise visible, stabilité et ressenti. Pas de CAD ou
+mesure de latence mécanique indirectement déduite des stamps.
+Rapport candidat et appréciation de l'opérateur attendus avant
+activation du nouveau comportement dans la configuration normale.

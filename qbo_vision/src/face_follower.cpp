@@ -114,7 +114,9 @@ void FaceFollower::declareParameters()
     tilt.max_position=finiteParam(*this,"head_tilt_max_rad",0.3,-0.5,0.3);
     command_rate_=finiteParam(*this,"head_command_rate_hz",15.0,5,30);
     const auto motion_gap=finiteParam(*this,"head_motion_max_gap_s",0.2,0.05,0.25);
-    head_motion_=std::make_unique<qbo_vision::HeadMotion>(pan,tilt,command_rate_,motion_gap);
+    fluidity_=declare_parameter<bool>("head_fluidity_enabled",false,startupOnly());
+    pan.fluidity=tilt.fluidity=fluidity_;
+    head_motion_=std::make_unique<qbo_vision::HeadMotion>(pan,tilt,command_rate_,motion_gap,fluidity_);
     const auto future=finiteParam(*this,"future_tolerance_s",0.05,0,0.5);
     const auto face_age=finiteParam(*this,"observation_max_age_s",0.35,0.01,2);
     const auto face_timeout=finiteParam(*this,"observation_timeout_s",0.5,0.05,2);
@@ -423,6 +425,11 @@ void FaceFollower::follow(const qbo_vision::FollowerObservation& o,int64_t stamp
         if(step.due) {
             ++motion_ticks_;
             if(step.gap) ++motion_gaps_;
+            if(step.timing_rebased) ++motion_rebases_;
+            for(const auto* axis: {&step.pan,&step.tilt}) {
+                if(axis->goal_stabilized) ++motion_stabilized_;
+                if(axis->derivative_limited) ++motion_derivative_limited_;
+            }
             last_motion_=step;
             applyHeadMotion(step);
             if(state_!=2) return;
@@ -547,6 +554,11 @@ void FaceFollower::publishDiagnostics()
     add("Head control ticks",std::to_string(motion_ticks_));
     add("Head rate limited observations",std::to_string(motion_throttled_));
     add("Head control gaps",std::to_string(motion_gaps_));
+    add("head_fluidity_enabled",fluidity_?"true":"false");
+    add("Head timing rebases",std::to_string(motion_rebases_));
+    add("Head stabilized goals",std::to_string(motion_stabilized_));
+    add("Head derivative limited",std::to_string(motion_derivative_limited_));
+    add("Head ramp dt s",std::to_string(last_motion_.ramp_dt));
     add("Head control axis holds",std::to_string(motion_axis_holds_));
     add("Head source dt s",std::to_string(last_motion_.source_dt));
     add("Head command dt s",std::to_string(last_motion_.command_dt));

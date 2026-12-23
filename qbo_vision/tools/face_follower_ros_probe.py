@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """2B.2 synthetic contract and angular motion probe; all I/O must be remapped to /follower_audit."""
+import argparse
 import math
 import time
 
@@ -17,6 +18,9 @@ FRAME = "audit_camera"
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--fluidity", action="store_true", help="require 2B.4B candidate and exercise timing")
+    args = parser.parse_args()
     rclpy.init()
     node = rclpy.create_node("face_follower_ros_probe")
     heads, bases, statuses, diagnostics = [], [], [], []
@@ -385,6 +389,54 @@ def main():
         pump(.2)
         check(idle(),"limit test ends inhibited")
         print(f"PASS phase 2B.3: {count-before_limits} limit checks; {count} ROS checks total")
+        if args.fluidity:
+            before_fluidity = count
+            def fluidity_diag():
+                return next(({v.key: v.value for v in s.values}
+                             for a in reversed(diagnostics) for s in a.status
+                             if s.name == "face_follower"), {})
+            pump(1.1)
+            previous = fluidity_diag()
+            check(previous.get("head_fluidity_enabled") == "true",
+                  "candidate startup policy confirmed")
+            capabilities(True, False)
+            establish()
+            # One fresh accepted observation after a short irregular gap.
+            # No camera / servo is connected to this synthetic graph.
+            obs()
+            pump(.16)
+            h = len(heads)
+            obs()
+            pump(.03)
+            check(len(heads) == h+1 and not is_hold(heads[-1]) and
+                  all(v > 0 for v in heads[-1].velocity),
+                  "short irregular cadence preserves approach")
+            # A real >200 ms gap still supersedes the moving positional
+            # goal on the next fresh input, before the 500 ms lease timeout.
+            pump(.24)
+            h = len(heads)
+            obs()
+            pump(.03)
+            check(len(heads) == h+1 and is_hold(heads[-1]),
+                  "real observation gap holds both axes")
+            pump(.08)
+            h = len(heads)
+            obs()
+            pump(.04)
+            check(len(heads) == h+1 and not is_hold(heads[-1]),
+                  "fresh sample restarts after real gap")
+            capabilities(False, False)
+            pump(1.1)
+            latest = fluidity_diag()
+            check(int(latest.get("Head timing rebases", "-1")) >
+                  int(previous.get("Head timing rebases", "-1")) and
+                  int(latest.get("Head control gaps", "-1")) >
+                  int(previous.get("Head control gaps", "-1")),
+                  "candidate distinguishes timing rebase and hard gap")
+            check(idle() and latest.get("Head enabled") == "false" and
+                  latest.get("Head owned") == "false" and latest.get("Base owned") == "false",
+                  "candidate test ends inhibited")
+            print(f"PASS phase 2B.4B: {count-before_fluidity} checks; {count} ROS checks total")
     finally:
         # Isolated graph only; no physical cleanup command.
         for sub in (head_sub, base_sub, status_sub, diag_sub):

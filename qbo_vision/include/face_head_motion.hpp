@@ -16,6 +16,7 @@ struct AxisMotionConfig
     double acceleration=1.2, deceleration=1.8;
     double derivative_tau=0.12, integral_limit=0.2;
     double min_position=-1.22, max_position=1.22;
+    bool fluidity=false;
     bool valid() const
     {
         const double values[]={kp,ki,kd,enter,exit,min_speed,max_speed,
@@ -58,6 +59,7 @@ struct AxisMotionStep
     MotionAction action=MotionAction::None;
     MotionReason reason=MotionReason::Idle;
     double position=0, speed=0, error=0;
+    bool goal_stabilized=false, derivative_limited=false;
 };
 class AxisMotion
 {
@@ -69,7 +71,7 @@ public:
     void reset()
     {
         moving_=false; direction_=0; history_=false;
-        previous_error_=derivative_=integral_=speed_=0;
+        previous_error_=derivative_=integral_=speed_=last_goal_=0;
     }
     AxisMotionStep release(MotionReason reason,double position,double error=0)
     {
@@ -79,7 +81,7 @@ public:
     }
     double boundedPosition(double p) const { return boundedHeadPosition(p,cfg_); }
     bool outsideTolerance(double p) const { return headFeedbackOutsideTolerance(p,cfg_); }
-    AxisMotionStep step(double error,double measured,double source_dt,double command_dt)
+    AxisMotionStep step(double error,double measured,double source_dt,double command_dt, bool rebase_derivative=false)
     {
         if(!std::isfinite(error) || !std::isfinite(measured) ||
            !std::isfinite(source_dt) || !std::isfinite(command_dt) ||
@@ -97,11 +99,20 @@ public:
         // desired direction is opposite. Never flip a moving axis directly.
         if(moving_ && direction!=direction_)
             return release(MotionReason::Reversal,measured,error);
-        const double goal=std::clamp(measured+error,cfg_.min_position,cfg_.max_position);
+        double goal=std::clamp(measured+error,cfg_.min_position,cfg_.max_position);
+        // Keep a still-forward previous goal only for an outward change
+        // smaller than one AX encoder tick. Never defer a closer goal,
+        // a reversal, or approaching the mechanical envelope.
+        constexpr double encoder_tick=5.235987755982989/1024;
+        const double outward=(goal-last_goal_)*direction;
+        const bool stabilized=cfg_.fluidity && moving_ &&
+            magnitude<=2*cfg_.enter && outward>0 && outward<encoder_tick &&
+            (last_goal_-measured)*direction>2*encoder_tick;
+        if(stabilized) goal=last_goal_;
         const double remaining=(goal-measured)*direction;
         if(remaining<=0.005) return release(MotionReason::Limit,measured,error);
 
-        if(history_) {
+        if(history_ && !rebase_derivative) {
             const double raw=(error-previous_error_)/source_dt;
             const double alpha=source_dt/(cfg_.derivative_tau+source_dt);
             derivative_+=alpha*(raw-derivative_);
@@ -111,10 +122,16 @@ public:
         // Integral disabled by default; only accumulate within the unsaturated
         // speed envelope, bounded in rad*s. Never accumulate while inhibited.
         const double cap=std::min(cfg_.max_speed,std::sqrt(2*cfg_.deceleration*remaining));
-        const double provisional=direction*(cfg_.kp*error+cfg_.ki*integral_+cfg_.kd*derivative_);
-        if(cfg_.ki>0 && provisional>0 && provisional<cap)
+        // Do not let a noisy derivative alone cancel the positional drive.
+        // True centering, reversal, limit and stopping-distance checks
+        // remain authoritative. Positive derivative is unchanged.
+        const double derivative_term=direction*cfg_.kd*derivative_;
+        const double limited_term=cfg_.fluidity ?
+            std::max(derivative_term,-0.5*cfg_.kp*magnitude):derivative_term;
+        const double provisional=direction*(cfg_.kp*error+cfg_.ki*integral_)+limited_term;
+        if(cfg_.ki>0 && !rebase_derivative && provisional>0 && provisional<cap)
             integral_=std::clamp(integral_+error*source_dt,-cfg_.integral_limit,cfg_.integral_limit);
-        double desired=direction*(cfg_.kp*error+cfg_.ki*integral_+cfg_.kd*derivative_);
+        double desired=direction*(cfg_.kp*error+cfg_.ki*integral_)+limited_term;
         if(!std::isfinite(desired) || desired<=0 || cap<cfg_.min_speed)
             return release(MotionReason::Brake,measured,error);
         desired=std::clamp(desired,cfg_.min_speed,cap);
@@ -126,27 +143,27 @@ public:
         const double speed=std::clamp(desired,lower,upper);
         if(speed<cfg_.min_speed) return release(MotionReason::Brake,measured,error);
         moving_=true; direction_=direction; history_=true;
-        previous_error_=error; speed_=speed;
-        return {MotionAction::Move,MotionReason::Approach,goal,speed,error};
+        previous_error_=error; speed_=speed; last_goal_=goal;
+        return {MotionAction::Move,MotionReason::Approach,goal,speed,error,stabilized,limited_term!=derivative_term};
     }
 private:
     AxisMotionConfig cfg_;
     bool moving_=false,history_=false;
     int direction_=0;
-    double previous_error_=0,derivative_=0,integral_=0,speed_=0;
+    double previous_error_=0,derivative_=0,integral_=0,speed_=0,last_goal_=0;
 };
 
 struct HeadMotionStep
 {
-    bool due=false, gap=false;
-    double source_dt=0, command_dt=0;
+    bool due=false, gap=false, timing_rebased=false;
+    double source_dt=0, command_dt=0, ramp_dt=0;
     AxisMotionStep pan,tilt;
 };
 class HeadMotion
 {
 public:
-    HeadMotion(AxisMotionConfig pan,AxisMotionConfig tilt,double hz,double max_gap)
-        : pan_(pan),tilt_(tilt),max_gap_(max_gap)
+    HeadMotion(AxisMotionConfig pan,AxisMotionConfig tilt,double hz,double max_gap,bool fluidity=false)
+        : pan_(pan),tilt_(tilt),max_gap_(max_gap),fluidity_(fluidity)
     {
         if(!std::isfinite(hz) || hz<5 || hz>30 ||
            !std::isfinite(max_gap) || max_gap>0.25 || max_gap<1/hz ||
@@ -156,7 +173,7 @@ public:
     }
     void reset()
     {
-        pan_.reset(); tilt_.reset(); seen_=false; source_=steady_=0;
+        pan_.reset(); tilt_.reset(); seen_=observed_=false; source_=steady_=last_source_=last_steady_=0;
     }
     double panPosition(double p) const { return pan_.boundedPosition(p); }
     double tiltPosition(double p) const { return tilt_.boundedPosition(p); }
@@ -167,13 +184,24 @@ public:
     HeadMotionStep update(int64_t source,int64_t steady,double pan_error,double tilt_error,
                           double pan_position,double tilt_position)
     {
-        if(seen_ && steady>=steady_ && steady-steady_<period_) return {};
+        // In the candidate, track *every* valid observation, including
+        // those skipped by the command rate gate. A real inter-frame
+        // discontinuity still releases immediately, even inside the gate.
+        const bool input_gap=fluidity_ && (source<=0 || steady<0 ||
+            (observed_ && (source<=last_source_ || steady<last_steady_ ||
+            (source-last_source_)/1e9>max_gap_ || (steady-last_steady_)/1e9>max_gap_)));
+        if(fluidity_) {
+            observed_=source>0 && steady>=0;
+            last_source_=source; last_steady_=steady;
+        }
+        if(!input_gap && seen_ && steady>=steady_ && steady-steady_<period_) return {};
         HeadMotionStep r; r.due=true;
         const double nominal=period_/1e9;
         r.source_dt=seen_ && source>0 && source>source_ ? (source-source_)/1e9 : nominal;
         r.command_dt=seen_ && steady>=steady_ ? (steady-steady_)/1e9 : nominal;
-        if(source<=0 || steady<0 || (seen_ && (source<=source_ || steady<steady_ ||
-            r.source_dt<0.001 || r.source_dt>max_gap_ || r.command_dt>max_gap_))) {
+        if(input_gap || source<=0 || steady<0 || (seen_ && (source<=source_ || steady<steady_ ||
+            r.source_dt<0.001 || (!fluidity_ &&
+            (r.source_dt>max_gap_ || r.command_dt>max_gap_))))) {
             r.gap=true;
             r.pan=pan_.release(MotionReason::TimingGap,pan_position,pan_error);
             r.tilt=tilt_.release(MotionReason::TimingGap,tilt_position,tilt_error);
@@ -182,8 +210,14 @@ public:
             return r;
         }
         seen_=true; source_=source; steady_=steady;
-        r.pan=pan_.step(pan_error,pan_position,r.source_dt,r.command_dt);
-        r.tilt=tilt_.step(tilt_error,tilt_position,r.source_dt,r.command_dt);
+        // A long interval between *control ticks* is not necessarily a
+        // missing image. On irregular but continuous samples, rebase
+        // derivative history and limit ramp integration (no catch-up).
+        r.timing_rebased=fluidity_ && (r.source_dt>std::min(2*nominal,max_gap_) || r.command_dt>std::min(2*nominal,max_gap_));
+        r.ramp_dt=r.timing_rebased ? std::min(r.command_dt,nominal) : r.command_dt;
+        const double derivative_dt=r.timing_rebased ? nominal : r.source_dt;
+        r.pan=pan_.step(pan_error,pan_position,derivative_dt,r.ramp_dt,r.timing_rebased);
+        r.tilt=tilt_.step(tilt_error,tilt_position,derivative_dt,r.ramp_dt,r.timing_rebased);
         return r;
     }
 private:
@@ -191,6 +225,8 @@ private:
     double max_gap_;
     int64_t period_=0,source_=0,steady_=0;
     bool seen_=false;
+    bool fluidity_=false,observed_=false;
+    int64_t last_source_=0,last_steady_=0;
 };
 
 inline double opticalError(double pixel,double principal,double focal,bool invert)

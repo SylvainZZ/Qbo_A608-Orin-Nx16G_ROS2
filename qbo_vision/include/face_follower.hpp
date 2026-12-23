@@ -70,6 +70,8 @@ private:
     std::unique_ptr<qbo_vision::HeadMotion> head_motion_;
     qbo_vision::HeadMotionStep last_motion_;
     double command_rate_=15.0;
+    bool fluidity_=false;
+    uint64_t motion_rebases_=0,motion_stabilized_=0,motion_derivative_limited_=0;
     uint64_t motion_ticks_=0,motion_throttled_=0,motion_gaps_=0,motion_axis_holds_=0;
     double kp_u_,ki_u_,kd_u_,kp_v_,ki_v_,kd_v_,kp_yaw_,ki_yaw_,kd_yaw_;
     double search_min_pan_,search_max_pan_,search_pan_vel_;

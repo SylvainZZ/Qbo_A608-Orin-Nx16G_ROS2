@@ -110,6 +110,19 @@ class PhysicalProbeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             profile_from_params({})
 
+    def test_candidate_policy(self):
+        path = Path(__file__).resolve().parents[1] / "config" / "face_follower_fluidity_candidate.yaml"
+        expected, bounds = load_profile(path)
+        self.assertIs(expected["head_fluidity_enabled"], True)
+        self.assertEqual(bounds[AXES[1]], (-0.48, 0.25))
+        diag = {k: str(v).lower() for k, v in expected.items()}
+        self.assertTrue(profile_matches(diag, expected))
+        self.assertFalse(profile_matches({**diag, "head_fluidity_enabled": "false"}, expected))
+        self.assertFalse(profile_matches({k: v for k, v in diag.items()
+                                          if k != "head_fluidity_enabled"}, expected))
+        with self.assertRaises(ValueError):
+            profile_from_params({**expected, "head_fluidity_enabled": "true"})
+
     def test_trace_and_source_intervals(self):
         b = Bench(trace=True)
         b.trace_start = 100
