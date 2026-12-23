@@ -539,6 +539,10 @@ void FaceFollower::publishDiagnostics()
     add("Pan Kp",std::to_string(kp_u_));
     add("Tilt Kp",std::to_string(kp_v_));
     add("Base yaw Kp",std::to_string(kp_yaw_));
+    // Explicit read-only envelope for the passive physical bench observer.
+    for(const char* key: {"head_pan_min_rad","head_pan_max_rad",
+                         "head_tilt_min_rad","head_tilt_max_rad","head_max_speed"})
+        add(key,std::to_string(get_parameter(key).as_double()));
     add("Head command rate Hz",std::to_string(command_rate_));
     add("Head control ticks",std::to_string(motion_ticks_));
     add("Head rate limited observations",std::to_string(motion_throttled_));

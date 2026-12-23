@@ -565,3 +565,42 @@ départ après centrage, rapport JSON D, ressenti montée/descente,
 droite/gauche, inversion et stabilité finale. Ne pas répéter
 automatiquement. Résultat physique D en attente. L'optimisation
 ultérieure de fluidité se fera pour les deux axes ensemble.
+
+## Résultat D et clôture fonctionnelle 2B.3 — 23 décembre 2026
+
+Référence d2e9266. Opérateur : Qbo au sol (et non sur un socle
+surélevé), distance ~1.1 m, mouvement combiné visuellement propre.
+Repositionnement supervisé Tilt -0.357929 -> -0.071586 rad
+(consigne -0.05, vitesse 0.12), Pan 0.122718 -> 0.112492
+(2 pas mesurés, sans commande Pan). Feedback après démarrage
+-0.061359 rad Tilt, mais après activation le Tilt revient
+à -0.357929, près de la borne haute du banc. Le positionnement
+initial de l'opérateur était difficile à cause du robot au sol.
+
+Rapport D (30 s) : 818/818 observations en TRACKING, 0 perte,
+70/73 confirmations globales, 3/3 locales après global vide.
+Deux lignes rejetées dimensions n'ont pas empêché une
+confirmation. 455 feedbacks, âge médian/max 4.885/8.462 ms.
+179 messages tête (169 Pan, 58 Tilt, donc 48 combinés,
+121 Pan seul, 10 Tilt seul). Amplitudes 0.536893 rad Pan
+et 0.184078 rad Tilt. Vitesse médiane/max demandée Pan
+0.082722/0.195212, Tilt 0.064039/0.30 rad/s. Aucune
+commande base ni hors limites. Trois mesures Tilt hors
+fenêtre tolérée, min -0.368155 rad; contrat FAIL sur ce
+seul motif (pas de commande illégale). Delta diagnostics :
+4 timeouts observation follower, 3 gaps de contrôle, 7 holds,
+aucun nouveau timeout joint/tracker. 100% TRACKING sur
+messages reçus ne prouve pas une continuité temporelle
+sans interruption. Intervalle médian de messages 92.10 ms,
+min 1.10 ms (arrivée, pas nécessairement publication).
+Pan OK, Tilt WARN high position error (-23 pas, seuil 20)
+au snapshot final en mouvement, sans erreur commande ni
+défaut latched. Tensions 9.1/9.2 V.
+
+Clôture 2B.3 fonctionnelle (Pan, Tilt, combinaison, regard fixe,
+bornage), avec réserves explicites : limites du banc vertical
+mal adaptées au robot au sol, feedback proche/hors tolérance,
+fluidité à basse vitesse et interruptions temporelles. Ne pas
+répéter A/B/C/D. Phase 2B.4 dédiée à ces points, pas de fusion
+de branche à ce stade. Aucune modification du SBE ni des
+environnements. Voir audit_vision_phase2b4.md.

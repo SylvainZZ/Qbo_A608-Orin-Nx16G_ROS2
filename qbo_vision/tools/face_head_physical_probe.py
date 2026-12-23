@@ -5,12 +5,62 @@ import collections
 import json
 import math
 import statistics
+import sys
 import time
 
 AXES = ("head_pan_joint", "head_tilt_joint")
 BOUNDS = dict(zip(AXES, ((-0.70, 0.70), (-0.35, 0.25))))
 MAX_SPEED = 0.30
 TOL = 1e-6
+FEEDBACK_TOL = 0.01
+# Hard ceiling for this supervised bench; do not infer hardware clearance.
+BENCH_CEILING = dict(zip(AXES, ((-0.70, 0.70), (-0.48, 0.25))))
+PROFILE_KEYS = ("head_pan_min_rad", "head_pan_max_rad",
+                "head_tilt_min_rad", "head_tilt_max_rad", "head_max_speed")
+TRACE_LIMIT = 20000
+
+
+def profile_from_params(params):
+    values = {}
+    for key in PROFILE_KEYS:
+        value = params.get(key)
+        if type(value) not in (int, float) or not math.isfinite(value):
+            raise ValueError(f"invalid or missing {key}")
+        values[key] = float(value)
+    bounds = dict(zip(AXES, ((values[PROFILE_KEYS[0]], values[PROFILE_KEYS[1]]),
+                            (values[PROFILE_KEYS[2]], values[PROFILE_KEYS[3]]))))
+    for axis, (lo, hi) in bounds.items():
+        low, high = BENCH_CEILING[axis]
+        if not low <= lo < hi <= high:
+            raise ValueError(f"{axis} outside supervised bench ceiling")
+    if not 0 < values["head_max_speed"] <= MAX_SPEED:
+        raise ValueError("speed outside supervised bench ceiling")
+    return values, bounds
+
+
+def load_profile(path):
+    # ROS Humble already provides PyYAML; no change to the robot environment.
+    import yaml
+    with open(path, encoding="utf-8") as handle:
+        try:
+            doc = yaml.safe_load(handle)
+        except yaml.YAMLError as exc:
+            raise ValueError("invalid profile YAML") from exc
+    try:
+        params = doc["qbo_face_following"]["ros__parameters"]
+        if not isinstance(params, dict):
+            raise ValueError("invalid ROS parameters")
+    except (TypeError, KeyError) as exc:
+        raise ValueError("missing qbo_face_following ROS parameters") from exc
+    return profile_from_params(params)
+
+
+def profile_matches(values, expected):
+    try:
+        return all(math.isfinite(float(values[k])) and
+                   abs(float(values[k])-v) <= TOL for k, v in expected.items())
+    except (KeyError, TypeError, ValueError):
+        return False
 
 
 def summary(values):
@@ -40,7 +90,15 @@ def sample(name, position, velocity, complete):
 
 
 class Bench:
-    def __init__(self):
+    def __init__(self, bounds=None, max_speed=MAX_SPEED, trace=False):
+        self.bounds = dict(BOUNDS if bounds is None else bounds)
+        self.max_speed = max_speed
+        self.trace_enabled = trace
+        self.trace_start = None
+        self.traces = {k: [] for k in ("feedback", "command", "observation")}
+        self.trace_dropped = collections.Counter()
+        self.command_stamps = []
+        self.combined_messages = 0
         self.errors = collections.Counter()
         self.states = collections.Counter()
         self.feedback_age = []
@@ -56,6 +114,23 @@ class Bench:
         self.last_feedback_stamp = None
         self.last_command_stamp = None
 
+    def record(self, stream, arrival, stamp, **data):
+        if not self.trace_enabled:
+            return
+        if self.trace_start is None:
+            self.trace_start = arrival
+        rows = self.traces[stream]
+        if len(rows) >= TRACE_LIMIT:
+            self.trace_dropped[stream] += 1
+            return
+        rows.append({"t_s": arrival-self.trace_start, "stamp_s": stamp, **data})
+
+    def observation(self, state, stamp, now, arrival, center=None):
+        self.states[state] += 1
+        # Geometry only, no images, landmark arrays or identity/track IDs.
+        self.record("observation", arrival, stamp, state=state,
+                    age_ms=(now-stamp)*1000, center_normalized=center)
+
     def feedback(self, name, position, velocity, stamp, now, arrival):
         try:
             values = sample(name, position, velocity, True)
@@ -69,10 +144,11 @@ class Bench:
         self.last_feedback_stamp = stamp
         self.feedback_times.append(arrival)
         self.feedback_age.append(age*1000)
+        self.record("feedback", arrival, stamp, age_ms=age*1000, axes=values)
         for n, (p, v) in values.items():
             self.positions[n].append(p)
-            lo, hi = BOUNDS[n]
-            if not lo-0.01 <= p <= hi+0.01:
+            lo, hi = self.bounds[n]
+            if not lo-FEEDBACK_TOL <= p <= hi+FEEDBACK_TOL:
                 self.errors["feedback outside bench window"] += 1
             self.last_position[n] = (p, arrival)
             if v is not None:
@@ -89,13 +165,20 @@ class Bench:
             self.errors[str(exc)] += 1
             return
         self.last_command_stamp = stamp
+        self.command_stamps.append(stamp)
+        if len(values) == 2:
+            self.combined_messages += 1
+        self.record("command", arrival, stamp, age_ms=(now-stamp)*1000, axes=values,
+                    recent_feedback={n: {"position_rad": self.last_position[n][0],
+                                         "arrival_age_s": arrival-self.last_position[n][1]}
+                                     for n in values if n in self.last_position})
         for n, (p, v) in values.items():
             self.commands[n].append(v)
-            if not 0 < v <= MAX_SPEED+TOL:
+            if not 0 < v <= self.max_speed+TOL:
                 self.errors["command speed outside bench"] += 1
             # Command envelope is strict even though encoder samples have
             # a tolerance. Preserve evidence of every out-of-window goal.
-            lo, hi = BOUNDS[n]
+            lo, hi = self.bounds[n]
             if not lo-TOL <= p <= hi+TOL:
                 self.errors["goal outside bench"] += 1
                 self.outside_goals.append({"axis": n, "position_rad": p,
@@ -129,22 +212,40 @@ class Bench:
                        "actual_abs_speed_rad_s": summary(self.speeds[n]),
                        "requested_speed_rad_s": summary(self.commands[n]),
                        "goal_delta_from_recent_feedback_rad": summary(self.goal_delta[n])}
-        return {"mode": mode, "seconds": end-start, "feedback": len(self.feedback_times),
+        result = {"mode": mode, "seconds": end-start, "feedback": len(self.feedback_times),
                 "feedback_age_ms": summary(self.feedback_age),
                 "feedback_gap_ms": summary([g*1000 for g in gaps]),
                 "head_messages": len(self.command_times), "base_messages": self.base_messages,
                 "command_interval_ms": summary([(b-a)*1000 for a,b in
                     zip(self.command_times, self.command_times[1:])]),
+                "command_stamp_interval_ms": summary([(b-a)*1000 for a,b in
+                    zip(self.command_stamps, self.command_stamps[1:])]),
+                "combined_messages": self.combined_messages,
+                "envelope": {"bounds_rad": self.bounds, "max_speed_rad_s": self.max_speed,
+                             "feedback_tolerance_rad": FEEDBACK_TOL},
                 "tracker_states": dict(self.states), "axes": axes,
                 "outside_goals": self.outside_goals,
                 "errors": dict(errors), "pass_observed_contract": not errors}
+        if self.trace_enabled:
+            result["trace"] = {**self.traces, "dropped": dict(self.trace_dropped),
+                               "complete": not self.trace_dropped}
+        return result
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--seconds", type=float, default=20)
     parser.add_argument("--mode", choices=("idle", "tracking", "observe"), default="observe")
+    parser.add_argument("--profile", help="explicit physical-bench ROS YAML; checked against running follower")
+    parser.add_argument("--trace", action="store_true", help="bounded timestamped geometry and joint samples")
     args = parser.parse_args()
+    expected, bounds = {}, BOUNDS
+    if args.profile:
+        try:
+            expected, bounds = load_profile(args.profile)
+        except (OSError, ValueError, ImportError) as exc:
+            parser.error(str(exc))
+    max_speed = expected.get("head_max_speed", MAX_SPEED)
     if not 1 <= args.seconds <= 120:
         parser.error("seconds must be 1..120")
     import rclpy
@@ -157,8 +258,8 @@ def main():
 
     rclpy.init()
     node = Node("qbo_head_physical_probe")
-    bench = Bench()
-    warmup = Bench()
+    bench = Bench(bounds, max_speed, args.trace)
+    warmup = Bench(bounds, max_speed)
     latest_diag = {}
     first_diag = {}
     active = False
@@ -178,7 +279,14 @@ def main():
 
     def face(msg):
         if active:
-            bench.states[msg.tracking_state] += 1
+            center = None
+            if msg.tracking_state == 3 and msg.image_width > 0 and msg.image_height > 0:
+                x, y = msg.center_x/msg.image_width, msg.center_y/msg.image_height
+                if math.isfinite(x) and math.isfinite(y):
+                    center = [x, y]
+            bench.observation(msg.tracking_state,
+                              msg.header.stamp.sec+msg.header.stamp.nanosec/1e9,
+                              node.get_clock().now().nanoseconds/1e9, time.monotonic(), center)
 
     def diag(msg):
         for s in msg.status:
@@ -227,15 +335,23 @@ def main():
             print(json.dumps({"error": "unexpected bench graph", "publishers": initial_graph}, indent=2))
             return 1
         first_diag.update(latest_diag)
+        if expected and not profile_matches(first_diag.get("face_follower", {}).get("values", {}), expected):
+            print(json.dumps({"error": "bench profile does not match running follower",
+                              "expected": expected,
+                              "diagnostics": first_diag.get("face_follower")}, indent=2))
+            return 1
         bench.last_position = dict(warmup.last_position)
         if warmup.errors["invalid diagnostic level"]:
             bench.errors["invalid diagnostic level"] += warmup.errors["invalid diagnostic level"]
+        print(f"START acquisition: {args.seconds:g} s", file=sys.stderr, flush=True)
         start = time.monotonic()
+        bench.trace_start = start
         active = True
         while time.monotonic()-start < args.seconds:
             rclpy.spin_once(node, timeout_sec=0.05)
         end = time.monotonic()
         active = False
+        print("END acquisition", file=sys.stderr, flush=True)
         final_graph = graph()
         if not valid_graph(final_graph):
             bench.errors["bench graph changed"] += 1
@@ -243,6 +359,8 @@ def main():
             follower = snapshot.get("face_follower", {}).get("values", {})
             if follower.get("Base enabled") != "false" or follower.get("Search enabled") != "false":
                 bench.errors["missing follower diagnostic or base/search not disabled"] += 1
+            if expected and not profile_matches(follower, expected):
+                bench.errors["bench profile mismatch"] += 1
             if args.mode == "idle" and follower.get("Head enabled") != "false":
                 bench.errors["idle mode head not disabled"] += 1
         result = bench.report(start, end, args.mode)
