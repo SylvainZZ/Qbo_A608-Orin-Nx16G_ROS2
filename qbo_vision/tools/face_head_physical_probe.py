@@ -19,6 +19,15 @@ def summary(values):
             "max": max(values, default=None)}
 
 
+def diagnostic_level(value):
+    """Humble represents diagnostic_msgs/DiagnosticStatus.level as one byte."""
+    if isinstance(value, (bytes, bytearray)) and len(value) == 1:
+        value = value[0]
+    if type(value) is not int or not 0 <= value <= 3:
+        raise ValueError("invalid diagnostic level")
+    return value
+
+
 def sample(name, position, velocity, complete):
     if (not name or len(set(name)) != len(name) or
             len(position) != len(name) or
@@ -168,8 +177,13 @@ def main():
 
     def diag(msg):
         for s in msg.status:
-            if s.name == "face_follower" or "dynamixel" in s.name.lower():
-                record = {"level": int(s.level), "message": s.message,
+            if s.name in ("face_follower", "face_tracker") or "dynamixel" in s.name.lower():
+                try:
+                    level = diagnostic_level(s.level)
+                except ValueError:
+                    (bench if active else warmup).errors["invalid diagnostic level"] += 1
+                    continue
+                record = {"level": level, "message": s.message,
                           "values": {v.key: v.value for v in s.values}}
                 latest_diag[s.name] = record
                 if active:
@@ -209,6 +223,8 @@ def main():
             return 1
         first_diag.update(latest_diag)
         bench.last_position = dict(warmup.last_position)
+        if warmup.errors["invalid diagnostic level"]:
+            bench.errors["invalid diagnostic level"] += warmup.errors["invalid diagnostic level"]
         start = time.monotonic()
         active = True
         while time.monotonic()-start < args.seconds:

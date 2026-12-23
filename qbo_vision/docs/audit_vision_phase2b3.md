@@ -179,3 +179,35 @@ Ne pas utiliser ce profil comme configuration de production.
 11 tests Python sans ROS de l'analyseur; les six tests autonomes C++
 restent inchangés. Validation ROS du nouveau probe et mesures
 physiques restent à effectuer sur Jetson.
+
+## Premier retour physique et correctif observateur
+
+Le 23 décembre : Pan effectivement mobile mais suivi visuellement
+saccadé. Graph remappé correct, feedback moyen 15.15 Hz. Le premier
+feedback Tilt -0.680 rad était hors fenêtre et même hors limite
+logicielle du driver; le dernier -0.353 rad est stable sur deux
+échantillons espacés de six secondes, dans la tolérance de mesure du
+banc (0.01 rad) et dans la plage driver. L'opérateur confirme que la
+tête est équilibrée et ne retombe pas au débrayage. Ne pas élargir les
+limites ni forcer une correction tant que la pose initiale n'est pas
+expliquée; confirmer pose réellement disponible avant essais.
+
+Diagnostic à l'arrêt : les deux AX-18A sont au repos, couple désactivé
+par inactivité, feedback valide, pas de défaut de commande latched.
+Tensions lues 9.1/9.2 V proches du seuil warning configuré de 9 V :
+observer sous charge sans modifier le seuil. Tracker : 171 pertes
+cumulées sur 172 sessions, dont 139 rechecks (136 globaux filtrés,
+5 vides, compteurs de nature différente); 0 frame rejetée. Les
+compteurs ne sont pas bornés à l'essai horizontal. Le follower
+du snapshot est désactivé, compteurs de commande à zéro; impossible
+de corréler directement ces snapshots aux mouvements précédents.
+Reprendre des mesures simultanées, ne pas relâcher les filtres de
+détection ou la sécurité avant de connaître la cause.
+
+Correctif du probe : diagnostic_msgs level peut être un octet
+Python sous Humble, int(b'\\x00') lève ValueError. Normaliser octet
+unique ou entier 0..3; les valeurs invalides sont comptées sans
+planter. Ajouter snapshots face_tracker au même rapport pour
+corréler les deltas de pertes à ceux du follower. 14 tests Python
+autonomes. Validation Humble à reprendre; aucun changement au
+contrôle moteur, tracker ou SBE.

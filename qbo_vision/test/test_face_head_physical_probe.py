@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from face_head_physical_probe import AXES, Bench, sample
+from face_head_physical_probe import AXES, Bench, diagnostic_level, sample
 
 
 class PhysicalProbeTests(unittest.TestCase):
@@ -13,6 +13,20 @@ class PhysicalProbeTests(unittest.TestCase):
         for i in range(10):
             t = i*0.1
             self.b.feedback(AXES, [0.1, -0.1], [0.05, 0.06], 10+t, 10+t, t)
+
+    def test_humble_diagnostic_levels(self):
+        for level in range(4):
+            self.assertEqual(diagnostic_level(bytes([level])), level)
+
+    def test_integer_diagnostic_levels(self):
+        for level in range(4):
+            self.assertEqual(diagnostic_level(level), level)
+            self.assertEqual(diagnostic_level(bytearray([level])), level)
+
+    def test_invalid_diagnostic_levels(self):
+        for value in (b"", b"00", b"\xff", -1, 4, True, "0", None):
+            with self.assertRaises(ValueError):
+                diagnostic_level(value)
 
     def test_idle(self):
         self.assertTrue(self.b.report(0, 1, "idle")["pass_observed_contract"])
