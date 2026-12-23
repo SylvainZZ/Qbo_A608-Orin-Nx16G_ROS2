@@ -3,6 +3,11 @@ qbo_face_tracker:
     # Enable/disable tracking at startup (false = standby mode, low CPU)
     start_enabled: false
 
+    # Acquisition stamp age (ROS clock) and independent stream liveness (steady clock).
+    max_frame_age_s: 0.35
+    future_frame_tolerance_s: 0.05
+    frame_timeout_s: 0.5
+
     # Debug image output
     publish_debug_image: true
     debug_image_topic: "/qbo_face_tracking/debug_image"

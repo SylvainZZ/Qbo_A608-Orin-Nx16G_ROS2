@@ -2,6 +2,7 @@
 #define QBO_FACE_TRACKER_HPP
 
 #include <rclcpp/rclcpp.hpp>
+#include "face_frame_contract.hpp"
 #include <sensor_msgs/msg/image.hpp>
 #include <sensor_msgs/msg/camera_info.hpp>
 
@@ -37,6 +38,12 @@ private:
     void subscribeToCamera();
     void unsubscribeFromCamera();
     void publishDiagnostics();
+    void checkFrameTimeout();
+    void invalidateStream(const std::string &reason);
+    void publishEmptyObservation(uint8_t state);
+    void clearTrackingSession();
+    void processFrame(const sensor_msgs::msg::Image::ConstSharedPtr &msg,
+                      cv::Mat frame);
 
     // Detection
     bool detectFaceHaar(const cv::Mat &gray, cv::Rect &face);
@@ -65,6 +72,7 @@ private:
     rclcpp::Service<std_srvs::srv::SetBool>::SharedPtr enable_service_;
     rclcpp::Publisher<diagnostic_msgs::msg::DiagnosticArray>::SharedPtr diagnostic_pub_;
     rclcpp::TimerBase::SharedPtr diagnostic_timer_;
+    rclcpp::TimerBase::SharedPtr frame_timer_;
 
     bool publish_debug_image_;
     std::string debug_image_topic_;
@@ -96,12 +104,22 @@ private:
     float fx_;
     int image_width_;
     int image_height_;
-    int frame_count_;
+    uint64_t frame_count_;
 
     // Diagnostic monitoring
-    rclcpp::Time last_image_time_;
+    qbo_vision::FrameContract frame_contract_{0.35, 0.05, 0.5};
     bool video_stream_ok_;
-    int frames_received_;
+    bool invalidation_sent_ = false;
+    std::string stream_error_;
+    std::string camera_frame_;
+    uint64_t frames_received_;
+    uint64_t frames_rejected_ = 0;
+    uint64_t stream_timeouts_ = 0;
+    uint64_t frames_accepted_ = 0;
+    std::string calibration_frame_;
+    uint32_t calibration_width_ = 0;
+    uint32_t calibration_height_ = 0;
+    float calibration_fx_ = 0.0f;
 
     // Periodic re-check
     int recheck_period_;

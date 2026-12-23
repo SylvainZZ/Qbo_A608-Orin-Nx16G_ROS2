@@ -1,10 +1,22 @@
 #include "face_tracker.hpp"
 
 #include <iomanip>
+#include <chrono>
+#include <cmath>
+#include <algorithm>
 #include <sstream>
 #include <std_srvs/srv/set_bool.hpp>
 
 #define REAL_FACE_HEIGHT 0.21
+
+namespace
+{
+int64_t steadyNowNs()
+{
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+}
 
 FaceTracker::FaceTracker()
 : Node("qbo_face_tracker")
@@ -19,9 +31,9 @@ FaceTracker::FaceTracker()
 
     video_stream_ok_ = false;
     frames_received_ = 0;
-    last_image_time_ = this->now();
+    image_width_ = image_height_ = 0;
 
-    tracking_state_ = TrackingState::SEARCH;
+    tracking_state_ = TrackingState::DISABLED;
 
     candidate_valid_ = false;
     candidate_hits_ = 0;
@@ -37,6 +49,10 @@ FaceTracker::FaceTracker()
     last_landmarks_.resize(10, 0.0f);
 
     this->declare_parameter("start_enabled", false);
+    frame_contract_ = qbo_vision::FrameContract(
+        this->declare_parameter<double>("max_frame_age_s", 0.35),
+        this->declare_parameter<double>("future_frame_tolerance_s", 0.05),
+        this->declare_parameter<double>("frame_timeout_s", 0.5));
     this->declare_parameter("publish_debug_image", true);
     this->declare_parameter("debug_image_topic", std::string("/qbo_face_tracking/debug_image"));
     this->declare_parameter("face_ratio_min", 0.65);
@@ -105,7 +121,7 @@ FaceTracker::FaceTracker()
         std::bind(&FaceTracker::cameraInfoCallback,this,std::placeholders::_1));
 
     face_observation_pub_ = this->create_publisher<qbo_msgs::msg::FaceObservation>(
-        "/qbo_face_tracking/face_observation",10);
+        "/qbo_face_tracking/face_observation", rclcpp::QoS(1).reliable());
 
     // Diagnostic publisher
     diagnostic_pub_ = this->create_publisher<diagnostic_msgs::msg::DiagnosticArray>(
@@ -121,6 +137,10 @@ FaceTracker::FaceTracker()
     diagnostic_timer_ = this->create_wall_timer(
         std::chrono::seconds(1),
         std::bind(&FaceTracker::publishDiagnostics, this));
+
+    frame_timer_ = this->create_wall_timer(
+        std::chrono::milliseconds(50), std::bind(&FaceTracker::checkFrameTimeout, this));
+    frame_contract_.start(steadyNowNs());
 
     if(publish_debug_image_)
     {
@@ -174,8 +194,10 @@ FaceTracker::FaceTracker()
     // Enable tracking if start_enabled is true
     if(start_enabled)
     {
-        subscribeToCamera();
         enabled_ = true;
+        tracking_state_ = TrackingState::SEARCH;
+        frame_contract_.start(steadyNowNs());
+        subscribeToCamera();
         RCLCPP_INFO(this->get_logger(), "Face tracker ready (ENABLED)");
     }
     else
@@ -187,13 +209,17 @@ FaceTracker::FaceTracker()
 void FaceTracker::cameraInfoCallback(
         const sensor_msgs::msg::CameraInfo::ConstSharedPtr msg)
 {
-    fx_ = msg->k[0];
+    calibration_frame_ = msg->header.frame_id;
+    calibration_width_ = msg->width;
+    calibration_height_ = msg->height;
+    calibration_fx_ = std::isfinite(msg->k[0]) && msg->k[0] > 0.0 &&
+        msg->k[0] <= std::numeric_limits<float>::max() ? static_cast<float>(msg->k[0]) : 0.0f;
 }
 
 
 float FaceTracker::computeDistance(const cv::Rect &face) const
 {
-    if(fx_<=0)
+    if(fx_<=0 || face.height <= 0)
         return -1;
 
     return (fx_ * REAL_FACE_HEIGHT) / face.height;
@@ -232,7 +258,8 @@ void FaceTracker::smoothTrackedFaceSize(cv::Rect &face, const cv::Size &frame_si
 
 bool FaceTracker::validateFaceRect(const cv::Rect &face, const cv::Size &image_size, float *score) const
 {
-    if(face.width <= 0 || face.height <= 0)
+    if(!qbo_vision::valid_box(face.x, face.y, face.width, face.height,
+                              image_size.width, image_size.height))
         return false;
 
     float ratio = static_cast<float>(face.height) / static_cast<float>(face.width);
@@ -290,6 +317,8 @@ bool FaceTracker::validateFaceRect(const cv::Rect &face, const cv::Size &image_s
 
 bool FaceTracker::detectFaceHaar(const cv::Mat &gray, cv::Rect &face)
 {
+    if(face_cascade_.empty())
+        return false;
     std::vector<cv::Rect> faces;
 
     face_cascade_.detectMultiScale(
@@ -338,7 +367,7 @@ bool FaceTracker::detectFaceYuNet(const cv::Mat &frame_bgr, cv::Rect &face, floa
         cv::Mat detections;
         yunet_->detect(frame_bgr, detections);
 
-        if(detections.empty() || detections.rows == 0)
+        if(detections.empty() || detections.cols < 15 || detections.type() != CV_32FC1)
             return false;
 
         float best_score = -1.0f;
@@ -354,6 +383,9 @@ bool FaceTracker::detectFaceYuNet(const cv::Mat &frame_bgr, cv::Rect &face, floa
             float w = detections.at<float>(i, 2);
             float h = detections.at<float>(i, 3);
             float det_score = detections.at<float>(i, 14);
+            if(!qbo_vision::valid_box(x, y, w, h, frame_bgr.cols, frame_bgr.rows) ||
+               !std::isfinite(det_score) || det_score < 0.0f || det_score > 1.0f)
+                continue;
 
             cv::Rect f(
                 static_cast<int>(std::round(x)),
@@ -421,7 +453,7 @@ bool FaceTracker::detectFaceYuNetInRoi(const cv::Mat &frame_bgr, const cv::Rect 
     cv::Mat detections;
     yunet_->detect(roi_img, detections);
 
-    if(detections.empty() || detections.rows == 0)
+    if(detections.empty() || detections.cols < 15 || detections.type() != CV_32FC1)
         return false;
 
     float best_score = -1.0f;
@@ -437,6 +469,9 @@ bool FaceTracker::detectFaceYuNetInRoi(const cv::Mat &frame_bgr, const cv::Rect 
         float w = detections.at<float>(i, 2);
         float h = detections.at<float>(i, 3);
         float det_score = detections.at<float>(i, 14);
+        if(!qbo_vision::valid_box(x, y, w, h, roi_img.cols, roi_img.rows) ||
+           !std::isfinite(det_score) || det_score < 0.0f || det_score > 1.0f)
+            continue;
 
         cv::Rect f(
             bounded_roi.x + static_cast<int>(std::round(x)),
@@ -573,7 +608,11 @@ void FaceTracker::enableCallback(
     {
         // Enable tracking
         enabled_ = true;
-        tracking_state_ = TrackingState::SEARCH;
+        clearTrackingSession();
+        frame_contract_.start(steadyNowNs());
+        invalidation_sent_ = false;
+        stream_error_.clear();
+        video_stream_ok_ = false;
         subscribeToCamera();
 
         response->success = true;
@@ -585,7 +624,12 @@ void FaceTracker::enableCallback(
         // Disable tracking
         enabled_ = false;
         unsubscribeFromCamera();
-        resetTrackingState();
+        clearTrackingSession();
+        frame_contract_.start(steadyNowNs());
+        video_stream_ok_ = false;
+        stream_error_.clear();
+        publishEmptyObservation(0);
+        invalidation_sent_ = true;
 
         response->success = true;
         response->message = "Face tracking disabled";
@@ -595,6 +639,8 @@ void FaceTracker::enableCallback(
     {
         response->success = true;
         response->message = enabled_ ? "Already enabled" : "Already disabled";
+        if(!enabled_)
+            publishEmptyObservation(0);
     }
 }
 
@@ -607,9 +653,9 @@ void FaceTracker::publishDiagnostics()
     status.name = "face_tracker";
     status.hardware_id = "qbo_vision";
 
-    // Check video stream health (timeout after 2 seconds without frames)
-    auto time_since_last_frame = (this->now() - last_image_time_).seconds();
-    bool stream_timeout = enabled_ && (time_since_last_frame > 2.0);
+    auto steady_now = steadyNowNs();
+    auto time_since_last_frame = frame_contract_.elapsed(steady_now);
+    bool stream_timeout = enabled_ && frame_contract_.timed_out(steady_now);
 
     // Determine overall status
     if(!enabled_)
@@ -617,10 +663,20 @@ void FaceTracker::publishDiagnostics()
         status.level = diagnostic_msgs::msg::DiagnosticStatus::OK;
         status.message = "Tracking disabled (standby mode)";
     }
-    else if(stream_timeout || !video_stream_ok_)
+    else if(!use_yunet_ && (!use_haar_fallback_ || face_cascade_.empty()))
+    {
+        status.level = diagnostic_msgs::msg::DiagnosticStatus::ERROR;
+        status.message = "No usable face detector";
+    }
+    else if(stream_timeout || !stream_error_.empty())
     {
         status.level = diagnostic_msgs::msg::DiagnosticStatus::ERROR;
         status.message = "Video stream timeout or unavailable";
+    }
+    else if(!video_stream_ok_)
+    {
+        status.level = diagnostic_msgs::msg::DiagnosticStatus::WARN;
+        status.message = "Waiting for valid video frame";
     }
     else
     {
@@ -664,13 +720,25 @@ void FaceTracker::publishDiagnostics()
 
     // Video stream status
     kv.key = "video_stream";
-    kv.value = (!enabled_ || video_stream_ok_) ? "OK" : "ERROR";
+    kv.value = !enabled_ ? "Disabled" : (video_stream_ok_ && !stream_timeout ? "OK" : "ERROR");
     status.values.push_back(kv);
 
     // Time since last frame
     kv.key = "time_since_last_frame_s";
     kv.value = std::to_string(time_since_last_frame);
     status.values.push_back(kv);
+
+    auto add = [&](const std::string &key, const std::string &value) {
+        diagnostic_msgs::msg::KeyValue item;
+        item.key = key;
+        item.value = value;
+        status.values.push_back(item);
+    };
+    add("frames_received", std::to_string(frames_received_));
+    add("frames_accepted", std::to_string(frames_accepted_));
+    add("frames_rejected", std::to_string(frames_rejected_));
+    add("stream_timeouts", std::to_string(stream_timeouts_));
+    add("last_frame_error", stream_error_.empty() ? "None" : stream_error_);
 
     // YuNet detector status
     kv.key = "yunet_enabled";
@@ -700,30 +768,116 @@ void FaceTracker::publishDiagnostics()
 }
 
 
+void FaceTracker::publishEmptyObservation(uint8_t state)
+{
+    // Control event, not an image observation: zero stamp, empty frame and
+    // zero geometry / IDs. A receiver must not use it as a pose.
+    qbo_msgs::msg::FaceObservation obs;
+    obs.tracking_state = state;
+    face_observation_pub_->publish(obs);
+}
+
+void FaceTracker::clearTrackingSession()
+{
+    resetTrackingState();
+    tracker_.release();
+    tracked_face_ = previous_face_ = candidate_face_ = cv::Rect();
+    last_detector_score_ = 0.0f;
+    last_landmarks_.assign(10, 0.0f);
+    total_faces_detected_ = 0;
+    frame_count_ = 0;
+}
+
+void FaceTracker::invalidateStream(const std::string &reason)
+{
+    frame_contract_.invalidate();
+    video_stream_ok_ = false;
+    stream_error_ = reason;
+    clearTrackingSession();
+    if(!invalidation_sent_)
+    {
+        publishEmptyObservation(0);
+        invalidation_sent_ = true;
+        RCLCPP_WARN(this->get_logger(), "Video unavailable: %s", reason.c_str());
+    }
+}
+
+void FaceTracker::checkFrameTimeout()
+{
+    if(enabled_ && frame_contract_.expire(steadyNowNs()))
+    {
+        ++stream_timeouts_;
+        invalidateStream("Frame timeout");
+    }
+}
+
 void FaceTracker::imageCallback(
         const sensor_msgs::msg::Image::ConstSharedPtr msg)
 {
-    frame_count_++;
-    frames_received_++;
-    last_image_time_ = this->now();
-    video_stream_ok_ = true;
-
-    cv_bridge::CvImagePtr cv_ptr;
-
-    try
+    if(!enabled_)
+        return;
+    checkFrameTimeout();
+    ++frames_received_;
+    const auto reject = [this](const std::string &reason) {
+        ++frames_rejected_;
+        invalidateStream(reason);
+    };
+    if(!qbo_vision::valid_stamp(msg->header.stamp.sec, msg->header.stamp.nanosec) ||
+       msg->header.frame_id.empty())
     {
-        cv_ptr = cv_bridge::toCvCopy(msg,"bgr8");
-    }
-    catch(...)
-    {
+        reject("Invalid image header");
         return;
     }
+    const int64_t stamp = static_cast<int64_t>(msg->header.stamp.sec) * 1000000000LL +
+        msg->header.stamp.nanosec;
+    if(!frame_contract_.accepts(stamp, this->now().nanoseconds()))
+    {
+        reject("Stale, future or non-monotonic frame");
+        return;
+    }
+    if(!qbo_vision::valid_image_layout(msg->width, msg->height, msg->step, msg->data.size()))
+    {
+        reject("Invalid image layout");
+        return;
+    }
+    if(calibration_fx_ <= 0 || calibration_width_ != msg->width ||
+       calibration_height_ != msg->height || calibration_frame_ != msg->header.frame_id)
+    {
+        reject("Camera calibration unavailable or mismatched");
+        return;
+    }
+    try
+    {
+        auto cv_ptr = cv_bridge::toCvCopy(msg, "bgr8");
+        cv::Mat frame = cv_ptr->image;
+        if(frame.empty() || frame.type() != CV_8UC3 ||
+           frame.cols != static_cast<int>(msg->width) || frame.rows != static_cast<int>(msg->height))
+        {
+            reject("Invalid converted image");
+            return;
+        }
+        if(camera_frame_ != msg->header.frame_id || frame.cols != image_width_ ||
+           frame.rows != image_height_ || fx_ != calibration_fx_)
+            clearTrackingSession();
+        camera_frame_ = msg->header.frame_id;
+        image_width_ = frame.cols;
+        image_height_ = frame.rows;
+        fx_ = calibration_fx_;
+        processFrame(msg, frame);
+    }
+    catch(const std::exception &e)
+    {
+        reject(std::string("Image processing failed: ") + e.what());
+    }
+}
 
-    cv::Mat frame = cv_ptr->image;
-
-    image_width_ = frame.cols;
-    image_height_ = frame.rows;
-
+void FaceTracker::processFrame(const sensor_msgs::msg::Image::ConstSharedPtr &msg, cv::Mat frame)
+{
+    ++frame_count_;
+    // Metadata belongs only to a successful detector pass on THIS image.
+    last_detector_score_ = 0.0f;
+    last_landmarks_.assign(10, 0.0f);
+    total_faces_detected_ = 0;
     cv::Mat gray;
     cv::cvtColor(frame,gray,cv::COLOR_BGR2GRAY);
     cv::equalizeHist(gray,gray);
@@ -775,8 +929,15 @@ void FaceTracker::imageCallback(
         {
             // Store detection metadata
             last_detector_score_ = det_score;
-            if(!landmarks.empty())
+            bool valid_landmarks = landmarks.size() == 10;
+            for(size_t i = 0; valid_landmarks && i < 10; i += 2)
+                valid_landmarks = std::isfinite(landmarks[i]) && std::isfinite(landmarks[i+1]) &&
+                    landmarks[i] > 0 && landmarks[i] < frame.cols &&
+                    landmarks[i+1] > 0 && landmarks[i+1] < frame.rows;
+            if(valid_landmarks)
                 last_landmarks_ = landmarks;
+            else
+                last_detector_score_ = 0.0f;
 
             if(!candidate_valid_)
             {
@@ -885,8 +1046,15 @@ void FaceTracker::imageCallback(
         {
             // Store detection metadata
             last_detector_score_ = det_score;
-            if(!landmarks.empty())
+            bool valid_landmarks = landmarks.size() == 10;
+            for(size_t i = 0; valid_landmarks && i < 10; i += 2)
+                valid_landmarks = std::isfinite(landmarks[i]) && std::isfinite(landmarks[i+1]) &&
+                    landmarks[i] > 0 && landmarks[i] < frame.cols &&
+                    landmarks[i+1] > 0 && landmarks[i+1] < frame.rows;
+            if(valid_landmarks)
                 last_landmarks_ = landmarks;
+            else
+                last_detector_score_ = 0.0f;
 
             tracker_ = cv::TrackerKCF::create();
             tracker_->init(frame, face);
@@ -1000,25 +1168,29 @@ void FaceTracker::imageCallback(
 
         distance = computeDistance(tracked_face_);
 
-        if(distance <= 0.0f || !std::isfinite(distance))
+        if(distance <= 0.0f || !std::isfinite(distance) ||
+           !qbo_vision::valid_box(tracked_face_.x, tracked_face_.y, tracked_face_.width,
+                                 tracked_face_.height, frame.cols, frame.rows))
         {
             face_detected = false;
             resetTrackingState();
         }
 
-        if(face_detected)
+        if(face_detected && publish_debug_image_)
         {
             cv::rectangle(frame,tracked_face_,cv::Scalar(0,255,0),2);
-            cv::circle(frame,{(int)px,(int)py},4,{0,0,255},2);
+            if(std::isfinite(px) && std::isfinite(py) &&
+               px >= 0 && px < frame.cols && py >= 0 && py < frame.rows)
+                cv::circle(frame,{(int)px,(int)py},4,{0,0,255},2);
         }
     }
 
     // Publish FaceObservation message
     qbo_msgs::msg::FaceObservation face_obs;
-    face_obs.header.stamp = this->now();
+    face_obs.header = msg->header;
 
-    face_obs.face_id = current_face_id_;
-    face_obs.track_id = current_track_id_;
+    face_obs.face_id = tracker_initialized_ ? current_face_id_ : 0;
+    face_obs.track_id = tracker_initialized_ ? current_track_id_ : 0;
 
     // tracking_state: 0=DISABLED, 1=SEARCH, 2=CANDIDATE, 3=TRACKING
     switch(tracking_state_)
@@ -1069,15 +1241,30 @@ void FaceTracker::imageCallback(
         std::fill(face_obs.landmarks.begin(), face_obs.landmarks.end(), 0.0f);
     }
 
-    face_obs.detector_score = last_detector_score_;
-    face_obs.quality = last_detector_score_;
-    face_obs.faces_detected = total_faces_detected_;
+    face_obs.detector_score = tracker_initialized_ ? last_detector_score_ : 0.0f;
+    face_obs.quality = face_obs.detector_score;
+    face_obs.faces_detected = tracker_initialized_ ? std::max(1, total_faces_detected_) :
+        (candidate_valid_ ? std::max(1, total_faces_detected_) : 0);
     face_obs.image_width = image_width_;
     face_obs.image_height = image_height_;
 
+    const int64_t stamp = static_cast<int64_t>(msg->header.stamp.sec) * 1000000000LL +
+        msg->header.stamp.nanosec;
+    if(!frame_contract_.fresh(stamp, this->now().nanoseconds()))
+    {
+        ++frames_rejected_;
+        invalidateStream("Frame expired during processing");
+        return;
+    }
+    frame_contract_.commit(stamp, steadyNowNs());
+    ++frames_accepted_;
+    video_stream_ok_ = true;
+    invalidation_sent_ = false;
+    stream_error_.clear();
     face_observation_pub_->publish(face_obs);
 
     if(publish_debug_image_ && viewer_image_pub_)
+    try
     {
         // Convert tracking state to string for debug display
         const char* state_names[] = {"DISABLED", "SEARCH", "CANDIDATE", "TRACKING"};
@@ -1104,6 +1291,10 @@ void FaceTracker::imageCallback(
 
         auto debug_msg = cv_bridge::CvImage(face_obs.header, "bgr8", frame);
         viewer_image_pub_->publish(*debug_msg.toImageMsg());
+    }
+    catch(const std::exception &e)
+    {
+        RCLCPP_WARN(this->get_logger(), "Debug image unavailable: %s", e.what());
     }
 }
 

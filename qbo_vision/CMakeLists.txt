@@ -176,6 +176,10 @@ install(
 
 
 if(BUILD_TESTING)
+  enable_testing()
+  add_executable(test_face_frame_contract test/test_face_frame_contract.cpp)
+  target_include_directories(test_face_frame_contract PRIVATE include)
+  add_test(NAME test_face_frame_contract COMMAND test_face_frame_contract)
   find_package(ament_lint_auto REQUIRED)
   # the following line skips the linter which checks for copyrights
   # comment the line when a copyright and license is added to all source files
