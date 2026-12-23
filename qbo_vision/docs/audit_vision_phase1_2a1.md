@@ -111,3 +111,132 @@ ne doit être stocké ou transmis pour ces essais.
 3.0 stockage privé (faces_path ET path_faces_learn); 3A reconnaissance;
 3B apprentissage. Aucune opération sur données privées ou historique
 Git dans cette phase.
+
+## Complément 2A.1 — horodatage du pilote USB (PR upstream #338)
+
+Validation sur Qbo : compilation qbo_vision OK, CTest 1/1,
+11/11 contrôles ROS synthétiques OK (après correction de l'API de découverte
+Humble). L'essai B réel a rejeté 528/528 images; l'essai C reste à reprendre.
+
+Mesures avant correction, caméra 640x480 MJPEG, horloge NTP synchronisée :
+
+| Configuration | Images | Âge min / médian / max (ms) | Anciennes |
+|---|---:|---|---:|
+| ROS, 30 Hz, première session | 197 | 952,72 / 958,12 / 962,48 | 197 |
+| ROS, 30 Hz, caméra seule après relance | 154 | 507,52 / 509,13 / 513,35 | 154 |
+| ROS, 20 Hz, caméra seule | 158 | 488,09 / 492,14 / 496,36 | 158 |
+
+Aucun doublon, retour temporel ni image future pour ces trois mesures.
+V4L2 seul à 30 Hz : 150 images en 6,423 s (23,35 Hz moyens, démarrage
+inclus, 23,62 Hz affichés en fin de capture). L'utilisateur observe un
+décalage visuel sur le viewer; son amplitude réelle n'est pas mesurée.
+Ne pas confondre âge apparent en ROS et latence optique bout en bout.
+
+Sur le Jetson, version Debian installée 0.8.1-1jammy.20250614.092458,
+candidate 0.8.1-1jammy.20261107.020203. Le header installé confirme la
+division erronée de tv_usec par 1000. Le changement de date du paquet
+ne garantit pas l'intégration de la correction.
+
+Références : [issue #327](https://github.com/ros-drivers/usb_cam/issues/327),
+[PR #338](https://github.com/ros-drivers/usb_cam/pull/338),
+merge upstream 501af3d428513b2fd520b7a087ba5774b4d6181d.
+Source épinglée : tag 0.8.1, commit cb2ae6bc0a312de629f84fef933fb3e07dac1ef8.
+Correction officielle, uniquement dans include/usb_cam/utils.hpp :
+tv_usec est déjà en microsecondes; retirer la division par 1000.
+Le défaut peut retirer jusqu'à environ 999 ms selon l'instant de
+calcul du décalage d'horloge au démarrage.
+
+La profondeur de publication de usb_cam 0.8.1 est 100, quatre buffers
+V4L2 sont utilisés. Ce sont des pistes secondaires, non démontrées
+comme causes de retard réel. Le paramètre queue_size du launch ne
+configure pas cette profondeur. Contrôles V4L2 de Qbo : auto_exposure,
+white_balance_automatic, focus_automatic_continuous (noms différents
+du pilote). Les warnings sont non bloquants. Pas de modification QoS,
+exposition, résolution, calibration, cadence, modèle ou tracker ici.
+
+### Installation réversible (sur Jetson)
+
+Arrêter caméra, tracker, viewer et autres consommateurs. Ne jamais
+lancer le follower ni les moteurs durant cette validation.
+Le script clone les sources upstream publiques dans ~/qbo_usb_cam_ws,
+vérifie la révision, applique le patch exact et refuse les autres
+modifications du worktree. Il compile dans un sous-processus propre
+avec /opt/ros/humble comme seul underlay. Pas d'apt, sudo, pip ou
+modification du workspace Qbo. Connexion GitHub et dépendances de
+compilation usuelles (ROS Humble, OpenCV, libavcodec/libavutil/libswscale
+de développement) nécessaires; en cas d'erreur, transmettre le message
+sans modifier les dépendances. Les relances acceptent le même patch.
+
+```bash
+cd ~/qbo_ws/src
+git switch feat/vision-tracking-reliability
+git pull --ff-only
+bash qbo_vision/tools/usb_cam/build_overlay.sh
+```
+
+Le test C++ utilise le header upstream réel et des horloges POSIX
+déterministes (liaison GNU --wrap). Cinq offsets fractionnaires et leurs
+conversions sont vérifiés. Localement, échec avec le header original puis
+succès avec le header corrigé; le build ROS/ARM64 reste à valider sur Qbo.
+Le build USB exclut les tests/lints upstream; ce test de régression est
+compilé et exécuté avant colcon. Aucune recompilation de qbo_vision
+nécessaire pour ce complément (scripts et documentation seulement).
+
+Dans un terminal Qbo, activer explicitement l'overlay après Qbo :
+
+```bash
+source /opt/ros/humble/setup.bash
+source ~/qbo_ws/install/setup.bash
+source ~/qbo_usb_cam_ws/install/local_setup.bash
+ros2 pkg prefix usb_cam
+```
+
+Le préfixe doit être ~/qbo_usb_cam_ws/install/usb_cam (version toujours
+0.8.1). En complément, vérifier que les bibliothèques liées sont aussi
+dans cet overlay :
+
+```bash
+PREFIX=$(ros2 pkg prefix usb_cam)
+ldd "$PREFIX/lib/usb_cam/usb_cam_node_exe" | grep usb_cam
+```
+
+En cas de doute, contrôler aussi ldd "$PREFIX/lib/libusb_cam_node.so".
+Ne pas ajouter automatiquement l'overlay à .bashrc ou au SBE.
+Retour arrière : arrêter le node et ouvrir un terminal neuf ne sourçant
+que Humble et Qbo; vérifier que ros2 pkg prefix usb_cam revient à
+/opt/ros/humble. Aucun package système n'a été remplacé.
+
+### Revalidation caméra et essais B/C
+
+Avec l'overlay actif, lancer le launch caméra habituel (30 Hz).
+Dans un autre terminal Qbo, exécuter :
+
+```bash
+python3 ~/qbo_ws/src/qbo_vision/tools/camera_stamp_probe.py
+```
+
+Le probe (QoS best effort, profondeur 1) ne consulte que les headers,
+mesure âge et intervalles de réception sur 10 s après la première image;
+aucune image stockée/publiée. Il échoue en cas d'image ancienne (>350 ms),
+future (<-50 ms), invalide, non monotone, de silence >=500 ms ou absence
+de données. L'objectif de confort est une médiane <=100 ms; le contrôle
+ne prétend pas mesurer la latence optique complète. Refaire après un
+redémarrage caméra, sans tracker/viewer, puis avec viewer local pour
+observer le décalage réel. Si besoin comparer à 20 Hz (configuration
+temporaire ros2 run, même résolution/calibration/format). Ne pas desserrer
+les seuils du tracker pour masquer un problème de capture.
+
+B : à 30 Hz, lancer le tracker sans remappings, start_enabled=true,
+publish_debug_image=false (follower et moteurs arrêtés). Contrôler
+/diagnostics et /qbo_face_tracking/face_observation : flux OK, compteurs
+acceptés croissants, source stamp/frame_id préservés, geometry SEARCH
+vide sans visage et TRACKING avec une cible visible. Laisser quelques
+secondes sans visage, puis visage immobile et déplacement modéré.
+Ne conserver aucune donnée biométrique.
+
+C : laisser le tracker et un echo de face_observation actifs; arrêter
+le node caméra (Ctrl-C), attendre 2 s, puis relancer avec le même overlay.
+Attendre diagnostic ERROR, événement observation invalide (state 0,
+header nul, géométrie vide), puis récupération et nouvelle acquisition
+sur images fraîches. Répéter une fois. Vérifier absence de mouvement
+(follower non lancé). Documenter l'âge et les rejets réels avant 2A.2.
