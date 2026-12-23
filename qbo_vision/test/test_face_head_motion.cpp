@@ -67,6 +67,20 @@ int main()
     r=axis.step(-.5,1.22,.07,.07);
     check(r.action==MotionAction::Move && r.position<1.22,"inward command allowed");
     axis.reset();
+    check(near(boundedHeadPosition(1.225,c),1.22),"upper hold clamped");
+    check(near(boundedHeadPosition(-1.225,c),-1.22),"lower hold clamped");
+    check(near(boundedHeadPosition(.25,c),.25),"inside hold unchanged");
+    check(!headFeedbackOutsideTolerance(1.225,c),"small encoder discrepancy permitted");
+    check(headFeedbackOutsideTolerance(1.24,c),"large discrepancy flagged");
+    r=axis.step(.2,1.225,.07,.07);
+    check(r.action==MotionAction::None && r.reason==MotionReason::Limit,"near outside no outward command");
+    r=axis.step(-.2,1.225,.07,.07);
+    check(r.action==MotionAction::Move && r.position<1.22,"near outside inward movement");
+    r=axis.step(-.2,1.4,.07,.07);
+    check(r.action==MotionAction::Hold && r.reason==MotionReason::Limit && near(r.position,1.22),"far outside releases owned goal at boundary");
+    r=axis.step(-.2,1.4,.07,.07);
+    check(r.action==MotionAction::None,"far outside no autonomous correction");
+    axis.reset();
     for(int i=0;i<20;++i) r=axis.step(1,0,.07,.07);
     check(r.action==MotionAction::Move && near(r.speed,c.max_speed),"saturation bound");
     r=axis.step(.1,1.21,.07,.07);
@@ -99,6 +113,10 @@ int main()
 
     AxisMotionConfig tilt=c; tilt.min_position=-.5; tilt.max_position=.3;
     HeadMotion head(c,tilt,15,.20);
+    check(near(head.panPosition(1.225),1.22) && near(head.tiltPosition(-.505),-.5),
+          "two axis hold uses configured limits");
+    check(head.tiltOutsideTolerance(-.68) && !head.tiltOutsideTolerance(-.505),
+          "tilt outside tolerance");
     auto h=head.update(10*S,S,.3,.3,0,0);
     check(h.due && !h.gap && h.pan.action==MotionAction::Move && h.tilt.action==MotionAction::Move,"first two axis tick");
     check(!head.update(10*S+32*M,S+32*M,.3,.3,0,0).due,"rate gate first interval");

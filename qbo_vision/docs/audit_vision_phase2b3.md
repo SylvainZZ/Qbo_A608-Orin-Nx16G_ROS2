@@ -211,3 +211,77 @@ planter. Ajouter snapshots face_tracker au même rapport pour
 corréler les deltas de pertes à ceux du follower. 14 tests Python
 autonomes. Validation Humble à reprendre; aucun changement au
 contrôle moteur, tracker ou SBE.
+
+## Mesures A1/A2 et B1/B2 — reprise corrective
+
+Probe Humble corrigé : 14/14 tests Jetson. Mesures de 30 s,
+455 retours articulaires chacune, âge médian 4.86–4.91 ms,
+aucun timeout joint. A1 fixe : 816 TRACKING sur 816, 74/74
+rechecks, 0 perte, 2 timeouts observation du follower sans
+timeout tracker. A2 mobile, caméra immobile : 851/857 TRACKING,
+72/74 rechecks, 2 pertes filtrées, 2 réacquisitions réservées.
+B1 caméra mobile : 636/869 TRACKING (73.2 %), 50/56 rechecks,
+6 pertes, 6 global_recheck_filtered, 3 réacquisitions réservées,
+3 expirations, 9 maintiens follower, 0 timeout et 0 gap de contrôle
+dans la fenêtre diagnostique; 228 messages Pan, aucun Tilt ni base.
+Pan -0.276..+0.271 rad, max demandé 0.202 rad/s, mesuré 0.232 rad/s.
+PASS contrat. B2 fixe après centrage : 847/847 TRACKING, 74/74,
+0 perte, 27 messages (23 Pan, 4 Tilt), erreur Pan finale -0.005605
+rad; opérateur confirme regard stable sans tremblement. FAIL contrat
+avec 1 goal hors fenêtre, axe/valeur non conservés par ancien probe.
+Tilt fin joint_limit et mesure -0.353 rad médiane, -0.358 min.
+La commande de maintien sur mesure hors limite est une cause probable,
+non prouvée par l'ancien rapport. Les valeurs de commandes observées et
+les deltas diag peuvent différer car fenêtres non parfaitement alignées.
+
+### Correction 1 : instrumentation YuNet uniquement
+
+Un compteur par premier motif de rejet, séparé pour chaque appel
+de recherche globale (yunet_search), confirmation globale de suivi
+(yunet_recheck) et local (yunet_local, récupération + confirmation).
+Clés *_calls, *_rows, *_accepted, *_rejected et *_reject_{layout,
+dimensions,bounds,confidence,aspect_ratio,edge_margin,distance,
+landmarks,other_geometry}. Une matrice vide compte un appel sans
+ligne, une matrice invalide compte ses lignes rejetées layout.
+Les appels qui lèvent une exception avant le retour du détecteur
+ne sont pas comptés. Les compteurs de lignes ne sont pas ceux des
+pertes de session : plusieurs rectangles peuvent être retournés.
+Les motifs correspondent au premier prédicat échoué, pas à tous les
+prédicats potentiellement faux. Aucun seuil, modèle, Haar, stratégie
+de confirmation, association ou réservation modifié.
+
+### Correction 2 : cohérence des consignes
+
+Tous les maintiens (centrage, inversion, gap, perte, disable,
+shutdown) sur axe possédé et feedback valide sont bornés aux mêmes
+limites que les consignes de suivi. Position à l'intérieur inchangée,
+sinon borne la plus proche, vitesse de maintien existante plafonnée
+par head_max_speed. Pas de retour au neutre. Un maintien borné peut
+néanmoins déplacer le servo vers cette borne : ce n'est pas un arrêt
+matériel ni une garantie de précision après quantification du driver.
+En cas de mesure à plus de 0.01 rad hors fenêtre, aucune nouvelle
+commande autonome de suivi sur cet axe. Si l'axe était possédé, un
+unique maintien à la borne est envoyé si feedback frais, puis
+propriété libérée. Nécessite intervention surveillée si pose très
+hors fenêtre; ne pas provoquer cette situation physiquement.
+Balayage (désactivé sur le banc) borné également et n'envoie pas de
+nouvelle commande sur un axe matériellement hors fenêtre.
+Head holds clamped, Head hold max adjustment rad, Head feedback
+outside tolerance ajoutés au diagnostic; WARN si suivi tête actif
+et feedback hors tolérance. Pas de modification des limites YAML.
+L'observateur conserve les anomalies outside_goals (axe, position,
+vitesse, stamp et dernier feedback observé); le contrat reste strict
+pour les commandes. La tolérance de mesure 0.01 rad n'étend pas le
+domaine des consignes.
+
+Validation locale : 7 exécutables C++ autonomes, 335 contrôles
+(314 précédents + 11 limites + 10 compteurs YuNet), UBSan; 15 tests
+Python. Le test ROS isolé étendu ajoute 6 contrôles (65 attendus).
+Le code ROS/OpenCV n'est pas compilé ici : vérifier sur Jetson.
+Reprendre d'abord le banc synthétique 2B.2 domaine 79 avec
+configuration normale et gains de test décrits en 2B.2 (aucun driver
+ni caméra actifs). Ensuite uniquement si concluant, redémarrer les
+nodes physiques domaine 80 selon cette procédure, même profil.
+Refaire B1 et B2; conserver les rapports JSON pour évaluer les
+deltas yunet_recheck_reject_* et les maintiens bornés. Ne passer
+aux essais verticaux qu'après analyse; aucun changement du SBE.

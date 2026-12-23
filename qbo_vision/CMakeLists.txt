@@ -73,6 +73,8 @@ ament_target_dependencies(face_tracker_node
   diagnostic_updater
 )
 
+target_compile_features(face_tracker_node PRIVATE cxx_std_17)
+
 target_include_directories(face_tracker_node PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include>
@@ -204,6 +206,10 @@ if(BUILD_TESTING)
   target_include_directories(test_face_head_motion PRIVATE include)
   target_compile_features(test_face_head_motion PRIVATE cxx_std_17)
   add_test(NAME test_face_head_motion COMMAND test_face_head_motion)
+  add_executable(test_face_detection_stats test/test_face_detection_stats.cpp)
+  target_include_directories(test_face_detection_stats PRIVATE include)
+  target_compile_features(test_face_detection_stats PRIVATE cxx_std_17)
+  add_test(NAME test_face_detection_stats COMMAND test_face_detection_stats)
   find_package(ament_lint_auto REQUIRED)
   # the following line skips the linter which checks for copyrights
   # comment the line when a copyright and license is added to all source files

@@ -7,6 +7,7 @@
 #include "face_track_motion.hpp"
 #include "face_target_association.hpp"
 #include "face_timing.hpp"
+#include "face_detection_stats.hpp"
 #include <sensor_msgs/msg/image.hpp>
 #include <sensor_msgs/msg/camera_info.hpp>
 
@@ -56,8 +57,8 @@ private:
         float score;
         std::vector<float> landmarks;
     };
-    std::vector<Detection> detectYuNetCandidates(const cv::Mat &frame, const cv::Rect &roi, bool local);
-    std::vector<Detection> detectCandidates(const cv::Mat &frame, bool allow_haar);
+    std::vector<Detection> detectYuNetCandidates(const cv::Mat &frame, const cv::Rect &roi, bool local, bool recheck=false);
+    std::vector<Detection> detectCandidates(const cv::Mat &frame, bool allow_haar, bool recheck=false);
     static std::vector<qbo_vision::FaceCandidate> associationCandidates(
         const std::vector<Detection> &detections);
 
@@ -131,6 +132,7 @@ private:
     uint64_t local_confirm_attempts_=0, local_confirm_successes_=0;
     uint64_t local_confirm_failures_=0, local_confirm_blocked_=0;
     std::string last_local_confirm_="None";
+    qbo_vision::DetectionStats yunet_search_stats_, yunet_recheck_stats_, yunet_local_stats_;
     qbo_vision::TimingStats callback_time_, kcf_time_, kcf_init_time_,
         global_detector_time_, local_detector_time_, debug_draw_time_,
         debug_publish_time_, observation_publish_time_;

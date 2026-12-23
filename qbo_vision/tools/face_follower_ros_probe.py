@@ -34,12 +34,14 @@ def main():
         ns = node.get_clock().now().nanoseconds + int(offset * 1e9)
         return Time(sec=ns // 10**9, nanosec=ns % 10**9)
 
+    joint_positions = [-0.1, 0.2]
+
     def joints(kind="complete"):
         m = JointState()
         m.header.stamp = stamp()
         m.header.frame_id = "head"
         m.name = ["head_tilt_joint", "head_pan_joint"]
-        m.position = [-0.1, 0.2]
+        m.position = list(joint_positions)
         if kind == "partial":
             m.name = ["head_pan_joint"]
             m.position = [0.2]
@@ -345,6 +347,44 @@ def main():
         pump(0.3)
         check(idle(), "motion test ends inhibited")
         print(f"PASS phase 2B.2: {count-before_motion} motion checks; {count} ROS checks total")
+        before_limits=count
+        # Both release paths use the configured command envelope, not the
+        # raw feedback when just outside it. Synthetic only, normal YAML.
+        capabilities(True, False)
+        establish()
+        joint_positions[:] = [-.505, 1.225]
+        pump(.06)
+        h=len(heads)
+        pump(.26, faces=True, center=(290., 210.))
+        def bounded_hold(m):
+            expected={"head_pan_joint":1.22,"head_tilt_joint":-.5}
+            return len(m.name)==2 and all(abs(p-expected[n])<1e-5 and abs(v-.2)<1e-5
+                for n,p,v in zip(m.name,m.position,m.velocity))
+        check(len(heads)==h+1 and bounded_hold(heads[-1]),
+              "centered hold clamps both axes")
+        joint_positions[:]=[-.1,.2]
+        establish()
+        joint_positions[:]=[-.505,1.225]
+        pump(.06)
+        h=len(heads)
+        obs(state=0)
+        pump(.12)
+        check(len(heads)==h+1 and bounded_hold(heads[-1]),
+              "invalidation hold clamps both axes")
+        h=len(heads)
+        pump(.15)
+        check(len(heads)==h,"bounded invalidation hold one-shot")
+        joint_positions[:]=[-.68,1.4]
+        h=len(heads)
+        pump(.30,faces=True,center=(400.,300.))
+        check(len(heads)==h,"far outside feedback does not start tracking")
+        joint_positions[:]=[-.1,.2]
+        establish()
+        check(bool(heads) and not is_hold(heads[-1]),"fresh in-window feedback permits tracking")
+        capabilities(False,False)
+        pump(.2)
+        check(idle(),"limit test ends inhibited")
+        print(f"PASS phase 2B.3: {count-before_limits} limit checks; {count} ROS checks total")
     finally:
         # Isolated graph only; no physical cleanup command.
         for sub in (head_sub, base_sub, status_sub, diag_sub):

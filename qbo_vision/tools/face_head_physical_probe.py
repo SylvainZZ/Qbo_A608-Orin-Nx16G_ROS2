@@ -52,6 +52,7 @@ class Bench:
         self.last_position = {}
         self.goal_delta = {n: [] for n in AXES}
         self.base_messages = 0
+        self.outside_goals = []
         self.last_feedback_stamp = None
         self.last_command_stamp = None
 
@@ -92,11 +93,14 @@ class Bench:
             self.commands[n].append(v)
             if not 0 < v <= MAX_SPEED+TOL:
                 self.errors["command speed outside bench"] += 1
-            # A hold can use measured position; still flag any outside bench
-            # envelope for manual investigation (do not claim a mechanical stop).
+            # Command envelope is strict even though encoder samples have
+            # a tolerance. Preserve evidence of every out-of-window goal.
             lo, hi = BOUNDS[n]
             if not lo-TOL <= p <= hi+TOL:
                 self.errors["goal outside bench"] += 1
+                self.outside_goals.append({"axis": n, "position_rad": p,
+                    "speed_rad_s": v, "source_stamp_s": stamp,
+                    "last_feedback_rad": self.last_position.get(n, (None, None))[0]})
             if n in self.last_position and arrival-self.last_position[n][1] <= 0.25:
                 self.goal_delta[n].append(abs(p-self.last_position[n][0]))
             else:
@@ -132,6 +136,7 @@ class Bench:
                 "command_interval_ms": summary([(b-a)*1000 for a,b in
                     zip(self.command_times, self.command_times[1:])]),
                 "tracker_states": dict(self.states), "axes": axes,
+                "outside_goals": self.outside_goals,
                 "errors": dict(errors), "pass_observed_contract": not errors}
 
 

@@ -48,6 +48,14 @@ class PhysicalProbeTests(unittest.TestCase):
         self.assertEqual(self.b.errors["command speed outside bench"], 1)
         self.assertEqual(self.b.errors["goal outside bench"], 1)
 
+    def test_outside_goal_evidence(self):
+        self.b.command([AXES[1]], [-0.353], [0.15], 10.91, 10.91, 0.91)
+        r = self.b.report(0, 1, "observe")
+        self.assertFalse(r["pass_observed_contract"])
+        self.assertEqual(r["outside_goals"], [{
+            "axis": AXES[1], "position_rad": -0.353, "speed_rad_s": 0.15,
+            "source_stamp_s": 10.91, "last_feedback_rad": -0.1}])
+
     def test_invalid_vectors(self):
         for names, p, v in (([AXES[0]], [0], [0]), (AXES, [0], []),
                             (AXES, [0, float("nan")], [])):

@@ -314,7 +314,7 @@ bool FaceTracker::detectFaceHaar(const cv::Mat &gray, cv::Rect &face)
 }
 
 std::vector<FaceTracker::Detection> FaceTracker::detectYuNetCandidates(
-    const cv::Mat &frame, const cv::Rect &roi, bool local)
+    const cv::Mat &frame, const cv::Rect &roi, bool local, bool recheck)
 {
     std::vector<Detection> result;
     total_faces_detected_=0;
@@ -326,23 +326,41 @@ std::vector<FaceTracker::Detection> FaceTracker::detectYuNetCandidates(
     yunet_->setInputSize(input.size());
     cv::Mat detections;
     yunet_->detect(input, detections);
+    auto &stats=local ? yunet_local_stats_ : (recheck ? yunet_recheck_stats_ : yunet_search_stats_);
+    stats.begin(detections.empty() ? 0 : std::max(0,detections.rows));
     if(detections.empty())
         return result;
     total_faces_detected_ = std::max(1, detections.rows);
-    if(detections.cols < 15 || detections.type() != CV_32FC1)
+    using Reject=qbo_vision::DetectionReject;
+    if(detections.cols < 15 || detections.type() != CV_32FC1) {
+        stats.reject(Reject::Layout,std::max(0,detections.rows));
         return result;
+    }
     for(int i=0; i<detections.rows; ++i)
     {
         const float x=detections.at<float>(i,0), y=detections.at<float>(i,1);
         const float w=detections.at<float>(i,2), h=detections.at<float>(i,3);
         const float score=detections.at<float>(i,14);
-        if(!qbo_vision::valid_box(x,y,w,h,input.cols,input.rows) ||
-           !std::isfinite(score) || score<yunet_score_threshold_ || score>1)
+        if(!qbo_vision::valid_box(x,y,w,h,input.cols,input.rows)) {
+            stats.reject(!std::isfinite(w) || !std::isfinite(h) || w<=0 || h<=0 ?
+                Reject::Dimensions : Reject::Bounds);
             continue;
+        }
+        if(!std::isfinite(score) || score<yunet_score_threshold_ || score>1) {
+            stats.reject(Reject::Confidence);
+            continue;
+        }
         cv::Rect box(bounded.x+int(std::round(x)), bounded.y+int(std::round(y)),
                      int(std::round(w)),int(std::round(h)));
-        if(box.width<40 || box.height<40 || !validateFaceRect(box,frame.size(),nullptr,nullptr,false))
+        if(box.width<40 || box.height<40) {
+            stats.reject(Reject::Dimensions);
             continue;
+        }
+        const char *why=nullptr;
+        if(!validateFaceRect(box,frame.size(),nullptr,&why,false)) {
+            stats.reject(qbo_vision::rectReject(why ? why : ""));
+            continue;
+        }
         std::vector<float> landmarks;
         for(int j=0; j<10; j+=2) {
             landmarks.push_back(detections.at<float>(i,4+j)+bounded.x);
@@ -353,15 +371,18 @@ std::vector<FaceTracker::Detection> FaceTracker::detectYuNetCandidates(
             valid=std::isfinite(landmarks[j]) && std::isfinite(landmarks[j+1]) &&
                 landmarks[j]>0 && landmarks[j]<frame.cols &&
                 landmarks[j+1]>0 && landmarks[j+1]<frame.rows;
-        if(valid) result.push_back({box,score,landmarks});
+        if(valid) {
+            result.push_back({box,score,landmarks});
+            ++stats.accepted;
+        } else stats.reject(Reject::Landmarks);
     }
     return result;
 }
 
 std::vector<FaceTracker::Detection> FaceTracker::detectCandidates(
-    const cv::Mat &frame, bool allow_haar)
+    const cv::Mat &frame, bool allow_haar, bool recheck)
 {
-    auto result=detectYuNetCandidates(frame,cv::Rect(0,0,frame.cols,frame.rows),false);
+    auto result=detectYuNetCandidates(frame,cv::Rect(0,0,frame.cols,frame.rows),false,recheck);
     last_global_candidates_=result.size();
     if(result.size()>1) ++multi_face_frames_;
     if(result.empty() && allow_haar && use_haar_fallback_) {
@@ -498,7 +519,7 @@ void FaceTracker::confirmTarget(const cv::Mat &frame, int64_t stamp, cv::Rect &m
     cadence_.mark(stamp);
     ++rechecks_;
     ++association_checks_;
-    auto detections=detectCandidates(frame,!use_yunet_);
+    auto detections=detectCandidates(frame,!use_yunet_,true);
     const auto candidates=associationCandidates(detections);
     const int global_raw=total_faces_detected_;
     const auto prediction=motion_.predict(stamp);
@@ -782,6 +803,18 @@ void FaceTracker::publishDiagnostics()
     add("local_confirm_failures",std::to_string(local_confirm_failures_));
     add("local_confirm_blocked",std::to_string(local_confirm_blocked_));
     add("last_local_confirm",last_local_confirm_);
+    const auto detector_stats=[&](const std::string &prefix,const qbo_vision::DetectionStats &stats) {
+        add(prefix+"_calls",std::to_string(stats.calls));
+        add(prefix+"_rows",std::to_string(stats.rows));
+        add(prefix+"_accepted",std::to_string(stats.accepted));
+        add(prefix+"_rejected",std::to_string(stats.rejectedRows()));
+        for(size_t i=0;i<stats.rejected.size();++i)
+            add(prefix+"_reject_"+std::string(qbo_vision::detection_reject_names[i]),
+                std::to_string(stats.rejected[i]));
+    };
+    detector_stats("yunet_search",yunet_search_stats_);
+    detector_stats("yunet_recheck",yunet_recheck_stats_);
+    detector_stats("yunet_local",yunet_local_stats_);
     const auto timing = [&](const std::string &key,const qbo_vision::TimingStats &s) {
         add(key+"_count",std::to_string(s.count));
         add(key+"_sum_ms",std::to_string(s.sum_ms));

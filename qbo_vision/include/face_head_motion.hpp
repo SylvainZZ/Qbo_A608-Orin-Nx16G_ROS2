@@ -27,6 +27,18 @@ struct AxisMotionConfig
             min_position<max_position;
     }
 };
+// Only a small encoder/settling discrepancy is admitted for a new
+// tracking goal; it never expands the command envelope.
+inline constexpr double head_feedback_limit_tolerance_rad=0.01;
+inline double boundedHeadPosition(double position,const AxisMotionConfig &cfg)
+{
+    return std::clamp(position,cfg.min_position,cfg.max_position);
+}
+inline bool headFeedbackOutsideTolerance(double position,const AxisMotionConfig &cfg)
+{
+    return !std::isfinite(position) ||
+        std::abs(position-boundedHeadPosition(position,cfg))>head_feedback_limit_tolerance_rad;
+}
 enum class MotionAction { None, Move, Hold };
 enum class MotionReason { Idle, Approach, Centered, Reversal, Limit, Brake, TimingGap };
 inline const char* motionReason(MotionReason r)
@@ -63,14 +75,20 @@ public:
     {
         const bool was_moving=moving_;
         reset();
-        return {was_moving?MotionAction::Hold:MotionAction::None,reason,position,0,error};
+        return {was_moving?MotionAction::Hold:MotionAction::None,reason,boundedPosition(position),0,error};
     }
+    double boundedPosition(double p) const { return boundedHeadPosition(p,cfg_); }
+    bool outsideTolerance(double p) const { return headFeedbackOutsideTolerance(p,cfg_); }
     AxisMotionStep step(double error,double measured,double source_dt,double command_dt)
     {
         if(!std::isfinite(error) || !std::isfinite(measured) ||
            !std::isfinite(source_dt) || !std::isfinite(command_dt) ||
            source_dt<=0 || source_dt>0.25 || command_dt<=0 || command_dt>0.25)
             return release(MotionReason::TimingGap,measured,error);
+        // A materially out-of-window measured pose requires supervised
+        // recovery, not an automatically generated tracking movement.
+        if(outsideTolerance(measured))
+            return release(MotionReason::Limit,measured,error);
         const double magnitude=std::abs(error);
         const int direction=error>0?1:-1;
         if(magnitude<=cfg_.exit || (!moving_ && magnitude<cfg_.enter))
@@ -140,6 +158,10 @@ public:
     {
         pan_.reset(); tilt_.reset(); seen_=false; source_=steady_=0;
     }
+    double panPosition(double p) const { return pan_.boundedPosition(p); }
+    double tiltPosition(double p) const { return tilt_.boundedPosition(p); }
+    bool panOutsideTolerance(double p) const { return pan_.outsideTolerance(p); }
+    bool tiltOutsideTolerance(double p) const { return tilt_.outsideTolerance(p); }
     // Inputs already passed the follower's validity and freshness contract.
     // Only NEW observations drive the controller; never replay a cached pose.
     HeadMotionStep update(int64_t source,int64_t steady,double pan_error,double tilt_error,

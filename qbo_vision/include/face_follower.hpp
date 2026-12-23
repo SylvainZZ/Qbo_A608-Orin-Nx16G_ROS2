@@ -36,6 +36,7 @@ private:
     void clearFace();
     void invalidate(const char* reason);
     void stopHead();
+    double holdPosition(bool pan,double measured);
     void stopBase();
     void sendHead(double pan, double tilt, double pan_speed, double tilt_speed);
     void sendBase(double angular);
@@ -74,6 +75,8 @@ private:
     double search_min_pan_,search_max_pan_,search_pan_vel_;
     double search_min_tilt_,search_max_tilt_,search_tilt_vel_,scan_interval_;
     double hold_speed_, max_head_speed_;
+    uint64_t clamped_holds_=0;
+    double max_hold_adjustment_=0;
     int64_t last_scan_ns_=0;
     double last_pan_=0,last_tilt_=0;
     std::mt19937 rng_{std::random_device{}()};

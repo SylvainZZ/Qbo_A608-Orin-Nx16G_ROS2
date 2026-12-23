@@ -280,6 +280,21 @@ void FaceFollower::watchdog()
     publishStatus();
 }
 
+double FaceFollower::holdPosition(bool pan,double measured)
+{
+    const double goal=pan?head_motion_->panPosition(measured):head_motion_->tiltPosition(measured);
+    const double adjustment=std::abs(goal-measured);
+    if(adjustment>0) {
+        ++clamped_holds_;
+        max_hold_adjustment_=std::max(max_hold_adjustment_,adjustment);
+        // Nearest permitted goal, never a neutral/home command. When outside
+        // the window it is a bounded recovery request, not a physical stop.
+        if(adjustment>qbo_vision::head_feedback_limit_tolerance_rad)
+            RCLCPP_WARN(get_logger(),"Owned %s outside head window; hold limited to nearest boundary (%.3f rad)",
+                pan?"pan":"tilt",goal);
+    }
+    return goal;
+}
 void FaceFollower::stopHead()
 {
     if(!pan_owned_ && !tilt_owned_) return;
@@ -291,12 +306,12 @@ void FaceFollower::stopHead()
         const auto speed=std::min(hold_speed_,max_head_speed_);
         if(pan_owned_) {
             hold.name.push_back("head_pan_joint");
-            hold.position.push_back(head_.pan);
+            hold.position.push_back(holdPosition(true,head_.pan));
             hold.velocity.push_back(speed);
         }
         if(tilt_owned_) {
             hold.name.push_back("head_tilt_joint");
-            hold.position.push_back(head_.tilt);
+            hold.position.push_back(holdPosition(false,head_.tilt));
             hold.velocity.push_back(speed);
         }
         joint_pub_->publish(hold);
@@ -321,15 +336,15 @@ void FaceFollower::sendHead(double pan,double tilt,double pan_speed,double tilt_
        !std::isfinite(pan_speed) || !std::isfinite(tilt_speed)) return;
     sensor_msgs::msg::JointState cmd;
     cmd.header.stamp=now();
-    if(pan_speed>0) {
+    if(pan_speed>0 && !head_motion_->panOutsideTolerance(head_.pan)) {
         cmd.name.push_back("head_pan_joint");
-        cmd.position.push_back(pan);
+        cmd.position.push_back(head_motion_->panPosition(pan));
         cmd.velocity.push_back(std::min(pan_speed,max_head_speed_));
         pan_owned_=true;
     }
-    if(tilt_speed>0) {
+    if(tilt_speed>0 && !head_motion_->tiltOutsideTolerance(head_.tilt)) {
         cmd.name.push_back("head_tilt_joint");
-        cmd.position.push_back(tilt);
+        cmd.position.push_back(head_motion_->tiltPosition(tilt));
         cmd.velocity.push_back(std::min(tilt_speed,max_head_speed_));
         tilt_owned_=true;
     }
@@ -365,7 +380,7 @@ void FaceFollower::applyHeadMotion(const qbo_vision::HeadMotionStep& step)
     sensor_msgs::msg::JointState cmd;
     cmd.header.stamp=now();
     bool moved=false,held=false;
-    const auto axis=[&](const char* name,const qbo_vision::AxisMotionStep& a,double measured,bool& owned) {
+    const auto axis=[&](const char* name,const qbo_vision::AxisMotionStep& a,double measured,bool& owned,bool pan) {
         if(a.action==qbo_vision::MotionAction::Move) {
             cmd.name.push_back(name);
             cmd.position.push_back(a.position);
@@ -374,14 +389,14 @@ void FaceFollower::applyHeadMotion(const qbo_vision::HeadMotionStep& step)
         } else if(a.action==qbo_vision::MotionAction::Hold && owned) {
             // A speed of zero would not release a prior Dynamixel goal.
             cmd.name.push_back(name);
-            cmd.position.push_back(measured);
+            cmd.position.push_back(holdPosition(pan,measured));
             cmd.velocity.push_back(std::min(hold_speed_,max_head_speed_));
             owned=false; held=true;
             ++motion_axis_holds_;
         }
     };
-    axis("head_pan_joint",step.pan,head_.pan,pan_owned_);
-    axis("head_tilt_joint",step.tilt,head_.tilt,tilt_owned_);
+    axis("head_pan_joint",step.pan,head_.pan,pan_owned_,true);
+    axis("head_tilt_joint",step.tilt,head_.tilt,tilt_owned_,false);
     // One JointState for simultaneous move/hold: depth-1 publisher cannot
     // overwrite a separate hold message for the other axis in this tick.
     if(!cmd.name.empty()) {
@@ -487,6 +502,12 @@ void FaceFollower::publishDiagnostics()
         ((head_enabled_ || base_enabled_) ? diagnostic_msgs::msg::DiagnosticStatus::WARN :
          diagnostic_msgs::msg::DiagnosticStatus::OK);
     s.message=ready ? "Inputs valid" : "Movement inhibited or waiting for inputs";
+    const bool outside=jointsReady() && (head_motion_->panOutsideTolerance(head_.pan) ||
+        head_motion_->tiltOutsideTolerance(head_.tilt));
+    if(outside && head_enabled_) {
+        s.level=diagnostic_msgs::msg::DiagnosticStatus::WARN;
+        s.message="Head feedback outside motion window";
+    }
     const auto add=[&](const std::string& key,const std::string& value) {
         diagnostic_msgs::msg::KeyValue kv; kv.key=key; kv.value=value; s.values.push_back(kv);
     };
@@ -511,6 +532,9 @@ void FaceFollower::publishDiagnostics()
     add("Base commands",std::to_string(base_commands_));
     add("Head holds",std::to_string(head_holds_));
     add("Head holds unavailable",std::to_string(holds_unavailable_));
+    add("Head holds clamped",std::to_string(clamped_holds_));
+    add("Head hold max adjustment rad",std::to_string(max_hold_adjustment_));
+    add("Head feedback outside tolerance",jointsReady()?(outside?"true":"false"):"n/a");
     add("Base stops",std::to_string(base_stops_));
     add("Pan Kp",std::to_string(kp_u_));
     add("Tilt Kp",std::to_string(kp_v_));
