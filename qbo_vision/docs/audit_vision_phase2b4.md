@@ -297,3 +297,47 @@ temps de reprise visible, stabilité et ressenti. Pas de CAD ou
 mesure de latence mécanique indirectement déduite des stamps.
 Rapport candidat et appréciation de l'opérateur attendus avant
 activation du nouveau comportement dans la configuration normale.
+
+## Résultat E candidat et validation 2B.4B — 23 décembre 2026
+
+Référence 1526ea8. Jetson : 7/7 C++, 20/20 Python, 71/71 ROS,
+confirmés. Rapport candidat 40.037 s, complet : 909 observations
+TRACKING vs 851, aucune perte ni nouveau timeout observation/joint.
+98/98 confirmations globales, 606 feedbacks. 399 messages tête
+vs 264 (301 Pan, 304 Tilt, 206 combinés), aucune commande base,
+aucune violation de l'enveloppe de consignes/positions. Pan
+[-0.470421,0.240324] rad, Tilt [-0.439741,-0.040906] rad.
+Gaps de contrôle 16 -> 0; holds 19 -> 12 (-37 %);
+holds individuels 24 -> 13 (-46 %). 17 rebases, 80 goals
+stabilisés, 1 limitation dérivée durant le snapshot. Le flux
+caméra était aussi plus régulier : 11 -> 0 gaps d'arrivée
+>200 ms, 5 -> 0 gaps source. Ne pas attribuer toute l'amélioration
+à la loi de commande. Âge observation médian 71.86 ->70.19 ms,
+intervalle de commande médian sur stamps 83.74 ->82.73 ms.
+Amplitude Pan 0.49599 ->0.71074 rad, Tilt 0.19942 ->0.39884 rad.
+Opérateur : mieux visuellement; perte du suivi lors de mouvements
+rapides en dehors de l'enregistrement. Pas de preuve de latence
+mécanique ni de centrage final (toujours en mouvement au snapshot).
+
+Pan WARN final High position error -29 ticks (~0.148 rad);
+Moving true, aucun défaut de commande/registre. Tilt OK (-17
+ticks), tensions 9.1/9.2 V, températures 35/34 °C. Maxima
+consignes Pan 0.30, Tilt 0.18412 rad/s; retours 0.37196 et
+0.32547 rad/s, 7/2 échantillons >0.30. Le driver utilise la
+même unité 0.111 rpm/count en lecture et écriture; la consigne
+est arrondie vers le bas (0.30 -> 25 counts), sans preuve
+d'une erreur d'unité. Analyse par déplacement/temps sur
+fenêtres non chevauchantes 200–350 ms : max Pan/Tilt
+0.29712/0.15760 rad/s (161 fenêtres par axe), aucun maximum
+moyen >0.30. Référence 0.19015/0.11405. Ces fenêtres lissent
+les pointes et ne prouvent pas qu'aucun dépassement instantané
+n'a eu lieu. 16 consignes Pan >=95 % du plafond et aucune
+Tilt; 54 feedbacks Tilt à <=0.05 rad d'une borne (Pan 0).
+La proximité d'une limite peut également expliquer un
+décrochage vertical; ne pas augmenter la fenêtre.
+
+Validation 2B.4B de la fluidité fonctionnelle avec réserves
+sur suivi rapide, warning Pan en mouvement et vitesses
+instantanées remontées. Conservation du profil candidat.
+Voir [2B.4C](audit_vision_phase2b4c.md). Aucun changement
+production ou merge avant décision.

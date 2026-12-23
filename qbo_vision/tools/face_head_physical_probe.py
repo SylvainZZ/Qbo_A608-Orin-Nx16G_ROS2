@@ -8,6 +8,8 @@ import statistics
 import sys
 import time
 
+from face_head_dynamic_analysis import calibration, optical_errors, dynamic_summary
+
 AXES = ("head_pan_joint", "head_tilt_joint")
 BOUNDS = dict(zip(AXES, ((-0.70, 0.70), (-0.35, 0.25))))
 MAX_SPEED = 0.30
@@ -98,12 +100,15 @@ def sample(name, position, velocity, complete):
 
 
 class Bench:
-    def __init__(self, bounds=None, max_speed=MAX_SPEED, trace=False):
+    def __init__(self, bounds=None, max_speed=MAX_SPEED, trace=False, dynamic=False):
         self.bounds = dict(BOUNDS if bounds is None else bounds)
         self.max_speed = max_speed
-        self.trace_enabled = trace
+        self.trace_enabled = trace or dynamic
+        self.dynamic_enabled = dynamic
         self.trace_start = None
         self.traces = {k: [] for k in ("feedback", "command", "observation")}
+        if dynamic:
+            self.traces.update(follower=[], diagnostic=[])
         self.trace_dropped = collections.Counter()
         self.command_stamps = []
         self.combined_messages = 0
@@ -133,11 +138,12 @@ class Bench:
             return
         rows.append({"t_s": arrival-self.trace_start, "stamp_s": stamp, **data})
 
-    def observation(self, state, stamp, now, arrival, center=None):
+    def observation(self, state, stamp, now, arrival, center=None, optical_error=None):
         self.states[state] += 1
         # Geometry only, no images, landmark arrays or identity/track IDs.
+        extra = {"optical_error_rad": optical_error} if self.dynamic_enabled else {}
         self.record("observation", arrival, stamp, state=state,
-                    age_ms=(now-stamp)*1000, center_normalized=center)
+                    age_ms=(now-stamp)*1000, center_normalized=center, **extra)
 
     def feedback(self, name, position, velocity, stamp, now, arrival):
         try:
@@ -237,6 +243,9 @@ class Bench:
         if self.trace_enabled:
             result["trace"] = {**self.traces, "dropped": dict(self.trace_dropped),
                                "complete": not self.trace_dropped}
+        if self.dynamic_enabled:
+            result["dynamic"] = dynamic_summary(result["trace"], self.max_speed,
+                                                self.bounds, end-start)
         return result
 
 
@@ -246,31 +255,50 @@ def main():
     parser.add_argument("--mode", choices=("idle", "tracking", "observe"), default="observe")
     parser.add_argument("--profile", help="explicit physical-bench ROS YAML; checked against running follower")
     parser.add_argument("--trace", action="store_true", help="bounded timestamped geometry and joint samples")
+    parser.add_argument("--dynamic", action="store_true",
+                        help="additional passive optical, follower and diagnostic timeline")
     args = parser.parse_args()
+    if args.dynamic and (not args.profile or args.mode != "tracking"):
+        parser.error("--dynamic requires --profile and --mode tracking")
     expected, bounds = {}, BOUNDS
     if args.profile:
         try:
             expected, bounds = load_profile(args.profile)
         except (OSError, ValueError, ImportError) as exc:
             parser.error(str(exc))
+    if args.dynamic and expected.get("head_fluidity_enabled") is not True:
+        parser.error("--dynamic requires the validated fluidity candidate profile")
     max_speed = expected.get("head_max_speed", MAX_SPEED)
     if not 1 <= args.seconds <= 120:
         parser.error("seconds must be 1..120")
     import rclpy
     from rclpy.node import Node
     from rclpy.qos import QoSProfile, ReliabilityPolicy
-    from sensor_msgs.msg import JointState
+    from sensor_msgs.msg import JointState, CameraInfo
     from geometry_msgs.msg import Twist
-    from qbo_msgs.msg import FaceObservation
+    from qbo_msgs.msg import FaceObservation, FollowerStatus
     from diagnostic_msgs.msg import DiagnosticArray
 
     rclpy.init()
     node = Node("qbo_head_physical_probe")
-    bench = Bench(bounds, max_speed, args.trace)
+    bench = Bench(bounds, max_speed, args.trace, args.dynamic)
     warmup = Bench(bounds, max_speed)
     latest_diag = {}
     first_diag = {}
     active = False
+    camera_calibration = None
+
+    def camera(msg):
+        nonlocal camera_calibration
+        camera_calibration = calibration(msg.header.frame_id, msg.width, msg.height, msg.p)
+
+    def follower(msg):
+        if active and args.dynamic:
+            bench.record("follower", time.monotonic(),
+                         msg.header.stamp.sec+msg.header.stamp.nanosec/1e9,
+                         state=int(msg.tracking_state),
+                         head_enabled=bool(msg.head_movement_enabled),
+                         base_enabled=bool(msg.base_rotation_enabled))
 
     def joint(msg, command=False):
         if not active and command:
@@ -294,7 +322,11 @@ def main():
                     center = [x, y]
             bench.observation(msg.tracking_state,
                               msg.header.stamp.sec+msg.header.stamp.nanosec/1e9,
-                              node.get_clock().now().nanoseconds/1e9, time.monotonic(), center)
+                              node.get_clock().now().nanoseconds/1e9, time.monotonic(), center,
+                              optical_errors(camera_calibration, msg.header.frame_id,
+                                             msg.image_width, msg.image_height,
+                                             msg.center_x, msg.center_y)
+                              if args.dynamic and msg.tracking_state == 3 else None)
 
     def diag(msg):
         for s in msg.status:
@@ -309,6 +341,21 @@ def main():
                 latest_diag[s.name] = record
                 if active:
                     first_diag.setdefault(s.name, record)
+                    if args.dynamic:
+                        # Keep only useful engineering evidence, no identity or images.
+                        keys = ("Reason", "State", "Pan control", "Tilt control",
+                                "Pan error rad", "Tilt error rad", "Pan requested speed",
+                                "Tilt requested speed", "Head control gaps",
+                                "tracking_state", "last_track_loss_reason", "tracking_losses",
+                                "loss_kcf_update", "loss_recheck", "stream_timeouts",
+                                "Position Error", "Moving", "Torque Enabled",
+                                "Speed Feedback", "Register Read Errors", "Last Command Error",
+                                "Command Fault Latched")
+                        bench.record("diagnostic", time.monotonic(),
+                                     msg.header.stamp.sec+msg.header.stamp.nanosec/1e9,
+                                     name=s.name, level=level, message=s.message,
+                                     values={k: record["values"][k] for k in keys
+                                             if k in record["values"]})
 
     qos = QoSProfile(depth=30, reliability=ReliabilityPolicy.BEST_EFFORT)
     reliable = QoSProfile(depth=30, reliability=ReliabilityPolicy.RELIABLE)
@@ -320,6 +367,9 @@ def main():
     node.create_subscription(Twist, base_topic, base, reliable)
     node.create_subscription(FaceObservation, "/qbo_face_tracking/face_observation", face, reliable)
     node.create_subscription(DiagnosticArray, "/diagnostics", diag, qos)
+    if args.dynamic:
+        node.create_subscription(CameraInfo, "/camera_left/camera_info", camera, qos)
+        node.create_subscription(FollowerStatus, "/qbo_face_following/status", follower, qos)
 
     def graph():
         return {topic: [e.node_name for e in node.get_publishers_info_by_topic(topic)]
@@ -348,6 +398,20 @@ def main():
                               "expected": expected,
                               "diagnostics": first_diag.get("face_follower")}, indent=2))
             return 1
+        if args.dynamic:
+            follower_values = first_diag.get("face_follower", {}).get("values", {})
+            required_ready = {"Head enabled": "true", "Base enabled": "false",
+                              "Search enabled": "false", "Calibration valid": "true",
+                              "Joint feedback fresh": "true", "Observation fresh": "true"}
+            motor_ok = all(first_diag.get("qbo_dynamixel: "+axis, {}).get("level") == 0
+                           for axis in AXES)
+            if (camera_calibration is None or not motor_ok or
+                    first_diag.get("face_tracker", {}).get("level") != 0 or
+                    first_diag.get("face_follower", {}).get("level") != 0 or
+                    not all(follower_values.get(k) == v for k,v in required_ready.items())):
+                print(json.dumps({"error": "dynamic bench not ready; disable movement and inspect",
+                                  "diagnostics": first_diag}, indent=2))
+                return 1
         bench.last_position = dict(warmup.last_position)
         if warmup.errors["invalid diagnostic level"]:
             bench.errors["invalid diagnostic level"] += warmup.errors["invalid diagnostic level"]
@@ -372,6 +436,17 @@ def main():
             if args.mode == "idle" and follower.get("Head enabled") != "false":
                 bench.errors["idle mode head not disabled"] += 1
         result = bench.report(start, end, args.mode)
+        if args.dynamic:
+            # Distinguish incomplete diagnostic evidence from a movement
+            # contract failure. Never treat missing data as zero faults.
+            d = result["dynamic"]
+            d["required_evidence_observed"] = bool(d["trace_complete"] and d["follower_samples"]
+                                          and {"face_tracker", "face_follower",
+                                               "qbo_dynamixel: head_pan_joint",
+                                               "qbo_dynamixel: head_tilt_joint"}.issubset(d["diagnostic_sources"])
+                                          and all(a["optical_error_abs_rad"]["count"] ==
+                                                  d["tracking_observations"] > 0
+                                                  for a in d["axes"].values()))
         result.update(graph_start=initial_graph, graph_end=final_graph,
                       diagnostics_start=first_diag, diagnostics_end=latest_diag)
         print(json.dumps(result, indent=2, allow_nan=False))
