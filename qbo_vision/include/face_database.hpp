@@ -2,6 +2,7 @@
 #define QBO_FACE_DATABASE_HPP
 
 #include <string>
+#include "face_private_storage.hpp"
 #include <vector>
 #include <opencv2/opencv.hpp>
 #include <rclcpp/rclcpp.hpp>
@@ -15,6 +16,8 @@ struct FaceEntry
 class FaceDatabase
 {
 public:
+    explicit FaceDatabase(std::filesystem::path user_home = qbo_private::home())
+        : user_home_(std::move(user_home)) {}
     bool load(const std::string & path, rclcpp::Logger logger);
 
     bool savePerson(
@@ -36,9 +39,11 @@ public:
         const cv::Mat & embedding);
 
     std::vector<std::string> getPersonNames() const;
+    size_t embeddingCount() const { return database_.size(); }
 
 private:
 
+    std::filesystem::path user_home_;
     std::vector<FaceEntry> database_;
 
     float cosineSimilarity(

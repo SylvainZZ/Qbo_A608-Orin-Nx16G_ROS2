@@ -91,7 +91,8 @@ private:
     rclcpp::Service<qbo_msgs::srv::RemovePerson>::SharedPtr remove_person_service_;
 
     std::string db_path_;
-    std::string db_path;
+    bool storage_ready_{false};
+    bool privateStorageReady();
 
     std::unordered_map<uint32_t, std::deque<std::string>> identity_history_;
 

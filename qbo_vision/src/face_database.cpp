@@ -1,362 +1,236 @@
-
 #include "face_database.hpp"
+#include "face_private_storage.hpp"
 #include <yaml-cpp/yaml.h>
 #include <fstream>
 #include <filesystem>
-#include <chrono>
 #include <unordered_set>
+#include <stdexcept>
+#include <sstream>
+#include <cstdlib>
+#include <cmath>
+#include <algorithm>
 
-float FaceDatabase::cosineSimilarity(
-    const cv::Mat & a,
-    const cv::Mat & b)
+namespace {
+namespace fs = std::filesystem;
+using namespace qbo_private;
+
+struct Loaded {
+    YAML::Node manifest;
+    std::vector<FaceEntry> entries;
+};
+
+void require(bool condition)
+{
+    if (!condition) throw std::runtime_error("Private database validation failed");
+}
+
+fs::path checked_path(const std::string &directory, const fs::path &user_home)
+{
+    require(!directory.empty());
+    const auto p = resolve(directory, user_home, "faces");
+    require(database_layout(p));
+    return p;
+}
+
+bool valid_embedding(const cv::Mat &m)
+{
+    return m.rows == 1 && m.cols == 128 && m.type() == CV_32F &&
+        m.isContinuous() && cv::checkRange(m) && std::isfinite(cv::norm(m)) &&
+        cv::norm(m) > 0;
+}
+
+Loaded read_database(const fs::path &p)
+{
+    Loaded data;
+    const auto manifest = p / "persons.yaml";
+    if (absent(manifest)) {
+        data.manifest["persons"] = YAML::Node(YAML::NodeType::Sequence);
+        return data;
+    }
+    require(private_file(manifest));
+    data.manifest = YAML::LoadFile(manifest.string());
+    const auto persons = data.manifest["persons"];
+    require(persons.IsSequence());
+    std::unordered_set<std::string> files, names;
+    for (const auto &person : persons) {
+        const auto name = person["name"].as<std::string>();
+        require(identity(name) && names.insert(name).second);
+        const auto embeddings = person["embeddings"];
+        require(embeddings.IsSequence() && embeddings.size() > 0);
+        require(private_dir(p / "embeddings"));
+        for (const auto &entry : embeddings) {
+            const auto filename = entry.as<std::string>();
+            require(component(filename) && fs::path(filename).extension() == ".bin" &&
+                    files.insert(filename).second);
+            const auto path = p / "embeddings" / filename;
+            require(private_file(path) && fs::file_size(path) == 128 * sizeof(float));
+            std::ifstream in(path, std::ios::binary);
+            cv::Mat m(1, 128, CV_32F);
+            require(bool(in.read(reinterpret_cast<char *>(m.data), 128 * sizeof(float))));
+            require(valid_embedding(m));
+            data.entries.push_back({name, m});
+        }
+    }
+    return data;
+}
+
+fs::path write_temp(const fs::path &dir, const std::string &pattern,
+                    const char *bytes, size_t count, int suffix)
+{
+    std::string filename = (dir / pattern).string();
+    const int fd = mkstemps(filename.data(), suffix);
+    require(fd >= 0);
+    bool ok = fchmod(fd, 0600) == 0;
+    while (ok && count) {
+        const auto n = write(fd, bytes, count);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) { ok = false; break; }
+        bytes += n;
+        count -= static_cast<size_t>(n);
+    }
+    if (ok) ok = fsync(fd) == 0;
+    if (close(fd) != 0) ok = false;
+    if (!ok) {
+        unlink(filename.c_str());
+        require(false);
+    }
+    return filename;
+}
+
+void write_manifest(const fs::path &p, const YAML::Node &manifest)
+{
+    std::ostringstream stream;
+    stream << manifest;
+    const auto contents = stream.str();
+    const auto tmp = write_temp(p, ".manifest-XXXXXX", contents.data(), contents.size(), 0);
+    try {
+        require(database_layout(p));
+        fs::rename(tmp, p / "persons.yaml");
+    } catch (...) {
+        std::error_code ec;
+        fs::remove(tmp, ec);
+        throw;
+    }
+}
+}
+
+float FaceDatabase::cosineSimilarity(const cv::Mat &a, const cv::Mat &b)
 {
     return a.dot(b) / (cv::norm(a) * cv::norm(b));
 }
 
-std::pair<std::string,float> FaceDatabase::match(
-    const cv::Mat & embedding)
+std::pair<std::string,float> FaceDatabase::match(const cv::Mat &embedding)
 {
-    if(database_.empty())
-        return {"unknown", 0.0f};
-
+    if (!valid_embedding(embedding)) return {"unknown", 0.0f};
     float best_score = 0.0f;
     std::string best_name = "unknown";
-
-    for(const auto & e : database_)
-    {
-        float score = cosineSimilarity(embedding, e.embedding);
-
-        if(score > best_score)
-        {
+    for (const auto &e : database_) {
+        const float score = cosineSimilarity(embedding, e.embedding);
+        if (score > best_score) {
             best_score = score;
             best_name = e.name;
         }
     }
-
     return {best_name, best_score};
 }
 
-
-bool FaceDatabase::addPerson(
-    const std::string & name,
-    const cv::Mat & embedding)
+bool FaceDatabase::addPerson(const std::string &name, const cv::Mat &embedding)
 {
-    if(embedding.empty())
-        return false;
-
-    FaceEntry entry;
-    entry.name = name;
-    entry.embedding = embedding.clone();
-    database_.push_back(entry);
-
+    if (!identity(name) || !valid_embedding(embedding)) return false;
+    database_.push_back({name, embedding.clone()});
     return true;
 }
 
-bool FaceDatabase::removePerson(
-    const std::string & name,
-    const std::string & directory,
-    rclcpp::Logger logger)
+bool FaceDatabase::load(const std::string &directory, rclcpp::Logger logger)
 {
-    if(name.empty())
-    {
-        RCLCPP_ERROR(logger, "Person name cannot be empty");
-        return false;
-    }
-
-    // Remove from in-memory database
-    auto it = database_.begin();
-    int removed_count = 0;
-    while(it != database_.end())
-    {
-        if(it->name == name)
-        {
-            it = database_.erase(it);
-            removed_count++;
-        }
-        else
-        {
-            ++it;
-        }
-    }
-
-    if(removed_count == 0)
-    {
-        RCLCPP_WARN(logger, "Person '%s' not found in database", name.c_str());
-        return false;
-    }
-
-    RCLCPP_INFO(logger, "Removed %d embeddings from memory for person: %s", removed_count, name.c_str());
-
-    // Update persons.yaml
-    std::string yaml_file = directory + "/persons.yaml";
-    std::vector<std::string> files_to_delete;
-
-    try
-    {
-        if(!std::filesystem::exists(yaml_file))
-        {
-            RCLCPP_WARN(logger, "persons.yaml not found, memory cleared but no files to delete");
-            return true;
-        }
-
-        YAML::Node config = YAML::LoadFile(yaml_file);
-
-        if(!config["persons"])
-        {
-            RCLCPP_WARN(logger, "No persons in YAML file");
-            return true;
-        }
-
-        // Find and collect embedding files to delete
-        YAML::Node new_persons;
-        for(const auto & person : config["persons"])
-        {
-            if(!person["name"])
-                continue;
-
-            std::string person_name = person["name"].as<std::string>();
-
-            if(person_name == name)
-            {
-                // Collect embedding files for deletion
-                if(person["embeddings"])
-                {
-                    for(const auto & emb : person["embeddings"])
-                    {
-                        files_to_delete.push_back(emb.as<std::string>());
-                    }
-                }
-            }
-            else
-            {
-                // Keep other persons
-                new_persons.push_back(person);
-            }
-        }
-
-        // Update YAML file
-        config["persons"] = new_persons;
-
-        std::ofstream fout(yaml_file);
-        if(!fout.is_open())
-        {
-            RCLCPP_ERROR(logger, "Failed to open persons.yaml for writing");
-            return false;
-        }
-
-        fout << config;
-        fout.close();
-
-        RCLCPP_INFO(logger, "Updated persons.yaml, removed person: %s", name.c_str());
-
-        // Delete embedding files from disk
-        std::string embeddings_dir = directory + "/embeddings";
-        int deleted_files = 0;
-
-        for(const auto & filename : files_to_delete)
-        {
-            std::string filepath = embeddings_dir + "/" + filename;
-
-            if(std::filesystem::exists(filepath))
-            {
-                try
-                {
-                    std::filesystem::remove(filepath);
-                    deleted_files++;
-                    RCLCPP_DEBUG(logger, "Deleted embedding file: %s", filename.c_str());
-                }
-                catch(const std::exception & e)
-                {
-                    RCLCPP_WARN(logger, "Failed to delete file %s: %s", filepath.c_str(), e.what());
-                }
-            }
-            else
-            {
-                RCLCPP_WARN(logger, "Embedding file not found: %s", filepath.c_str());
-            }
-        }
-
-        RCLCPP_INFO(logger, "Deleted %d embedding files for person: %s", deleted_files, name.c_str());
-
+    database_.clear();
+    try {
+        auto data = read_database(checked_path(directory, user_home_));
+        database_ = std::move(data.entries);
+        RCLCPP_INFO(logger, "Private database loaded: %zu embeddings", database_.size());
         return true;
-    }
-    catch(const YAML::Exception & e)
-    {
-        RCLCPP_ERROR(logger, "YAML error while removing person: %s", e.what());
-        return false;
-    }
-    catch(const std::exception & e)
-    {
-        RCLCPP_ERROR(logger, "Error removing person: %s", e.what());
+    } catch (...) {
+        RCLCPP_WARN(logger, "Private database unavailable or invalid");
         return false;
     }
 }
 
-bool FaceDatabase::savePerson(
-    const std::string & name,
-    const std::vector<cv::Mat> & embeddings,
-    const std::string & directory,
-    rclcpp::Logger logger)
+bool FaceDatabase::savePerson(const std::string &name, const std::vector<cv::Mat> &embeddings,
+                              const std::string &directory, rclcpp::Logger logger)
 {
-    if(embeddings.empty())
-    {
-        RCLCPP_ERROR(logger, "No embeddings to save for person: %s", name.c_str());
-        return false;
-    }
-
-    // Create embeddings directory if it doesn't exist
-    std::string embeddings_dir = directory + "/embeddings";
-    try
-    {
-        if(!std::filesystem::exists(embeddings_dir))
-        {
-            std::filesystem::create_directories(embeddings_dir);
+    std::vector<fs::path> created;
+    bool committed = false;
+    try {
+        require(identity(name) && !embeddings.empty());
+        for (const auto &m : embeddings) require(valid_embedding(m));
+        const auto p = checked_path(directory, user_home_);
+        auto data = read_database(p);
+        const auto dir = p / "embeddings";
+        if (absent(dir)) require(mkdir(dir.c_str(), 0700) == 0);
+        require(private_dir(dir));
+        auto persons = data.manifest["persons"];
+        size_t index = persons.size();
+        for (size_t i = 0; i < persons.size(); ++i)
+            if (persons[i]["name"].as<std::string>() == name) { index = i; break; }
+        if (index == persons.size()) {
+            YAML::Node person;
+            person["name"] = name;
+            person["embeddings"] = YAML::Node(YAML::NodeType::Sequence);
+            persons.push_back(person);
         }
-    }
-    catch(const std::exception & e)
-    {
-        RCLCPP_ERROR(logger, "Failed to create embeddings directory: %s", e.what());
-        return false;
-    }
-
-    // Generate timestamp for unique filenames
-    auto now = std::chrono::system_clock::now();
-    auto timestamp = std::chrono::duration_cast<std::chrono::seconds>(
-        now.time_since_epoch()).count();
-
-    std::vector<std::string> saved_files;
-
-    // Save each embedding
-    for(size_t i = 0; i < embeddings.size(); ++i)
-    {
-        std::string filename = name + "_" + std::to_string(timestamp) + "_" +
-                              std::to_string(i) + ".bin";
-        std::string filepath = embeddings_dir + "/" + filename;
-
-        std::ofstream f(filepath, std::ios::binary);
-        if(!f.is_open())
-        {
-            RCLCPP_ERROR(logger, "Failed to open file for writing: %s", filepath.c_str());
-            continue;
+        created.reserve(embeddings.size());
+        for (const auto &m : embeddings) {
+            created.push_back(write_temp(dir, "embedding-XXXXXX.bin",
+                              reinterpret_cast<const char *>(m.data), 128 * sizeof(float), 4));
+            persons[index]["embeddings"].push_back(created.back().filename().string());
+            data.entries.push_back({name, m.clone()});
         }
-
-        if(embeddings[i].cols != 128 || embeddings[i].rows != 1)
-        {
-            RCLCPP_ERROR(logger, "Invalid embedding dimensions: %dx%d",
-                embeddings[i].rows, embeddings[i].cols);
-            continue;
-        }
-
-        if(!embeddings[i].isContinuous())
-        {
-            RCLCPP_ERROR(logger, "Embedding is not continuous in memory");
-            continue;
-        }
-
-        f.write(reinterpret_cast<const char*>(embeddings[i].data),
-                128 * sizeof(float));
-
-        if(!f)
-        {
-            RCLCPP_ERROR(logger, "Failed to write embedding to: %s", filepath.c_str());
-            continue;
-        }
-
-        saved_files.push_back(filename);
-
-        // Add to in-memory database
-        database_.push_back({name, embeddings[i].clone()});
-
-        RCLCPP_DEBUG(logger, "Saved embedding: %s", filename.c_str());
-    }
-
-    if(saved_files.empty())
-    {
-        RCLCPP_ERROR(logger, "Failed to save any embeddings for: %s", name.c_str());
-        return false;
-    }
-
-    // Update persons.yaml
-    std::string yaml_file = directory + "/persons.yaml";
-
-    try
-    {
-        YAML::Node config;
-
-        // Load existing YAML if it exists
-        if(std::filesystem::exists(yaml_file))
-        {
-            config = YAML::LoadFile(yaml_file);
-        }
-
-        // Ensure persons node exists
-        if(!config["persons"])
-        {
-            config["persons"] = YAML::Node(YAML::NodeType::Sequence);
-        }
-
-        // Check if person already exists
-        bool person_found = false;
-        for(size_t i = 0; i < config["persons"].size(); ++i)
-        {
-            auto person = config["persons"][i];
-            if(person["name"] && person["name"].as<std::string>() == name)
-            {
-                // Add new embeddings to existing person
-                if(!person["embeddings"])
-                {
-                    config["persons"][i]["embeddings"] = YAML::Node(YAML::NodeType::Sequence);
-                }
-
-                for(const auto & file : saved_files)
-                {
-                    config["persons"][i]["embeddings"].push_back(file);
-                }
-
-                person_found = true;
-                break;
-            }
-        }
-
-        // If person doesn't exist, create new entry
-        if(!person_found)
-        {
-            YAML::Node new_person;
-            new_person["name"] = name;
-            new_person["embeddings"] = YAML::Node(YAML::NodeType::Sequence);
-
-            for(const auto & file : saved_files)
-            {
-                new_person["embeddings"].push_back(file);
-            }
-
-            config["persons"].push_back(new_person);
-        }
-
-        // Write back to file
-        std::ofstream fout(yaml_file);
-        if(!fout.is_open())
-        {
-            RCLCPP_ERROR(logger, "Failed to open persons.yaml for writing");
-            return false;
-        }
-
-        fout << config;
-        fout.close();
-
-        RCLCPP_INFO(logger, "Updated persons.yaml with %zu embeddings for %s",
-            saved_files.size(), name.c_str());
-
+        write_manifest(p, data.manifest);
+        committed = true;
+        database_ = std::move(data.entries);
+        RCLCPP_INFO(logger, "Private enrollment saved: %zu embeddings", embeddings.size());
         return true;
-    }
-    catch(const YAML::Exception & e)
-    {
-        RCLCPP_ERROR(logger, "YAML error while updating persons.yaml: %s", e.what());
+    } catch (...) {
+        if (!committed) for (const auto &file : created) {
+            std::error_code ec;
+            fs::remove(file, ec);
+        }
+        RCLCPP_ERROR(logger, "Private enrollment write rejected or failed");
         return false;
     }
-    catch(const std::exception & e)
-    {
-        RCLCPP_ERROR(logger, "Error updating persons.yaml: %s", e.what());
+}
+
+bool FaceDatabase::removePerson(const std::string &name, const std::string &directory,
+                                rclcpp::Logger logger)
+{
+    try {
+        require(identity(name));
+        const auto p = checked_path(directory, user_home_);
+        auto data = read_database(p);
+        YAML::Node remaining(YAML::NodeType::Sequence);
+        std::vector<std::string> removed;
+        for (const auto &person : data.manifest["persons"]) {
+            if (person["name"].as<std::string>() == name)
+                for (const auto &file : person["embeddings"])
+                    removed.push_back(file.as<std::string>());
+            else remaining.push_back(person);
+        }
+        require(!removed.empty());
+        data.manifest["persons"] = remaining;
+        auto &entries = data.entries;
+        entries.erase(std::remove_if(entries.begin(), entries.end(),
+            [&name](const FaceEntry &e) { return e.name == name; }), entries.end());
+        write_manifest(p, data.manifest);
+        database_ = std::move(entries);
+        bool ok = true;
+        for (const auto &file : removed) {
+            const auto path = p / "embeddings" / file;
+            if (!private_file(path) || unlink(path.c_str()) != 0) ok = false;
+        }
+        if (!ok) RCLCPP_WARN(logger, "Identity removed from index; private file cleanup incomplete");
+        return ok;
+    } catch (...) {
+        RCLCPP_ERROR(logger, "Private identity removal rejected or failed");
         return false;
     }
 }
@@ -364,133 +238,8 @@ bool FaceDatabase::savePerson(
 std::vector<std::string> FaceDatabase::getPersonNames() const
 {
     std::vector<std::string> names;
-    std::unordered_set<std::string> unique_names;
-
-    for(const auto & entry : database_)
-    {
-        if(unique_names.find(entry.name) == unique_names.end())
-        {
-            unique_names.insert(entry.name);
-            names.push_back(entry.name);
-        }
-    }
-
+    std::unordered_set<std::string> unique;
+    for (const auto &entry : database_)
+        if (unique.insert(entry.name).second) names.push_back(entry.name);
     return names;
-}
-
-bool FaceDatabase::load(const std::string & directory, rclcpp::Logger logger)
-{
-    // Clear existing database
-    database_.clear();
-
-    // Check if directory exists
-    if(!std::filesystem::exists(directory))
-    {
-        RCLCPP_WARN(logger, "Face database directory does not exist: %s", directory.c_str());
-        RCLCPP_INFO(logger, "Starting with empty face database");
-        return false;
-    }
-
-    std::string yaml_file = directory + "/persons.yaml";
-
-    // Check if YAML file exists
-    if(!std::filesystem::exists(yaml_file))
-    {
-        RCLCPP_WARN(logger, "persons.yaml not found in: %s", directory.c_str());
-        RCLCPP_INFO(logger, "Starting with empty face database");
-        return false;
-    }
-
-    try
-    {
-        YAML::Node config = YAML::LoadFile(yaml_file);
-
-        if(!config["persons"])
-        {
-            RCLCPP_WARN(logger, "No 'persons' key found in persons.yaml");
-            return false;
-        }
-
-        auto persons = config["persons"];
-
-        for(const auto & person : persons)
-        {
-            if(!person["name"] || !person["embeddings"])
-            {
-                RCLCPP_WARN(logger, "Invalid person entry in persons.yaml");
-                continue;
-            }
-
-            std::string name = person["name"].as<std::string>();
-            auto embeddings = person["embeddings"];
-
-            int loaded_for_person = 0;
-
-            for(const auto & e : embeddings)
-            {
-                std::string file = directory + "/embeddings/" + e.as<std::string>();
-
-                if(!std::filesystem::exists(file))
-                {
-                    RCLCPP_WARN(logger, "Embedding file not found: %s", file.c_str());
-                    continue;
-                }
-
-                std::ifstream f(file, std::ios::binary);
-                if(!f.is_open())
-                {
-                    RCLCPP_ERROR(logger, "Failed to open embedding file: %s", file.c_str());
-                    continue;
-                }
-
-                // Get file size
-                f.seekg(0, std::ios::end);
-                size_t file_size = f.tellg();
-                f.seekg(0, std::ios::beg);
-
-                if(file_size != 128 * sizeof(float))
-                {
-                    RCLCPP_ERROR(logger, "Invalid embedding size in %s: expected %zu, got %zu",
-                        file.c_str(), 128 * sizeof(float), file_size);
-                    continue;
-                }
-
-                std::vector<float> data(128);
-                f.read(reinterpret_cast<char*>(data.data()), 128 * sizeof(float));
-
-                if(!f)
-                {
-                    RCLCPP_ERROR(logger, "Failed to read embedding data from: %s", file.c_str());
-                    continue;
-                }
-
-                cv::Mat embedding(1, 128, CV_32F, data.data());
-                database_.push_back({name, embedding.clone()});
-                loaded_for_person++;
-            }
-
-            if(loaded_for_person > 0)
-            {
-                RCLCPP_INFO(logger, "Loaded %d embeddings for person: %s",
-                    loaded_for_person, name.c_str());
-            }
-        }
-
-        RCLCPP_INFO(logger, "Face database loaded: %zu total embeddings from %zu persons",
-            database_.size(), persons.size());
-
-        return database_.size() > 0;
-    }
-    catch(const YAML::Exception & e)
-    {
-        RCLCPP_ERROR(logger, "YAML parsing error: %s", e.what());
-        database_.clear();
-        return false;
-    }
-    catch(const std::exception & e)
-    {
-        RCLCPP_ERROR(logger, "Error loading face database: %s", e.what());
-        database_.clear();
-        return false;
-    }
 }

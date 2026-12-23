@@ -94,3 +94,18 @@ avec collaborateurs, copies et forks. La mise en privé du dépôt peut
 Les éventuelles données AIML privées, tokens/configurations domotiques
 et règles SBE feront l'objet d'une étape dédiée, pas de modification
 pendant 3A.1.
+
+
+## Validation Jetson — 23 décembre 2026
+
+39 tests Python réussis. Inventaire agrégé : 31 chemins suivis,
+aucun manquant ; 31 fichiers de référentiel (16 404 octets),
+aucun fichier d'apprentissage courant. 424 chemins distincts dans
+l'historique des refs locales (pas un nombre de personnes ni une
+mesure exhaustive des copies). Copie privée intégrale vérifiée,
+source inchangée, les quatre répertoires cibles en 0700.
+
+Phase 3A.1 techniquement validée par l'opérateur. La sauvegarde
+chiffrée QNAP et sa restauration restent à confirmer avant retrait
+des originaux Git. Passer à la sécurisation des chemins sur la
+même branche, sans suppression ni réécriture à ce stade.

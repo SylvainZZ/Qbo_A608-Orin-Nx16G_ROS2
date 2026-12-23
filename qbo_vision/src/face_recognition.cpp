@@ -1,4 +1,6 @@
 #include "face_recognition.hpp"
+#include "face_private_storage.hpp"
+#include <ament_index_cpp/get_package_share_directory.hpp>
 
 std::string majorityVote(const std::deque<std::string> & history);
 
@@ -42,10 +44,13 @@ FaceRecognitionNode::FaceRecognitionNode()
     std::string model_path =
     this->declare_parameter<std::string>(
         "sface_model",
-        "/home/qbo-v2/qbo_ws/src/qbo_vision/config/models/face_recognition_sface_2021dec.onnx");
+        "");
 
     try
     {
+        if (model_path.empty())
+            model_path = ament_index_cpp::get_package_share_directory("qbo_vision") +
+                "/config/models/face_recognition_sface_2021dec.onnx";
         recognizer_ = cv::FaceRecognizerSF::create(
             model_path,
             "",
@@ -53,9 +58,9 @@ FaceRecognitionNode::FaceRecognitionNode()
             cv::dnn::DNN_TARGET_CPU);
         model_loaded_ = true;
     }
-    catch(const cv::Exception & e)
+    catch(const std::exception &)
     {
-        RCLCPP_ERROR(this->get_logger(), "Failed to load SFace model: %s", e.what());
+        RCLCPP_ERROR(this->get_logger(), "Failed to load SFace model");
         model_loaded_ = false;
     }
 
@@ -71,30 +76,11 @@ FaceRecognitionNode::FaceRecognitionNode()
     min_samples_for_publication_ =
         this->declare_parameter<int>("min_samples_for_publication", 3);
 
-    std::string db_path =
-        this->declare_parameter<std::string>(
-            "faces_path",
-            "/home/qbo-v2/qbo_ws/src/qbo_vision/faces");
-
-    db_path_ = db_path;
-
-    if(!database_.load(db_path_, this->get_logger()))
-    {
-        RCLCPP_WARN(this->get_logger(),
-            "Face database is empty or failed to load. Recognition will mark all faces as 'unknown'.");
-    }
-    else
-    {
-        auto persons = database_.getPersonNames();
-        RCLCPP_INFO(this->get_logger(),
-            "Face database loaded with %zu person(s): %s",
-            persons.size(),
-            persons.empty() ? "none" : persons[0].c_str());
-    }
-
-    RCLCPP_INFO(this->get_logger(),
-        "SFace model loaded: %s",
-        model_path.c_str());
+    const auto configured_path = declare_parameter<std::string>("faces_path", "");
+    db_path_ = qbo_private::database_path(configured_path).string();
+    storage_ready_ = !db_path_.empty() && database_.load(db_path_, get_logger());
+    if (!storage_ready_)
+        RCLCPP_WARN(get_logger(), "Private face storage unavailable; recognition and enrollment inhibited");
 
     enroll_mode_ = false;
     enroll_samples_ = 0;
@@ -144,10 +130,46 @@ FaceRecognitionNode::FaceRecognitionNode()
     RCLCPP_INFO(this->get_logger(), "Face recognition node started (sync mode)");
 }
 
+bool FaceRecognitionNode::privateStorageReady()
+{
+    const auto path = qbo_private::database_path(db_path_);
+    if (storage_ready_ &&
+        (!qbo_private::database_layout(path) ||
+         (database_.embeddingCount() != 0 &&
+          (!qbo_private::private_file(path / "persons.yaml") ||
+           !qbo_private::private_dir(path / "embeddings")))))
+    {
+        storage_ready_ = false;
+        enroll_mode_ = false;
+        enroll_embeddings_.clear();
+        enroll_qualities_.clear();
+        identity_history_.clear();
+        recognition_cache_.clear();
+        RCLCPP_WARN(get_logger(), "Private storage lost; restart required");
+    }
+    return storage_ready_;
+}
+
 void FaceRecognitionNode::synchronizedCallback(
     const sensor_msgs::msg::Image::ConstSharedPtr & image,
     const qbo_msgs::msg::FaceObservation::ConstSharedPtr & face)
 {
+    if (!privateStorageReady() || !model_loaded_)
+    {
+        if (face->tracking_state == 3)
+        {
+            qbo_msgs::msg::FaceRecognitionResult result;
+            result.header = face->header;
+            result.face_id = face->face_id;
+            result.known = false;
+            result.name = "unknown";
+            result.similarity = 0.0;
+            result.distance = face->distance;
+            result.quality = face->quality;
+            result_pub_->publish(result);
+        }
+        return;
+    }
     auto now = this->now();
 
     // Log de diagnostic au démarrage pour vérifier que la callback est bien appelée
@@ -599,8 +621,7 @@ void FaceRecognitionNode::synchronizedCallback(
 
                 RCLCPP_INFO(
                     this->get_logger(),
-                    "✅ Enrollment completed successfully for %s (%d samples, avg quality: %.3f)",
-                    enroll_name_.c_str(),
+                    "Enrollment completed (%d samples, avg quality: %.3f)",
                     enroll_samples_,
                     final_avg_quality);
             }
@@ -622,8 +643,10 @@ void FaceRecognitionNode::synchronizedCallback(
 
                 RCLCPP_ERROR(
                     this->get_logger(),
-                    "Failed to save enrollment for %s",
-                    enroll_name_.c_str());
+                    "Failed to save private enrollment");
+                storage_ready_ = database_.load(db_path_, get_logger());
+                identity_history_.clear();
+                recognition_cache_.clear();
             }
 
             enroll_mode_ = false;
@@ -649,8 +672,7 @@ void FaceRecognitionNode::synchronizedCallback(
 
     // Log detailed matching info to help diagnose multi-person recognition
     RCLCPP_INFO(this->get_logger(),
-        "🔍 Match result: best_match=%s, similarity=%.4f, quality=%.4f, threshold=%.2f",
-        name.c_str(), similarity, face->quality, min_similarity_threshold_);
+        "Match result: similarity=%.4f, quality=%.4f, threshold=%.2f", similarity, face->quality, min_similarity_threshold_);
 
     // Update statistics
     total_recognitions_++;
@@ -665,8 +687,7 @@ void FaceRecognitionNode::synchronizedCallback(
         history.pop_front();
 
     RCLCPP_DEBUG(this->get_logger(),
-        "Matching result: name=%s, similarity=%.3f, history_size=%zu",
-        name.c_str(), similarity, history.size());
+        "Matching result: similarity=%.3f, history_size=%zu", similarity, history.size());
 
     // Publish result
     qbo_msgs::msg::FaceRecognitionResult result;
@@ -676,21 +697,22 @@ void FaceRecognitionNode::synchronizedCallback(
 
     // Require both good similarity AND good quality to accept recognition
     // Also require minimum samples in history for stable identification
-    if(similarity > min_similarity_threshold_ &&
+    if(name != "unknown" && similarity > min_similarity_threshold_ &&
        face->quality >= min_quality_threshold_ &&
        history.size() >= static_cast<size_t>(min_samples_for_publication_))
     {
-        result.known = true;
         result.name = majorityVote(history);
+        result.known = result.name != "unknown";
         result.similarity = similarity;
 
         // Track last positive recognition
-        successful_recognitions_++;
-        last_positive_recognition_[result.name] = now;
+        if (result.known) {
+            successful_recognitions_++;
+            last_positive_recognition_[result.name] = now;
+        }
 
         RCLCPP_INFO(this->get_logger(),
-            "✅ RECOGNIZED: name=%s (from history vote), raw_match=%s, similarity=%.4f, quality=%.4f, samples=%zu/%d",
-            result.name.c_str(), name.c_str(), similarity, face->quality,
+            "Identity vote: similarity=%.4f, quality=%.4f, samples=%zu/%d", similarity, face->quality,
             history.size(), identity_window_);
     }
     else
@@ -709,8 +731,7 @@ void FaceRecognitionNode::synchronizedCallback(
             reason = "not enough samples (" + std::to_string(history.size()) + " < " + std::to_string(min_samples_for_publication_) + ")";
 
         RCLCPP_INFO(this->get_logger(),
-            "❌ UNKNOWN: best_match=%s, reason=%s",
-            name.c_str(), reason.c_str());
+            "Unknown: reason=%s", reason.c_str());
     }
 
     result.distance = face->distance;
@@ -726,13 +747,14 @@ void FaceRecognitionNode::startEnrollCallback(
     const std::shared_ptr<qbo_msgs::srv::StartEnrollPerson::Request> req,
     std::shared_ptr<qbo_msgs::srv::StartEnrollPerson::Response> res)
 {
-    if(req->name.empty())
+    if(!privateStorageReady() || !qbo_private::identity(req->name))
     {
         res->success = false;
-        RCLCPP_ERROR(this->get_logger(), "Person name cannot be empty");
+        RCLCPP_ERROR(this->get_logger(), "Private storage unavailable or identity invalid");
         return;
     }
 
+    if (!model_loaded_) { res->success = false; return; }
     enroll_mode_ = true;
     enroll_name_ = req->name;
     enroll_samples_ = 0;
@@ -760,8 +782,7 @@ void FaceRecognitionNode::startEnrollCallback(
 
     RCLCPP_INFO(
         this->get_logger(),
-        "🎬 Starting enrollment for: %s (target: %d samples)",
-        enroll_name_.c_str(),
+        "Starting explicit enrollment (target: %d samples)",
         enroll_target_samples_);
 
     RCLCPP_INFO(
@@ -773,7 +794,8 @@ void FaceRecognitionNode::listPersonsCallback(
     const std::shared_ptr<qbo_msgs::srv::ListPersons::Request> /*req*/,
     std::shared_ptr<qbo_msgs::srv::ListPersons::Response> res)
 {
-    res->names = database_.getPersonNames();
+    if (privateStorageReady()) res->names = database_.getPersonNames();
+    else res->names.clear();
 
     RCLCPP_INFO(this->get_logger(), "Listed %zu persons in database", res->names.size());
 }
@@ -782,10 +804,10 @@ void FaceRecognitionNode::removePersonCallback(
     const std::shared_ptr<qbo_msgs::srv::RemovePerson::Request> req,
     std::shared_ptr<qbo_msgs::srv::RemovePerson::Response> res)
 {
-    if(req->name.empty())
+    if(!privateStorageReady() || !qbo_private::identity(req->name))
     {
         res->success = false;
-        RCLCPP_ERROR(this->get_logger(), "Person name cannot be empty");
+        RCLCPP_ERROR(this->get_logger(), "Private storage unavailable or identity invalid");
         return;
     }
 
@@ -793,8 +815,7 @@ void FaceRecognitionNode::removePersonCallback(
     if(enroll_mode_ && enroll_name_ == req->name)
     {
         RCLCPP_WARN(this->get_logger(), 
-            "Cannot remove person '%s' - currently enrolling. Please wait for enrollment to complete.",
-            req->name.c_str());
+            "Cannot remove identity during enrollment");
         res->success = false;
         return;
     }
@@ -818,15 +839,16 @@ void FaceRecognitionNode::removePersonCallback(
         last_positive_recognition_.erase(req->name);
 
         RCLCPP_INFO(this->get_logger(), 
-            "Successfully removed person '%s' from database",
-            req->name.c_str());
+            "Private identity removed");
     }
     else
     {
         res->success = false;
         RCLCPP_ERROR(this->get_logger(), 
-            "Failed to remove person '%s' from database",
-            req->name.c_str());
+            "Private identity removal failed or cleanup incomplete");
+        storage_ready_ = database_.load(db_path_, get_logger());
+        identity_history_.clear();
+        recognition_cache_.clear();
     }
 }
 
@@ -839,53 +861,26 @@ void FaceRecognitionNode::diagnosticCallback(diagnostic_updater::DiagnosticStatu
         return;
     }
 
-    stat.summary(diagnostic_msgs::msg::DiagnosticStatus::OK, "Face recognition operational");
-
-    // Database information
-    auto person_names = database_.getPersonNames();
-    int total_embeddings = static_cast<int>(person_names.size());
-    // Each person has at least one embedding (typically 5 for enrolled persons)
-
-    stat.add("Database present", !person_names.empty() ? "Yes" : "No");
-    stat.add("Registered persons", static_cast<int>(person_names.size()));
-    stat.add("Total embeddings", total_embeddings);
-
-    // List registered persons with last positive recognition
-    std::string persons_list = "";
-    for(size_t i = 0; i < person_names.size(); ++i)
+    const bool ready = privateStorageReady();
+    stat.add("Private storage ready", ready ? "Yes" : "No");
+    if (!ready)
     {
-        const auto & name = person_names[i];
-        persons_list += name;
-
-        auto it = last_positive_recognition_.find(name);
-        if(it != last_positive_recognition_.end())
-        {
-            auto elapsed = (this->now() - it->second).seconds();
-            if(elapsed < 60)
-                persons_list += " (" + std::to_string(static_cast<int>(elapsed)) + "s ago)";
-            else if(elapsed < 3600)
-                persons_list += " (" + std::to_string(static_cast<int>(elapsed / 60)) + "m ago)";
-            else
-                persons_list += " (" + std::to_string(static_cast<int>(elapsed / 3600)) + "h ago)";
-        }
-        else
-        {
-            persons_list += " (never recognized)";
-        }
-
-        if(i < person_names.size() - 1)
-            persons_list += ", ";
+        stat.summary(diagnostic_msgs::msg::DiagnosticStatus::ERROR, "Private face storage unavailable");
+        return;
     }
-    stat.add("Persons list", persons_list.empty() ? "none" : persons_list);
+    stat.summary(diagnostic_msgs::msg::DiagnosticStatus::OK, "Face recognition operational");
+    const auto count = database_.getPersonNames().size();
+    stat.add("Database present", count ? "Yes" : "No");
+    stat.add("Registered persons", static_cast<int>(count));
+    stat.add("Total embeddings", static_cast<int>(database_.embeddingCount()));
 
     // Current face detection status
     auto time_since_last_face = (this->now() - last_face_seen_).seconds();
     if(time_since_last_face < 2.0)
     {
         stat.add("Face present", "Yes");
-        stat.add("Current face", current_face_name_);
         stat.add("Recognition score", current_face_similarity_);
-        stat.add("Face recognized", current_face_similarity_ > 0.5 ? "Yes" : "No");
+        stat.add("Match above threshold", current_face_similarity_ > min_similarity_threshold_ ? "Yes" : "No");
     }
     else
     {
@@ -897,7 +892,6 @@ void FaceRecognitionNode::diagnosticCallback(diagnostic_updater::DiagnosticStatu
     if(enroll_mode_)
     {
         stat.add("Enrollment active", "Yes");
-        stat.add("Enrolling person", enroll_name_);
         stat.add("Samples collected", std::to_string(enroll_samples_) + "/" + std::to_string(enroll_target_samples_));
     }
     else

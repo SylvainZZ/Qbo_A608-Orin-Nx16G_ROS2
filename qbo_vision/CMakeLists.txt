@@ -12,6 +12,7 @@ endif()
 # Trouver les dépendances nécessaires
 # --------------------
 find_package(ament_cmake REQUIRED)
+find_package(ament_index_cpp REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(rcl_interfaces REQUIRED)
 find_package(rclcpp_components REQUIRED)
@@ -94,7 +95,9 @@ add_executable(face_recognition_node
   src/face_database.cpp
 )
 
+target_compile_features(face_recognition_node PRIVATE cxx_std_17)
 ament_target_dependencies(face_recognition_node
+  ament_index_cpp
   rclcpp
   sensor_msgs
   cv_bridge
@@ -210,6 +213,18 @@ if(BUILD_TESTING)
   target_include_directories(test_face_detection_stats PRIVATE include)
   target_compile_features(test_face_detection_stats PRIVATE cxx_std_17)
   add_test(NAME test_face_detection_stats COMMAND test_face_detection_stats)
+  add_executable(test_face_private_storage test/test_face_private_storage.cpp)
+  target_include_directories(test_face_private_storage PRIVATE include)
+  target_compile_features(test_face_private_storage PRIVATE cxx_std_17)
+  target_compile_options(test_face_private_storage PRIVATE -UNDEBUG)
+  add_test(NAME test_face_private_storage COMMAND test_face_private_storage)
+  add_executable(test_face_private_database test/test_face_private_database.cpp src/face_database.cpp)
+  target_include_directories(test_face_private_database PRIVATE include)
+  target_compile_features(test_face_private_database PRIVATE cxx_std_17)
+  target_compile_options(test_face_private_database PRIVATE -UNDEBUG)
+  ament_target_dependencies(test_face_private_database rclcpp)
+  target_link_libraries(test_face_private_database ${OpenCV_LIBRARIES} yaml-cpp)
+  add_test(NAME test_face_private_database COMMAND test_face_private_database)
   find_package(ament_lint_auto REQUIRED)
   # the following line skips the linter which checks for copyrights
   # comment the line when a copyright and license is added to all source files
@@ -222,3 +237,4 @@ if(BUILD_TESTING)
 endif()
 
 ament_package()
+
