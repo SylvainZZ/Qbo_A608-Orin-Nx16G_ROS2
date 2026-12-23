@@ -24,6 +24,7 @@ qbo_face_tracker:
 
     # Candidate validation before entering tracking
     candidate_required_hits: 3
+    target_hold_s: 0.6  # Spatial preference after loss, never old identity/pose.
 
     # Distance gate (meters)
     min_face_distance_m: 0.35

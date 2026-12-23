@@ -5,6 +5,7 @@
 #include <map>
 #include "face_frame_contract.hpp"
 #include "face_track_motion.hpp"
+#include "face_target_association.hpp"
 #include <sensor_msgs/msg/image.hpp>
 #include <sensor_msgs/msg/camera_info.hpp>
 
@@ -49,20 +50,27 @@ private:
 
     // Detection
     bool detectFaceHaar(const cv::Mat &gray, cv::Rect &face);
-    bool detectFaceYuNet(const cv::Mat &frame_bgr, cv::Rect &face, float *detector_score = nullptr, std::vector<float> *landmarks = nullptr);
-    bool detectFaceYuNetInRoi(const cv::Mat &frame_bgr, const cv::Rect &roi, cv::Rect &face, float *detector_score = nullptr, std::vector<float> *landmarks = nullptr);
+    struct Detection {
+        cv::Rect box;
+        float score;
+        std::vector<float> landmarks;
+    };
+    std::vector<Detection> detectYuNetCandidates(const cv::Mat &frame, const cv::Rect &roi);
+    std::vector<Detection> detectCandidates(const cv::Mat &frame, bool allow_haar);
+    static std::vector<qbo_vision::FaceCandidate> associationCandidates(
+        const std::vector<Detection> &detections);
 
     // Validation / scoring
-    bool validateFaceRect(const cv::Rect &face, const cv::Size &image_size, float *score = nullptr, const char **reason = nullptr) const;
+    bool validateFaceRect(const cv::Rect &face, const cv::Size &image_size, float *score = nullptr, const char **reason = nullptr, bool check_tracking = true) const;
     cv::Rect buildLocalRoiFromPrediction(const cv::Size &frame_size, int64_t stamp, int scale = 3) const;
 
-    bool detectMeasurement(const cv::Mat &frame, int64_t stamp, cv::Rect &face,
-                           float &score, std::vector<float> &landmarks);
     void recordDetectorMetadata(const cv::Mat &frame, float score,
                                 const std::vector<float> &landmarks);
 
     // Tracking helpers
     void resetTrackingState(const char *reason);
+    void loseTarget(const char *reason, int64_t stamp);
+    void confirmTarget(const cv::Mat &frame, int64_t stamp, cv::Rect &measured);
     bool recoverTracking(const cv::Mat &frame, int64_t stamp, cv::Rect &measured);
     float computeDistance(const cv::Rect &face) const;
 
@@ -109,6 +117,13 @@ private:
     std::string last_kcf_failure_ = "None", last_recovery_result_ = "None";
     std::string last_track_loss_reason_ = "None";
     std::map<std::string, uint64_t> loss_reasons_;
+    qbo_vision::TargetReservation reservation_;
+    int64_t candidate_stamp_ = 0;
+    uint64_t association_checks_ = 0, association_ambiguities_ = 0;
+    uint64_t multi_face_frames_ = 0, reservation_starts_ = 0;
+    uint64_t reservation_waits_ = 0, reservation_expirations_ = 0;
+    uint64_t reservation_reacquisitions_ = 0;
+    size_t last_global_candidates_ = 0;
     double refresh_iou_ = 0.85;
 
     // Camera
@@ -130,10 +145,6 @@ private:
     uint32_t calibration_width_ = 0;
     uint32_t calibration_height_ = 0;
     float calibration_fx_ = 0.0f;
-
-    // Periodic re-check
-    int missed_rechecks_;
-    int max_missed_rechecks_;
 
     // Tracking state machine
     enum class TrackingState

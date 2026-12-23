@@ -20,7 +20,13 @@ def main():
                         help="Start upon TRACKING and require one uninterrupted track")
     expectations.add_argument("--expect-empty", action="store_true",
                               help="Require SEARCH only, with live source images")
+    expectations.add_argument("--expect-tracks", type=int,
+                              help="Require exact number of observed sessions and SEARCH between them")
+    parser.add_argument("--require-multiple", action="store_true",
+                        help="Require at least one observation with multiple face detections")
     args = parser.parse_args()
+    if args.expect_tracks is not None and args.expect_tracks < 2:
+        parser.error("--expect-tracks must be >= 2")
     if not 0 < args.seconds <= 120:
         parser.error("--seconds must be between 0 and 120")
     rclpy.init()
@@ -35,15 +41,22 @@ def main():
     last_active_id = 0
     retired = set()
     detector_frames = 0
+    multi_frames = 0
+    direct_switches = 0
+    search_between = False
+    sessions_without_search = 0
 
     def callback(msg):
-        nonlocal start, previous, last_stamp, last_active_id, detector_frames
+        nonlocal start, previous, last_stamp, last_active_id, detector_frames, multi_frames, direct_switches
+        nonlocal search_between, sessions_without_search
         tracked = msg.tracking_state == 3
         if start is None:
             if args.expect_stable and not tracked:
                 return
             start = time.monotonic()
         states[msg.tracking_state] += 1
+        if msg.faces_detected > 1:
+            multi_frames += 1
         stamp = msg.header.stamp.sec * 10**9 + msg.header.stamp.nanosec
         if stamp:
             if stamp <= last_stamp:
@@ -57,6 +70,8 @@ def main():
         else:
             last_stamp = 0
         if not tracked:
+            if msg.tracking_state == 1 and ids:
+                search_between = True
             if msg.track_id or msg.face_id or any((msg.x, msg.y, msg.width,
                     msg.height, msg.center_x, msg.center_y, msg.distance)):
                 errors["geometry_without_track"] += 1
@@ -71,6 +86,11 @@ def main():
             errors["retired_track_reused"] += 1
         if last_active_id and last_active_id != msg.track_id:
             retired.add(last_active_id)
+            direct_switches += 1
+        if msg.track_id not in ids:
+            if ids and not search_between:
+                sessions_without_search += 1
+            search_between = False
         last_active_id = msg.track_id
         ids.add(msg.track_id)
         if not (all(math.isfinite(v) for v in (msg.x, msg.y, msg.width, msg.height,
@@ -105,6 +125,9 @@ def main():
         print("States:", dict(sorted(states.items())))
         print("Distinct track IDs:", len(ids))
         print("Frames with detector metadata:", detector_frames)
+        print("Frames with multiple detections:", multi_frames)
+        print("Direct track switches observed:", direct_switches)
+        print("Sessions without observed SEARCH:", sessions_without_search)
         if ages:
             print(f"Observation age ms median/max: {statistics.median(ages):.3f} / {max(ages):.3f}")
         if dts:
@@ -118,6 +141,11 @@ def main():
         if args.expect_empty:
             passed = (passed and states[1] == sum(states.values()) and len(ages) >= 2
                       and min(ages) >= -50 and max(ages) <= 350)
+        if args.expect_tracks is not None:
+            passed = (passed and len(ids) == args.expect_tracks and states[1] > 0
+                      and direct_switches == 0 and sessions_without_search == 0)
+        if args.require_multiple:
+            passed = passed and multi_frames > 0
         print("PASS face motion observations" if passed else "FAIL face motion observations")
         node.destroy_subscription(sub)
         return 0 if passed else 1

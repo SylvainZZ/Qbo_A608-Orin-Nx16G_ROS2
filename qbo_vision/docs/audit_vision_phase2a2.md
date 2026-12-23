@@ -159,3 +159,33 @@ Validation locale 2A.2B : 48 contrôles frame contract + 66 contrôles
 track motion (dont 22 nouveaux sur la récupération), UBSan OK;
 syntaxe du probe Python OK. Compilation ROS/OpenCV et essais sur Jetson
 restent à valider.
+
+### Validation réelle 2A.2B — 23 décembre 2026
+
+| Essai | Position / mouvement | IDs | Âge médian / max ms | Saut médian / max px | Verdict |
+|---|---|---:|---|---|---|
+| A1 | Face à Qbo, 1,20 m | 3 | 62,015 / 116,446 | 0,195 / 3,700 | FAIL stable |
+| A2 | Sur la droite de Qbo, même hauteur que A1 | 1 | 61,569 / 75,476 | 0,054 / 0,949 | PASS |
+| A3 | Au milieu, debout | 1 | 61,106 / 78,859 | 0,076 / 1,199 | PASS |
+| B1 | Déplacement | 1 | 59,639 / 91,967 | 1,254 / 4,391 | PASS |
+| B2 | Déplacement | 1 | 61,210 / 72,806 | 1,390 / 6,771 | PASS |
+| C | Deux sorties / retours | 3 | 61,672 / 73,188 | 2,127 / 14,885 | PASS |
+| D | Casques LEGO sans visage, 20 s | 0 | 63,263 / 71,135 | — | PASS |
+
+A1 : états 0:1, 2:4, 3:324, intervalle max de suivi 364,020 ms.
+Les deux autres positions ne reproduisent pas l'anomalie; aucune
+relation causale établie entre distance/position et interruption.
+C : états 1:449, 2:6, 3:424, trois sessions contre onze auparavant.
+D : 586 SEARCH, zéro métadonnée détecteur; pas de généralisation à
+toutes les scènes. Tous les probes : zéro erreur de contrat.
+
+Diagnostic final cumulé : 12611 images reçues/acceptées, 0 rejet,
+1 timeout; 21 sessions / 20 pertes (15 KCF update, 2 géométrie KCF,
+1 stream, 1 motion_gap, 1 recheck). 106 échecs update + 2 rejets
+géométrie, dont 103 tentatives, 91 succès (88,35 % des tentatives),
+12 échecs et 5 non autorisées. 91 récupérations évitent la rupture
+immédiate; compteurs non isolés par essai et sorties volontaires incluses.
+895 rechecks, 4 misses, 221 rafraîchissements KCF. Diagnostic OK,
+YuNet actif, Haar désactivé. Phase fonctionnellement validée, A1 reste
+un point de surveillance. Ne pas assouplir les délais à l'aveugle.
+Phase suivante : [2A.3 — association spatiale](audit_vision_phase2a3.md).
