@@ -26,9 +26,10 @@ temporairement les deux vitesses max côté driver à 0.30 rad/s.
 Le profil de banc démarre tête/base/scan désactivés et limite le
 suivi à 0.30 rad/s, maintien 0.15, rampe 0.6/1.0 rad/s²,
 Kp 1.2 s^-1, Ki 0, Kd 0.08, pan ±0.70, tilt [-0.35,0.25] rad.
-Bornes de suivi, pas des butées matérielles; maintien sur la mesure
-peut sortir de cette fenêtre, le rapport le signale. Vérifier la
-position de départ dans cette fenêtre. Ne pas modifier le couple,
+Bornes de suivi, pas des butées matérielles. Depuis le correctif
+f2f0a60, les consignes de maintien sont bornées; la mesure réelle
+peut toutefois sortir de cette fenêtre et le rapport le signale.
+Vérifier la position de départ dans cette fenêtre. Ne pas modifier le couple,
 les neutres, les limites firmware ou désactiver les watchdogs.
 Arrêter si direction incorrecte, oscillations, bruit, câble tendu,
 position hors fenêtre ou erreur driver. Ne pas tester une panne
@@ -285,3 +286,156 @@ nodes physiques domaine 80 selon cette procédure, même profil.
 Refaire B1 et B2; conserver les rapports JSON pour évaluer les
 deltas yunet_recheck_reject_* et les maintiens bornés. Ne passer
 aux essais verticaux qu'après analyse; aucun changement du SBE.
+
+## Validation des correctifs B1/B2 sur Jetson — 23 décembre 2026
+
+Référence testée f2f0a60 : 7/7 CTest, 15/15 tests Python et 65/65
+vérifications ROS isolées (dont les 6 nouvelles limites). Aucun
+changement d'environnement. Rapports physiques sur 30 s, domaine 80,
+profil de banc inchangé :
+
+| Mesure | B1 horizontal | B2 fixe |
+|---|---:|---:|
+| Observations TRACKING / total | 868/868 | 852/852 |
+| Pertes (delta diagnostics) | 0 | 0 |
+| Rechecks globaux réussis / appels | 74/74 | 75/75 |
+| Lignes YuNet recheck rejetées / total | 3/77 | 0/77 |
+| Messages tête observés | 285 | 5 |
+| Commandes Pan / Tilt | 285 / 6 | 5 / 0 |
+| Messages base | 0 | 0 |
+| Feedback médian / max (ms) | 4.948 / 6.549 | 4.900 / 6.936 |
+| Amplitude Pan mesurée (rad) | 0.352816 | 0.005113 |
+| Amplitude Tilt mesurée (rad) | 0.020453 | 0.015340 |
+| Consignes hors limites | 0 | 0 |
+| Feedback hors fenêtre tolérée | 0 | 5 |
+| Contrat observé | PASS | FAIL (feedback Tilt) |
+
+En B1, les trois lignes rejetées sont classées dimensions; les 74
+confirmations ont réussi malgré ces lignes supplémentaires. Aucun
+seuil à modifier. Les pertes sont passées de 6 à 0, mais les
+trajectoires et amplitudes diffèrent des essais précédents; ce gain
+ne peut pas être attribué à l'instrumentation qui ne change pas la
+détection. Un maintien borné est observé dans le delta diagnostique
+B1 (ajustement 0.002816 rad); aucune consigne hors limites dans les
+deux rapports. B2 : 5 messages au lieu de 27, Pan 0.29° d'amplitude
+au lieu de 3.81° (un pas angulaire environ). Regard précédemment
+confirmé stable sans tremblement par l'opérateur. Tremblements
+légers lors des déplacements horizontaux encore signalés.
+B1 vitesse Pan demandée médiane/max 0.08235/0.16727 rad/s,
+mesurée médiane/max 0.04650/0.13949; intervalle commande médian
+85.99 ms. Deux gaps de contrôle dans chacun des deux snapshots
+de fenêtre, sans perte de session. Les agrégats ne permettent pas
+d'établir la cause de la saccade ni sa chronologie précise.
+
+B2 : Tilt min -0.363042, médiane -0.357929, max -0.347702 rad;
+5 échantillons dépassent la limite tolérée -0.36 rad (-0.35 - 0.01).
+Le dépassement extrême de cette tolérance est 0.00304 rad (0.17°),
+dans la plage normale du driver (-30°..+20°). Il ne s'agit pas d'une
+consigne hors limites; aucune commande Tilt observée dans B2.
+Les deux servos terminent couple désactivé par inactivité.
+Une dérive mécanique au débrayage est une hypothèse non démontrée.
+Conserver les bornes et la tolérance. Pas de PASS global forcé.
+Validation horizontale fonctionnelle acquise, réserve physique
+Tilt et fluidité en mouvement à traiter; pas de reprise B1/B2
+nécessaire avant l'essai vertical supervisé.
+
+Montage signalé : caméra décalée de 34 mm latéralement (à droite
+face au robot). Pour axes parallèles et cible dans l'axe de la tête,
+écart angulaire théorique atan(0.034/d), 1.95° à 1 m et 1.62°
+à 1.20 m; comparable à l'hystérésis 1.43–2.58°. Le centrage
+optique ne garantit pas le centrage du regard mécanique. Un
+décalage fixe ne prouve pas une cause de tremblements. Prévoir
+ultérieurement une compensation géométrique configurable, après
+mesure de la pose complète de la caméra dans le repère tête et
+validation des deux axes. Ne pas modifier le centre optique
+intrinsèque de la calibration pour compenser une translation.
+Les faibles vitesses, quantification, frottements, variations
+de cible et maintiens/freinages sont des hypothèses à examiner
+après les essais verticaux et combinés; aucun retuning ici.
+
+## Repositionnement supervisé et essai vertical unique C
+
+Documentation uniquement; pas de recompilation ni de reprise des
+tests logiciels ou B1/B2 pour ce protocole. Domaine 80, cinq shells
+préparés comme ci-dessus. Arrêter tout ancien follower et tout autre
+contrôleur physique. Vérifier le port, le graphe et le préfixe
+usb_cam avant démarrage. Respecter les précautions du banc (socle,
+débattement libre, surveillance, coupure physique possible).
+
+1. Démarrer uniquement le driver Dynamixel (terminal 3, mêmes
+   arguments et remaps ci-dessus). Le follower reste arrêté.
+   Vérifier diagnostics OK (idle accepté), feedback des deux
+   joints, Pan dans ±0.70, Tilt dans la plage normale du driver
+   [-30°,20°]. Si erreur, feedback absent, position incohérente,
+   blocage mécanique ou tension warning, arrêter et analyser.
+2. Terminal 5 : vérifier `ros2 topic info /vision_bench/cmd_joints -v`
+   (aucun publisher, seul qbo_dynamixel abonné), puis lire
+   `ros2 topic echo /vision_bench/joint_states --once`.
+   Consigne manuelle unique sur Tilt uniquement, à -0.05 rad
+   (milieu de [-0.35,0.25]), vitesse 0.12 rad/s, dans les limites
+   existantes. Si déjà proche du milieu, pas de commande nécessaire.
+   Le driver accepte un JointState partiel avec nom, angle et
+   vitesse positive; il ne nécessite pas de stamp pour cette
+   commande manuelle. Le retour position est indispensable car
+   la publication n'est pas un acquittement matériel.
+
+```bash
+ros2 topic pub --once /vision_bench/cmd_joints sensor_msgs/msg/JointState \
+  "{name: ['head_tilt_joint'], position: [-0.05], velocity: [0.12]}"
+sleep 4
+ros2 topic echo /vision_bench/joint_states --once
+```
+
+   Le couple peut se réactiver sur cette commande. Ne pas maintenir
+   la tête à la main en mouvement. Attendre la convergence autour de
+   -0.05 rad (+/-0.03), vérifier position stable et diagnostics,
+   sans répétition automatique si échec; Pan doit rester dans sa
+   fenêtre. Les limites de banc ne sont pas modifiées. Cette
+   commande est un repositionnement manuel distinct du follower,
+   hors fenêtre de collecte du probe.
+3. Démarrer caméra (terminal 1), tracker (2), follower (4), avec
+   les mêmes commandes que ci-dessus. Le follower démarre désactivé.
+   Vérifier le graphe : seul follower publiant cmd_joints, seul
+   driver abonné; cmd_vel sans abonné actionneur. Vérifier à
+   nouveau feedback frais dans le banc, Tilt proche du milieu
+   (si dérive, revenir à l'étape 1 après arrêt du follower,
+   ne pas envoyer de consigne manuelle concurrente).
+4. Opérateur à 1–1.2 m, visage au niveau et dans l'axe du regard
+   initial (ajuster sa propre hauteur, pas la tête à la main).
+   Activer tête seule via service, attendre centrage et vérifier
+   que le Tilt conserve une marge, idéalement [-0.20,0.10] rad.
+   Sinon ajuster hauteur du visage; si position hors fenêtre,
+   désactiver et ne pas lancer le probe.
+
+```bash
+ros2 service call /qbo_face_following/set_follower_status \
+  qbo_msgs/srv/SetFollowerStatus \
+  "{enable_head_movement: true, enable_base_rotation: false}"
+ros2 topic echo /vision_bench/joint_states --once
+python3 ~/qbo_ws/src/qbo_vision/tools/face_head_physical_probe.py \
+  --mode tracking --seconds 30 > ~/qbo_head_2b3_C_vertical.json
+```
+
+   0–5 s immobile; 5–10 s monter lentement le visage de 10–15 cm;
+   10–20 s descendre lentement en passant par le centre jusqu'à
+   10–15 cm sous la hauteur initiale; 20–25 s revenir au centre;
+   25–30 s immobile. Distance et position latérale constantes,
+   visage entièrement visible; ne pas chercher les butées.
+   Observer direction, continuité et stabilité finale. Arrêter
+   immédiatement si mouvement anormal ou défaut. Le probe vérifie
+   les limites et la présence de suivi, mais pas la direction ni
+   la fluidité physique; examiner aussi les statistiques Tilt
+   (commandes non nulles, variation réelle) et Pan (secondaire).
+
+```bash
+ros2 service call /qbo_face_following/set_follower_status \
+  qbo_msgs/srv/SetFollowerStatus \
+  "{enable_head_movement: false, enable_base_rotation: false}"
+ros2 topic echo /vision_bench/joint_states --once
+```
+
+5. Arrêter les nodes proprement. Retour attendu : rapport JSON C,
+   positions avant/après repositionnement, ressenti montée/descente,
+   stabilité finale. Aucun autre essai requis avant analyse.
+   Ce protocole reste à valider physiquement; pas de résultat
+   simulé présenté comme matériel. SBE et environnements inchangés.
