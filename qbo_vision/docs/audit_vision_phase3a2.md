@@ -154,10 +154,15 @@ ros2 service call /face_recognition/start_enroll qbo_msgs/srv/StartEnrollPerson 
 
 Attendu success=False. Ctrl+C au terminal A. Aucun mouvement.
 
-## Retrait du dépôt
+## Clôture et retrait
 
-La copie privée est confirmée, mais pas la sauvegarde restaurable
-QNAP. Les 31 fichiers suivis restent donc provisoirement dans
-l'arbre Git ; leur retrait sera un commit séparé après confirmation
-et validation des chemins. Aucun nettoyage des 424 chemins
-historiques ni changement de visibilité automatique.
+Validation opérateur sur Jetson : 50/50 Python, 9/9 C++. Essai A :
+stockage privé prêt, 30 empreintes, diagnostic OK, aucune donnée
+nominative affichée. Essai B : chemin refusé, diagnostic ERROR,
+apprentissage refusé. Deux sauvegardes (poste et NAS) confirmées ;
+restauration et chiffrement non vérifiés par cet audit.
+Retrait autorisé des 31 fichiers suivis de l'arbre courant.
+Aucun nettoyage des 424 chemins historiques, aucune modification
+de visibilité ni de ~/qbo_private. Les copies déjà publiées peuvent
+rester accessibles dans les anciens commits ou clones ; traitement
+distinct à coordonner. Ne pas forcer une mise à jour Git conflictuelle.
