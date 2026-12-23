@@ -439,3 +439,129 @@ ros2 topic echo /vision_bench/joint_states --once
    stabilité finale. Aucun autre essai requis avant analyse.
    Ce protocole reste à valider physiquement; pas de résultat
    simulé présenté comme matériel. SBE et environnements inchangés.
+
+## Validation du repositionnement et du suivi vertical C sur Jetson
+
+Repositionnement manuel : Pan 0.132945 rad inchangé, Tilt
+-0.311909 -> -0.061359 rad pour consigne -0.05 rad, vitesse 0.12.
+Écart résiduel 0.011359 rad (0.65°), dans le critère choisi.
+Après environ 102 s, Pan inchangé, Tilt -0.066473 rad (un pas
+supplémentaire); tête équilibrée. Graphe de repositionnement :
+aucun autre publisher, driver seul abonné. Graphe de suivi :
+follower seul publisher, driver seul abonné; cmd_vel sans abonné.
+Après activation, la position relevée du Tilt est -0.347702 rad,
+près de la limite basse du banc. Après désactivation, Pan
+0.122718, Tilt -0.357929 rad (dans la tolérance de mesure).
+Ne pas confondre ces relevés ponctuels avant/après avec les
+échantillons du rapport C.
+
+Rapport qbo_head_2b3_C_vertical.json : second essai de l'opérateur,
+30 s, distance 1.50 m, déplacement vertical indiqué 40 cm
+(amplitude totale ou par côté non précisée). Premier essai non
+enregistré ici, impression de débattement réduit confirmée par
+les bornes du banc, sans changement des limites nominales.
+C : PASS du contrat, 851/854 observations en TRACKING (99.65%),
+1 SEARCH, 2 CANDIDATE. 74/74 confirmations globales; 15 rectangles
+supplémentaires rejetés pour dimensions (89 lignes, 74 acceptées).
+1 perte KCF et 1 réacquisition réservée; 3 échecs update, 2
+récupérations réussies. Aucun nouveau timeout observation/joint,
+aucun gap de contrôle, aucun rejet de frame dans le delta de
+diagnostics. 454 retours articulaires, âge médian/max 4.822/8.048
+ms, gap max 97.30 ms. 122 messages tête, 106 commandes Tilt,
+23 Pan (certaines combinées); 0 base, outside_goals vide, errors
+vide. Vitesse médiane/max Tilt demandée 0.07560/0.23399 rad/s,
+max mesurée 0.23248; intervalle médian de commande 85.75 ms.
+Pan min/max -0.071586/+0.040906 rad (6.45° d'amplitude);
+Tilt -0.352816/-0.127832 rad (12.89°), dans la fenêtre avec
+tolérance de mesure. Diagnostic final Tilt joint_limit, erreur
+-0.061802 rad, vitesse demandée 0; confirme inhibition à la borne,
+pas une impossibilité mécanique. Le Pan finit en mouvement avec
+diagnostic High position error (23 pas, seuil 20), sans défaut
+latched ni erreur de commande, feedback valide; Tilt OK. Tensions
+9.1/9.2 V. Les snapshots ne constituent pas une trace temporelle
+continue ni une preuve de bonne convergence en tout instant.
+
+Opérateur : légers tremblements en mouvement comparables à ceux
+du Pan. Le décalage latéral caméra n'explique probablement pas
+seul les saccades des deux axes. Pistes : faible vitesse,
+quantification, frottement/jeu, variations de la consigne,
+freinages et reprises. Ne pas modifier gains ou limites avant
+le combiné. Suivi vertical fonctionnel validé dans la plage
+observée, débattement total et fluidité non validés. Réserve B2
+sur feedback Tilt au-delà de tolérance maintenue; pas de reprise
+des essais précédents demandée.
+
+## Essai combiné Pan/Tilt D — 30 secondes, une seule acquisition
+
+Documentation seule après C; mêmes versions et profil physique,
+domaine 80, pas de nouveau test unitaire ou compilation. SBE,
+base, balayage et debug image restent désactivés. Préparer les
+cinq terminaux et vérifier dégagement, port, préfixe et graphe
+selon la préparation initiale. En cas de redémarrage, driver
+seul d'abord (terminal 3, mêmes arguments). Suivre la procédure
+de repositionnement Tilt ci-dessus si celui-ci est près de la
+borne ou loin de -0.05 rad (ex. dernier relevé -0.357929).
+Position Pan initiale attendue dans +/-0.30 rad; ne pas lancer
+de commande manuelle concurrente avec le follower. Si erreur,
+feedback absent ou position réelle hors limites nominales,
+ne pas poursuivre. Si repositionnement nécessaire, vérifier
+l'absence de publisher concurrent et envoyer uniquement Tilt
+-0.05 rad à 0.12 rad/s, puis vérifier convergence; pas de
+répétition automatique ni de modification des limites.
+
+Démarrer les terminaux 1 (caméra), 2 (tracker), 4 (follower
+désactivé initialement), mêmes commandes de cette documentation.
+Terminal 5 : vérifier feedback et graphe; cmd_joints a exactement
+un publisher follower et un subscriber driver, cmd_vel aucun
+subscriber. Ajuster sa propre position assise / hauteur face
+au regard, à 1.50 m (sans déplacer la tête à la main). Activer
+le suivi tête seule avec service suivant :
+
+```bash
+ros2 service call /qbo_face_following/set_follower_status \
+  qbo_msgs/srv/SetFollowerStatus \
+  "{enable_head_movement: true, enable_base_rotation: false}"
+ros2 topic echo /vision_bench/joint_states --once
+```
+
+Attendre stabilisation. La position de départ est importante :
+Pan entre -0.30 et +0.30 rad, Tilt entre -0.15 et +0.05 rad
+(cible proche de -0.05). Le Tilt a ainsi au moins 0.20 rad de
+marge vers les bornes, pour un déplacement de visage de 15 cm
+à 1.50 m (environ 0.10 rad par axe). Si non, ajuster la hauteur
+ou position latérale de l'opérateur sans forcer le robot.
+Si impossibilité de centrer ou dérive hors fenêtre, désactiver
+et transmettre le retour, ne pas acquérir en butée.
+
+```bash
+python3 ~/qbo_ws/src/qbo_vision/tools/face_head_physical_probe.py \
+  --mode tracking --seconds 30 > ~/qbo_head_2b3_D_combined.json
+```
+
+Position centrale initiale = référence du visage. Garder la
+distance constante, visage vers caméra, mouvements lents :
+0–5 s immobile; 5–10 s en diagonale haut/gauche (+15 cm de
+hauteur, 15 cm latéralement); 10–20 s traverser lentement le
+centre vers bas/droite (-15 cm de hauteur, 15 cm côté opposé);
+20–25 s retour au centre initial; 25–30 s immobile. Gauche et
+droite du point de vue de l'opérateur face au robot. Ne pas
+chercher les butées et interrompre si mouvement incorrect ou
+défaut. Observer simultanéité apparente des axes, tremblements,
+inversion et arrêt. Le rapport passif valide le contrat, pas
+la coordination ou la fluidité en soi. Examiner commandes et
+amplitudes des deux axes, messages combinés par différence
+des compteurs, pertes tracker et holds, erreurs et diagnostics
+driver. Pas de preuve de simultanéité matérielle à partir de
+ces agrégats seuls.
+
+```bash
+ros2 service call /qbo_face_following/set_follower_status \
+  qbo_msgs/srv/SetFollowerStatus \
+  "{enable_head_movement: false, enable_base_rotation: false}"
+```
+
+Arrêter proprement les nodes. Retour attendu : position de
+départ après centrage, rapport JSON D, ressenti montée/descente,
+droite/gauche, inversion et stabilité finale. Ne pas répéter
+automatiquement. Résultat physique D en attente. L'optimisation
+ultérieure de fluidité se fera pour les deux axes ensemble.
