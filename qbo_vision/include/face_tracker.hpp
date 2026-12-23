@@ -3,6 +3,7 @@
 
 #include <rclcpp/rclcpp.hpp>
 #include "face_frame_contract.hpp"
+#include "face_track_motion.hpp"
 #include <sensor_msgs/msg/image.hpp>
 #include <sensor_msgs/msg/camera_info.hpp>
 
@@ -52,16 +53,15 @@ private:
 
     // Validation / scoring
     bool validateFaceRect(const cv::Rect &face, const cv::Size &image_size, float *score = nullptr) const;
-    cv::Rect buildLocalRoiFromPrediction(const cv::Size &frame_size, int scale = 3) const;
+    cv::Rect buildLocalRoiFromPrediction(const cv::Size &frame_size, int64_t stamp, int scale = 3) const;
 
-    // Kalman helpers
-    void resetKalmanToFace(const cv::Rect &face);
-    cv::Point2f predictKalmanCenter();
-    cv::Point2f correctKalmanCenter(const cv::Point2f &meas);
+    bool detectMeasurement(const cv::Mat &frame, int64_t stamp, cv::Rect &face,
+                           float &score, std::vector<float> &landmarks);
+    void recordDetectorMetadata(const cv::Mat &frame, float score,
+                                const std::vector<float> &landmarks);
 
     // Tracking helpers
     void resetTrackingState();
-    void smoothTrackedFaceSize(cv::Rect &face, const cv::Size &frame_size);
     float computeDistance(const cv::Rect &face) const;
 
     // ROS
@@ -94,17 +94,18 @@ private:
     bool tracker_initialized_;
 
     cv::Rect tracked_face_;
-    cv::Rect previous_face_;
-    cv::Rect local_roi_;
-
-    // Kalman
-    cv::KalmanFilter kalman_;
+    qbo_vision::TrackMotion motion_;
+    qbo_vision::TrackCadence cadence_;
+    uint64_t rechecks_ = 0;
+    uint64_t recheck_misses_ = 0;
+    uint64_t kcf_refreshes_ = 0;
+    uint64_t tracking_losses_ = 0;
+    double refresh_iou_ = 0.85;
 
     // Camera
     float fx_;
     int image_width_;
     int image_height_;
-    uint64_t frame_count_;
 
     // Diagnostic monitoring
     qbo_vision::FrameContract frame_contract_{0.35, 0.05, 0.5};
@@ -122,7 +123,6 @@ private:
     float calibration_fx_ = 0.0f;
 
     // Periodic re-check
-    int recheck_period_;
     int missed_rechecks_;
     int max_missed_rechecks_;
 
@@ -157,12 +157,6 @@ private:
     double haar_scale_factor_;
     int haar_min_neighbors_;
     int haar_min_face_size_px_;
-
-    // Temporal smoothing for tracked face size
-    float size_smoothing_alpha_;
-    bool smoothed_face_valid_;
-    float smoothed_face_width_;
-    float smoothed_face_height_;
 
     // Tracker confidence
     float tracker_confidence_;

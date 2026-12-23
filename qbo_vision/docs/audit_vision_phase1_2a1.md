@@ -240,3 +240,30 @@ Attendre diagnostic ERROR, événement observation invalide (state 0,
 header nul, géométrie vide), puis récupération et nouvelle acquisition
 sur images fraîches. Répéter une fois. Vérifier absence de mouvement
 (follower non lancé). Documenter l'âge et les rejets réels avant 2A.2.
+
+### Validation matérielle finale — 23 décembre 2026
+
+Overlay usb_cam compilé sur Jetson, préfixe confirmé dans
+~/qbo_usb_cam_ws/install/usb_cam. Pager Git rendu non interactif (cf02219).
+Après deux démarrages, 230 et 225 images reçues, aucun rejet :
+
+| Mesure | Session 1 | Session 2 |
+|---|---:|---:|
+| Âge min/médian/max (ms) | 44,769 / 49,191 / 53,620 | 45,749 / 49,777 / 54,053 |
+| FPS observés | 22,83 | 22,33 |
+| Intervalle médian/max réception (ms) | 40,026 / 284,433 | 40,016 / 286,345 |
+
+PASS camera freshness pour les deux sessions. Le propriétaire confirme
+amélioration visuelle de fluidité/réactivité (non chronométrée).
+Essai B : diagnostic OK, TRACKING, header default_cam préservé; 23,94 Hz
+sur 247 intervalles, pic 130 ms. De 934 à 10064 images reçues, 9130
+acceptées supplémentaires, 93 rejets initiaux inchangés (cause non établie).
+Essai C : arrêt caméra, ERROR/SEARCH et compteur timeout 1->2;
+à la reprise OK/SEARCH puis TRACKING sans relancer le tracker.
+Un rejet supplémentaire à la transition; bilan 10294 reçues, 10200
+acceptées, 94 rejetées (99,09 %). Le log transmis ne mesure pas
+la latence exacte du timeout ni l'événement vide à cette transition réelle;
+ces comportements ont été couverts par les 11 vérifications synthétiques.
+Phase 2A.1 validée pour le banc isolé, sans follower ni moteurs.
+La correction d'horodatage est obligatoire pour reproduire ce banc.
+Ne pas intégrer automatiquement l'overlay au SBE.
