@@ -10,6 +10,55 @@ import rclpy
 from rclpy.node import Node
 from rclpy.qos import QoSProfile, ReliabilityPolicy, DurabilityPolicy
 from qbo_msgs.msg import FaceObservation
+from diagnostic_msgs.msg import DiagnosticArray
+
+
+TIMING_STAGES = ("callback", "kcf_update", "kcf_init", "yunet_global",
+                 "yunet_local", "debug_draw", "debug_publish",
+                 "observation_publish", "arrival_gap", "source_gap")
+COUNTERS = ("frames_received", "frames_accepted", "frames_rejected", "stream_timeouts",
+            "track_sessions", "tracking_losses", "recheck_attempts", "recheck_misses",
+            "global_recheck_matches", "global_recheck_empty", "global_recheck_filtered",
+            "global_recheck_incompatible", "global_recheck_ambiguous",
+            "local_confirm_attempts", "local_confirm_successes", "local_confirm_failures",
+            "local_confirm_blocked", "recovery_attempts", "recovery_successes",
+            "recovery_failures", "recovery_skipped", "multi_face_detector_frames",
+            "loss_stream", "loss_kcf_update", "loss_recheck", "loss_association_ambiguous",
+            "target_hold_starts", "target_hold_reacquisitions", "target_hold_expirations")
+
+
+def timing_report(before, after, expect_debug):
+    """Report deltas between periodic diagnostics; maxima remain node-lifetime."""
+    try:
+        mode = after["publish_debug_image"]
+        if mode not in ("true", "false") or before["publish_debug_image"] != mode:
+            raise ValueError("debug mode changed")
+        if expect_debug is not None and (mode == "true") != (expect_debug == "on"):
+            raise ValueError("unexpected debug mode")
+        print("Timing debug mode:", mode)
+        print("Timing counter deltas (diagnostic snapshot window):")
+        for key in COUNTERS:
+            delta = int(after[key])-int(before[key])
+            if delta < 0:
+                raise ValueError("counter reset: " + key)
+            print(f"  {key}: {delta}")
+        print("Timing stage | samples | mean ms (window) | max ms (node lifetime)")
+        for key in TIMING_STAGES:
+            count = int(after[key+"_count"])-int(before[key+"_count"])
+            total = float(after[key+"_sum_ms"])-float(before[key+"_sum_ms"])
+            maximum = float(after[key+"_max_ms"])
+            if count < 0 or not math.isfinite(total) or total < -1e-6 or not math.isfinite(maximum) or maximum < 0:
+                raise ValueError("invalid or reset timing: " + key)
+            mean = f"{max(total,0)/count:.3f}" if count else "n/a"
+            print(f"  {key}: {count} | {mean} | {maximum:.3f}")
+        print("Last timeout since commit ms:", after["last_timeout_since_commit_ms"])
+        print("Last timeout previous callback ms:", after["last_timeout_previous_callback_ms"])
+        print("Last local confirmation:", after["last_local_confirm"])
+        print("PASS timing snapshot (instrumentation only)")
+        return True
+    except (KeyError, ValueError, OverflowError) as exc:
+        print("FAIL timing snapshot:", exc)
+        return False
 
 
 def main():
@@ -24,7 +73,13 @@ def main():
                               help="Require exact number of observed sessions and SEARCH between them")
     parser.add_argument("--require-multiple", action="store_true",
                         help="Require at least one observation with multiple face detections")
+    parser.add_argument("--timing", action="store_true",
+                        help="Include before/after tracker diagnostic counters and timings")
+    parser.add_argument("--expect-debug", choices=("on", "off"),
+                        help="Check node debug mode; requires --timing")
     args = parser.parse_args()
+    if args.expect_debug is not None and not args.timing:
+        parser.error("--expect-debug requires --timing")
     if args.expect_tracks is not None and args.expect_tracks < 2:
         parser.error("--expect-tracks must be >= 2")
     if not 0 < args.seconds <= 120:
@@ -45,15 +100,30 @@ def main():
     direct_switches = 0
     search_between = False
     sessions_without_search = 0
+    latest_diag = None
+    baseline = None
+    diag_sequence = 0
+    capture = True
+
+    def diagnostic_callback(msg):
+        nonlocal latest_diag, diag_sequence
+        for status in msg.status:
+            if status.name == "face_tracker":
+                latest_diag = {value.key: value.value for value in status.values}
+                diag_sequence += 1
+                break
 
     def callback(msg):
         nonlocal start, previous, last_stamp, last_active_id, detector_frames, multi_frames, direct_switches
-        nonlocal search_between, sessions_without_search
+        nonlocal search_between, sessions_without_search, baseline
+        if not capture:
+            return
         tracked = msg.tracking_state == 3
         if start is None:
             if args.expect_stable and not tracked:
                 return
             start = time.monotonic()
+            baseline = latest_diag.copy() if latest_diag is not None else None
         states[msg.tracking_state] += 1
         if msg.faces_detected > 1:
             multi_frames += 1
@@ -112,6 +182,14 @@ def main():
     try:
         qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT,
                          durability=DurabilityPolicy.VOLATILE)
+        if args.timing:
+            diag_sub = node.create_subscription(DiagnosticArray, "/diagnostics", diagnostic_callback, qos)
+            deadline = time.monotonic()+5
+            while latest_diag is None and time.monotonic()<deadline and rclpy.ok():
+                rclpy.spin_once(node, timeout_sec=0.1)
+            if latest_diag is None:
+                print("FAIL: tracker diagnostics unavailable")
+                return 1
         sub = node.create_subscription(
             FaceObservation, "/qbo_face_tracking/face_observation", callback, qos)
         deadline = time.monotonic()+15
@@ -122,6 +200,7 @@ def main():
             return 1
         while time.monotonic()<start+args.seconds and rclpy.ok():
             rclpy.spin_once(node, timeout_sec=0.05)
+        capture = False
         print("States:", dict(sorted(states.items())))
         print("Distinct track IDs:", len(ids))
         print("Frames with detector metadata:", detector_frames)
@@ -147,6 +226,17 @@ def main():
         if args.require_multiple:
             passed = passed and multi_frames > 0
         print("PASS face motion observations" if passed else "FAIL face motion observations")
+        if args.timing:
+            seq = diag_sequence
+            deadline = time.monotonic()+5
+            while diag_sequence == seq and time.monotonic()<deadline and rclpy.ok():
+                rclpy.spin_once(node, timeout_sec=0.1)
+            if diag_sequence == seq or baseline is None:
+                print("FAIL: final tracker diagnostics unavailable")
+                passed = False
+            else:
+                passed = timing_report(baseline, latest_diag, args.expect_debug) and passed
+            node.destroy_subscription(diag_sub)
         node.destroy_subscription(sub)
         return 0 if passed else 1
     finally:

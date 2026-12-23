@@ -45,6 +45,32 @@ inline TargetChoice associate_target(const std::vector<FaceCandidate> &candidate
     return result;
 }
 
+// A failed global association only permits local confirmation when the
+// global scene has no plausible competing observation near either reference.
+// Unvalidated raw global rows are conservatively treated as uncertainty.
+enum class LocalConfirmGate { Allowed, Matched, Ambiguous, Uncertain, Conflict, Gap };
+inline LocalConfirmGate local_confirm_gate(
+    const TargetChoice &choice, const std::vector<FaceCandidate> &global,
+    int raw_count, const TrackBox &measured, const TrackBox &prediction,
+    double elapsed)
+{
+    if(choice.ambiguous) return LocalConfirmGate::Ambiguous;
+    if(choice.index>=0) return LocalConfirmGate::Matched;
+    if(!std::isfinite(elapsed) || elapsed<=0 || elapsed>0.2 ||
+       measured.w<=0 || measured.h<=0 || prediction.w<=0 || prediction.h<=0)
+        return LocalConfirmGate::Gap;
+    if(raw_count<0 || static_cast<size_t>(raw_count)!=global.size())
+        return LocalConfirmGate::Uncertain;
+    for(const auto &c:global) {
+        if(!usable_candidate(c)) return LocalConfirmGate::Uncertain;
+        // A nonmatching detection overlapping either reference is a potential
+        // competing face, even when scale/center gates reject it.
+        if(overlap(measured,c.box)>0 || overlap(prediction,c.box)>0)
+            return LocalConfirmGate::Conflict;
+    }
+    return LocalConfirmGate::Allowed;
+}
+
 // Initial acquisition: prefer larger, central, high-confidence faces.
 // Deterministic tie break independent of detector row order.
 inline TargetChoice acquire_target(const std::vector<FaceCandidate> &candidates,

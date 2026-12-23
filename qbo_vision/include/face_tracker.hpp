@@ -6,6 +6,7 @@
 #include "face_frame_contract.hpp"
 #include "face_track_motion.hpp"
 #include "face_target_association.hpp"
+#include "face_timing.hpp"
 #include <sensor_msgs/msg/image.hpp>
 #include <sensor_msgs/msg/camera_info.hpp>
 
@@ -55,7 +56,7 @@ private:
         float score;
         std::vector<float> landmarks;
     };
-    std::vector<Detection> detectYuNetCandidates(const cv::Mat &frame, const cv::Rect &roi);
+    std::vector<Detection> detectYuNetCandidates(const cv::Mat &frame, const cv::Rect &roi, bool local);
     std::vector<Detection> detectCandidates(const cv::Mat &frame, bool allow_haar);
     static std::vector<qbo_vision::FaceCandidate> associationCandidates(
         const std::vector<Detection> &detections);
@@ -124,6 +125,17 @@ private:
     uint64_t reservation_waits_ = 0, reservation_expirations_ = 0;
     uint64_t reservation_reacquisitions_ = 0;
     size_t last_global_candidates_ = 0;
+    uint64_t global_recheck_matches_=0, global_recheck_empty_=0;
+    uint64_t global_recheck_filtered_=0, global_recheck_incompatible_=0;
+    uint64_t global_recheck_ambiguous_=0;
+    uint64_t local_confirm_attempts_=0, local_confirm_successes_=0;
+    uint64_t local_confirm_failures_=0, local_confirm_blocked_=0;
+    std::string last_local_confirm_="None";
+    qbo_vision::TimingStats callback_time_, kcf_time_, kcf_init_time_,
+        global_detector_time_, local_detector_time_, debug_draw_time_,
+        debug_publish_time_, observation_publish_time_;
+    qbo_vision::GapTiming arrival_gap_, source_gap_;
+    double last_timeout_since_commit_ms_=0, last_timeout_callback_ms_=0;
     double refresh_iou_ = 0.85;
 
     // Camera

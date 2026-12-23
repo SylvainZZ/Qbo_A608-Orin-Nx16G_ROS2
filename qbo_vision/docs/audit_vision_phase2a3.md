@@ -101,3 +101,32 @@ Caméra overlay et tracker réel comme phase 2A.2B, sans follower.
    Les probes ne conservent aucune image, aucune identité ni position
    personnelle, uniquement des agrégats. Les cas de croisement nécessitent
    aussi une observation humaine (le probe ne sait pas qui est suivi).
+
+## Résultats réels 2A.3 — 23 décembre 2026
+
+| Exercice | IDs | Âge médian / max ms | Intervalle max ms | Résultat |
+|---|---:|---|---:|---|
+| A/B (nouveau probe, non strict) | 6 | 55,349 / 92,020 | 436,017 | contrat PASS, stabilité non validée |
+| C (deux visages) | 7 | 58,680 / 115,815 | 300,007 | FAIL strict |
+| D (occultation) | 4 | 56,513 / 85,064 | 132,017 | PASS contrat |
+| E (changement interlocuteur) | 3 | 57,025 / 94,121 | 332,013 | FAIL (2 attendu) |
+| F (LEGO sans visage) | 0 | 56,489 / 64,224 | — | PASS (594 SEARCH) |
+
+Premier résultat A/B fourni (11 IDs, sans compteurs nouveaux) identique
+au résultat 2A.2, exclu de la comparaison. Tous les probes nouveaux :
+aucune erreur de contrat, aucun changement direct d'ID observé ni
+nouvelle session sans SEARCH observé. C : 41 observations avec plusieurs
+détections; aucun changement d'identité réel ne peut être déduit des IDs.
+Viewer actif. Pas de diagnostics isolés C et D.
+
+Diagnostic final cumulé : 15471 images reçues/acceptées, 0 rejet;
+10 timeouts; 59 sessions/59 pertes (28 KCF update, 23 recheck,
+8 stream, 0 ambiguïté). 1002 rechecks/23 misses, 331 KCF refreshes;
+94 échecs KCF + 1 géométrie, 82 tentatives/67 succès (81,71 %),
+15 échecs, 13 non autorisées. 54 détections globales multi-visage;
+51 réservations, 32 expirations, 18 réacquisitions (une autre fin
+possible par reset stream). Les sorties volontaires sont incluses.
+L'augmentation des misses et timeouts n'est pas attribuable avec
+certitude au global ou au viewer (conditions et durées différentes).
+Association partiellement validée, continuité non validée.
+Suite : [2A.3B — confirmation hybride et mesures](audit_vision_phase2a3b.md).

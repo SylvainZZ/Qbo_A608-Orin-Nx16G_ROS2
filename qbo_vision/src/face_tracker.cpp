@@ -5,6 +5,7 @@
 #include <cmath>
 #include <algorithm>
 #include <sstream>
+#include <utility>
 #include <std_srvs/srv/set_bool.hpp>
 
 #define REAL_FACE_HEIGHT 0.21
@@ -313,20 +314,23 @@ bool FaceTracker::detectFaceHaar(const cv::Mat &gray, cv::Rect &face)
 }
 
 std::vector<FaceTracker::Detection> FaceTracker::detectYuNetCandidates(
-    const cv::Mat &frame, const cv::Rect &roi)
+    const cv::Mat &frame, const cv::Rect &roi, bool local)
 {
     std::vector<Detection> result;
     total_faces_detected_=0;
     const auto bounded = roi & cv::Rect(0,0,frame.cols,frame.rows);
     if(!use_yunet_ || !yunet_ || bounded.empty())
         return result;
+    qbo_vision::ScopedTiming timer(local ? local_detector_time_ : global_detector_time_);
     const cv::Mat input = frame(bounded).clone();
     yunet_->setInputSize(input.size());
     cv::Mat detections;
     yunet_->detect(input, detections);
-    if(detections.empty() || detections.cols < 15 || detections.type() != CV_32FC1)
+    if(detections.empty())
         return result;
-    total_faces_detected_ = detections.rows;
+    total_faces_detected_ = std::max(1, detections.rows);
+    if(detections.cols < 15 || detections.type() != CV_32FC1)
+        return result;
     for(int i=0; i<detections.rows; ++i)
     {
         const float x=detections.at<float>(i,0), y=detections.at<float>(i,1);
@@ -357,7 +361,7 @@ std::vector<FaceTracker::Detection> FaceTracker::detectYuNetCandidates(
 std::vector<FaceTracker::Detection> FaceTracker::detectCandidates(
     const cv::Mat &frame, bool allow_haar)
 {
-    auto result=detectYuNetCandidates(frame,cv::Rect(0,0,frame.cols,frame.rows));
+    auto result=detectYuNetCandidates(frame,cv::Rect(0,0,frame.cols,frame.rows),false);
     last_global_candidates_=result.size();
     if(result.size()>1) ++multi_face_frames_;
     if(result.empty() && allow_haar && use_haar_fallback_) {
@@ -431,7 +435,7 @@ bool FaceTracker::recoverTracking(const cv::Mat &frame, int64_t stamp, cv::Rect 
     ++recovery_attempts_;
     try {
         const auto roi = buildLocalRoiFromPrediction(frame.size(), stamp);
-        const auto detections = detectYuNetCandidates(frame,roi);
+        const auto detections = detectYuNetCandidates(frame,roi,true);
         const bool found = detections.size()==1;
         if(found && qbo_vision::compatible_recovery(
             asBox(tracked_face_), motion_.predict(stamp), asBox(detections[0].box),
@@ -439,7 +443,7 @@ bool FaceTracker::recoverTracking(const cv::Mat &frame, int64_t stamp, cv::Rect 
         {
             const auto &face=detections[0].box;
             auto replacement = cv::TrackerKCF::create();
-            replacement->init(frame, face);
+            { qbo_vision::ScopedTiming timer(kcf_init_time_); replacement->init(frame, face); }
             tracker_ = replacement;
             tracked_face_ = measured = face;
             recordDetectorMetadata(frame, detections[0].score, detections[0].landmarks);
@@ -494,15 +498,69 @@ void FaceTracker::confirmTarget(const cv::Mat &frame, int64_t stamp, cv::Rect &m
     cadence_.mark(stamp);
     ++rechecks_;
     ++association_checks_;
-    const auto detections=detectCandidates(frame,!use_yunet_);
+    auto detections=detectCandidates(frame,!use_yunet_);
     const auto candidates=associationCandidates(detections);
+    const int global_raw=total_faces_detected_;
     const auto prediction=motion_.predict(stamp);
-    const auto choice=qbo_vision::associate_target(candidates,asBox(measured),&prediction);
+    auto choice=qbo_vision::associate_target(candidates,asBox(measured),&prediction);
+    if(choice.index>=0) ++global_recheck_matches_;
+    else if(choice.ambiguous) ++global_recheck_ambiguous_;
+    else if(global_raw==0 && candidates.empty()) ++global_recheck_empty_;
+    else if(candidates.empty()) ++global_recheck_filtered_;
+    else ++global_recheck_incompatible_;
+
+    if(choice.index<0 && !choice.ambiguous)
+    {
+        const auto gate=qbo_vision::local_confirm_gate(choice,candidates,global_raw,
+            asBox(measured),prediction,motion_.elapsed(stamp));
+        if(use_yunet_ && yunet_ && gate==qbo_vision::LocalConfirmGate::Allowed &&
+           frame_contract_.fresh(stamp,this->now().nanoseconds()))
+        {
+            ++local_confirm_attempts_;
+            try {
+                const auto roi=buildLocalRoiFromPrediction(frame.size(),stamp);
+                auto local=detectYuNetCandidates(frame,roi,true);
+                const int local_raw=total_faces_detected_;
+                // Preserve global multi-face evidence, without adding detections twice.
+                total_faces_detected_=std::max(global_raw,local_raw);
+                if(local.size()==1 && qbo_vision::compatible_recovery(
+                    asBox(measured),prediction,asBox(local[0].box),local_raw,true,
+                    local[0].score,yunet_score_threshold_) &&
+                    frame_contract_.fresh(stamp,this->now().nanoseconds()))
+                {
+                    detections=std::move(local);
+                    choice={0,false};
+                    ++local_confirm_successes_;
+                    last_local_confirm_="confirmed";
+                }
+                else last_local_confirm_=local_raw>1 ? "local_ambiguous" :
+                    (local.empty() ? "no_local_candidate" : "incompatible_or_expired");
+            } catch(const cv::Exception &) {
+                total_faces_detected_=global_raw;
+                last_local_confirm_="opencv_exception";
+            }
+            if(choice.index<0) ++local_confirm_failures_;
+        }
+        else
+        {
+            ++local_confirm_blocked_;
+            switch(gate) {
+                case qbo_vision::LocalConfirmGate::Conflict: last_local_confirm_="global_conflict"; break;
+                case qbo_vision::LocalConfirmGate::Uncertain: last_local_confirm_="unvalidated_global_rows"; break;
+                case qbo_vision::LocalConfirmGate::Gap: last_local_confirm_="source_gap"; break;
+                default: last_local_confirm_="unavailable_or_expired"; break;
+            }
+        }
+    }
+    else if(choice.ambiguous)
+    {
+        ++local_confirm_blocked_;
+        last_local_confirm_="global_ambiguous";
+    }
     if(choice.index<0)
     {
         ++recheck_misses_;
         if(choice.ambiguous) ++association_ambiguities_;
-        // A missing or ambiguous detector confirmation ends the old session.
         loseTarget(choice.ambiguous ? "association_ambiguous" : "recheck",stamp);
         return;
     }
@@ -513,7 +571,7 @@ void FaceTracker::confirmTarget(const cv::Mat &frame, int64_t stamp, cv::Rect &m
     if(qbo_vision::overlap(asBox(raw),asBox(d.box))<refresh_iou_)
     {
         auto replacement=cv::TrackerKCF::create();
-        replacement->init(frame,d.box);
+        { qbo_vision::ScopedTiming timer(kcf_init_time_); replacement->init(frame,d.box); }
         tracker_=replacement;
         tracked_face_=d.box;
         ++kcf_refreshes_;
@@ -553,6 +611,8 @@ void FaceTracker::enableCallback(
         // Enable tracking
         enabled_ = true;
         clearTrackingSession("enable");
+        arrival_gap_.reset_reference();
+        source_gap_.reset_reference();
         frame_contract_.start(steadyNowNs());
         invalidation_sent_ = false;
         stream_error_.clear();
@@ -569,6 +629,8 @@ void FaceTracker::enableCallback(
         enabled_ = false;
         unsubscribeFromCamera();
         clearTrackingSession("disable");
+        arrival_gap_.reset_reference();
+        source_gap_.reset_reference();
         frame_contract_.start(steadyNowNs());
         video_stream_ok_ = false;
         stream_error_.clear();
@@ -710,6 +772,35 @@ void FaceTracker::publishDiagnostics()
     add("target_hold_waits",std::to_string(reservation_waits_));
     add("target_hold_expirations",std::to_string(reservation_expirations_));
     add("target_hold_reacquisitions",std::to_string(reservation_reacquisitions_));
+    add("global_recheck_matches",std::to_string(global_recheck_matches_));
+    add("global_recheck_empty",std::to_string(global_recheck_empty_));
+    add("global_recheck_filtered",std::to_string(global_recheck_filtered_));
+    add("global_recheck_incompatible",std::to_string(global_recheck_incompatible_));
+    add("global_recheck_ambiguous",std::to_string(global_recheck_ambiguous_));
+    add("local_confirm_attempts",std::to_string(local_confirm_attempts_));
+    add("local_confirm_successes",std::to_string(local_confirm_successes_));
+    add("local_confirm_failures",std::to_string(local_confirm_failures_));
+    add("local_confirm_blocked",std::to_string(local_confirm_blocked_));
+    add("last_local_confirm",last_local_confirm_);
+    const auto timing = [&](const std::string &key,const qbo_vision::TimingStats &s) {
+        add(key+"_count",std::to_string(s.count));
+        add(key+"_sum_ms",std::to_string(s.sum_ms));
+        add(key+"_last_ms",std::to_string(s.last_ms));
+        add(key+"_mean_ms",std::to_string(s.mean_ms()));
+        add(key+"_max_ms",std::to_string(s.max_ms));
+    };
+    timing("callback",callback_time_);
+    timing("kcf_update",kcf_time_);
+    timing("kcf_init",kcf_init_time_);
+    timing("yunet_global",global_detector_time_);
+    timing("yunet_local",local_detector_time_);
+    timing("debug_draw",debug_draw_time_);
+    timing("debug_publish",debug_publish_time_);
+    timing("observation_publish",observation_publish_time_);
+    timing("arrival_gap",arrival_gap_.stats);
+    timing("source_gap",source_gap_.stats);
+    add("last_timeout_since_commit_ms",std::to_string(last_timeout_since_commit_ms_));
+    add("last_timeout_previous_callback_ms",std::to_string(last_timeout_callback_ms_));
     add("motion_dt_s", motion_.valid() ? std::to_string(motion_.dt()) : "n/a");
 
     // YuNet detector status
@@ -776,6 +867,8 @@ void FaceTracker::checkFrameTimeout()
     if(enabled_ && frame_contract_.expire(steadyNowNs()))
     {
         ++stream_timeouts_;
+        last_timeout_since_commit_ms_=frame_contract_.elapsed(steadyNowNs())*1000;
+        last_timeout_callback_ms_=callback_time_.last_ms;
         invalidateStream("Frame timeout");
     }
 }
@@ -785,6 +878,8 @@ void FaceTracker::imageCallback(
 {
     if(!enabled_)
         return;
+    qbo_vision::ScopedTiming callback_timer(callback_time_);
+    arrival_gap_.observe(steadyNowNs());
     checkFrameTimeout();
     ++frames_received_;
     const auto reject = [this](const std::string &reason) {
@@ -804,6 +899,7 @@ void FaceTracker::imageCallback(
         reject("Stale, future or non-monotonic frame");
         return;
     }
+    source_gap_.observe(stamp);
     if(!qbo_vision::valid_image_layout(msg->width, msg->height, msg->step, msg->data.size()))
     {
         reject("Invalid image layout");
@@ -888,7 +984,7 @@ void FaceTracker::processFrame(const sensor_msgs::msg::Image::ConstSharedPtr &ms
             if(candidate_hits_ >= candidate_required_hits_)
             {
                 tracker_ = cv::TrackerKCF::create();
-                tracker_->init(frame, face);
+                { qbo_vision::ScopedTiming timer(kcf_init_time_); tracker_->init(frame, face); }
                 tracked_face_ = measured = face;
                 tracker_initialized_ = true;
                 tracking_state_ = TrackingState::TRACKING;
@@ -919,6 +1015,7 @@ void FaceTracker::processFrame(const sensor_msgs::msg::Image::ConstSharedPtr &ms
         bool updated_ok = false;
         const char *failure = "update_false";
         try {
+            qbo_vision::ScopedTiming timer(kcf_time_);
             updated_ok = tracker_->update(frame, updated);
         } catch(const cv::Exception &) {
             failure = "update_exception";
@@ -968,6 +1065,7 @@ void FaceTracker::processFrame(const sensor_msgs::msg::Image::ConstSharedPtr &ms
         }
         else if(publish_debug_image_)
         {
+            qbo_vision::ScopedTiming timer(debug_draw_time_);
             cv::rectangle(frame, measured, cv::Scalar(128,128,128), 1);
             cv::rectangle(frame, cv::Rect(
                 static_cast<int>(output.x),static_cast<int>(output.y),
@@ -1050,11 +1148,14 @@ void FaceTracker::processFrame(const sensor_msgs::msg::Image::ConstSharedPtr &ms
     video_stream_ok_ = true;
     invalidation_sent_ = false;
     stream_error_.clear();
-    face_observation_pub_->publish(face_obs);
+    { qbo_vision::ScopedTiming timer(observation_publish_time_); face_observation_pub_->publish(face_obs); }
 
     if(publish_debug_image_ && viewer_image_pub_)
     try
     {
+        // Overlay text and rectangle draw measured separately from serialization/publish.
+        {
+        qbo_vision::ScopedTiming timer(debug_draw_time_);
         // Convert tracking state to string for debug display
         const char* state_names[] = {"DISABLED", "SEARCH", "CANDIDATE", "TRACKING"};
         std::string tracking_state_str = (face_obs.tracking_state < 4) ? 
@@ -1078,6 +1179,8 @@ void FaceTracker::processFrame(const sensor_msgs::msg::Image::ConstSharedPtr &ms
         cv::putText(frame, conf_stream.str(), cv::Point(20, 105),
                 cv::FONT_HERSHEY_SIMPLEX, 0.7, cv::Scalar(0, 200, 255), 2);
 
+        }
+        qbo_vision::ScopedTiming timer(debug_publish_time_);
         auto debug_msg = cv_bridge::CvImage(face_obs.header, "bgr8", frame);
         viewer_image_pub_->publish(*debug_msg.toImageMsg());
     }

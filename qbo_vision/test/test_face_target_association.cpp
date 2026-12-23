@@ -70,5 +70,27 @@ int main() {
     threw=false;
     try { TargetReservation bad(3); } catch(const std::invalid_argument &) {threw=true;}
     check(threw,"reject excessive hold");
+    using Gate=LocalConfirmGate;
+    const auto gate=[&](std::vector<FaceCandidate> global,int raw,double dt=0.04) {
+        return local_confirm_gate(associate_target(global,a.box,&prediction),global,
+                                  raw,a.box,prediction,dt);
+    };
+    check(gate({},0)==Gate::Allowed,"empty global allows local confirmation");
+    check(gate({b},1)==Gate::Allowed,"distant global candidate permits local confirmation");
+    check(gate({near,b},2)==Gate::Matched,"global match needs no local detector");
+    check(gate({near,ambiguous},2)==Gate::Ambiguous,"ambiguous global blocks fallback");
+    check(gate({{{296,170,80,100},0.95}},1)==Gate::Conflict,"overlapping incompatible global face blocks fallback");
+    check(gate({},1)==Gate::Uncertain,"invalid raw global row blocks fallback");
+    check(gate({b},2)==Gate::Uncertain,"partially invalid global blocks fallback");
+    check(gate({},0,0.2)==Gate::Allowed,"confirmation interval boundary");
+    check(gate({},0,0.20001)==Gate::Gap,"expired local confirmation");
+    check(gate({},0,0)==Gate::Gap,"no prior measurement");
+    check(gate({},0,-0.01)==Gate::Gap,"backwards confirmation");
+    check(gate({},0,std::numeric_limits<double>::quiet_NaN())==Gate::Gap,"invalid interval");
+    check(local_confirm_gate({}, {}, 0, a.box, {},0.04)==Gate::Gap,"no prediction");
+    check(local_confirm_gate({}, {b}, -1, a.box,prediction,0.04)==Gate::Uncertain,"invalid raw count");
+    check(compatible_recovery(a.box,prediction,near.box,1,true,near.score,0.85),"local unique compatible measurement");
+    check(!compatible_recovery(a.box,prediction,near.box,2,true,near.score,0.85),"local raw ambiguity rejected");
+    check(!compatible_recovery(a.box,prediction,b.box,1,true,b.score,0.85),"local other face rejected");
     std::cout<<"PASS face target association: "<<checks<<" checks\n";
 }
