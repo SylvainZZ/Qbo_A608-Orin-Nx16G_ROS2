@@ -14,3 +14,7 @@ realsense-ros/
 __pycache__/
 *.pyc
 
+
+# Private face datasets (prevention only; tracked files require migration)
+faces/
+qbo_private/
