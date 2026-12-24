@@ -1,6 +1,8 @@
 """Standalone qualification tool for the Qbo ReSpeaker XVF3800."""
 
 import argparse
+import math
+import statistics
 import struct
 import sys
 import time
@@ -24,6 +26,7 @@ class Probe:
 
     def __init__(self, dev):
         self.dev = dev
+        self.read_retries = 0
 
     def read(self, name):
         resid, cmd, fmt = PARAMETERS[name]
@@ -33,6 +36,7 @@ class Probe:
             raw = bytes(self.dev.ctrl_transfer(
                 0xC0, 0, 0x80 | cmd, resid, length, timeout=250))
             if raw and raw[0] == 0x40:
+                self.read_retries += 1
                 time.sleep(0.020)
                 continue
             if len(raw) != length or raw[0] != 0:
@@ -45,7 +49,7 @@ class Probe:
         if self.read("GPO_READ_VALUES")[1] != 0:
             raise RuntimeError("Mute actif ou invalide : ecriture LED interdite")
 
-    def write_led(self, name, value):
+    def write_led(self, name, value, *, verbose=True):
         if name not in LED_WRITES:
             raise ValueError(f"Commande d'ecriture interdite : {name}")
         if name == "LED_EFFECT" and not 0 <= value <= 5:
@@ -84,7 +88,8 @@ class Probe:
             raise RuntimeError(f"{name}: attendu={wanted}, lu={received}")
         shown = (" ".join(f"0x{color:06X}" for color in actual)
                  if name == "LED_RING_COLOR" else actual[0])
-        print(f"{name} = {shown} | OK", flush=True)
+        if verbose:
+            print(f"{name} = {shown} | OK", flush=True)
 
     def hold(self, seconds):
         deadline = time.monotonic() + seconds
@@ -199,10 +204,97 @@ class Probe:
             print("Configuration initiale restauree")
 
 
+    def measure_coexistence(self, label, animate=False):
+        """Measure 200 scheduled DoA reads in 20 s; skip expired slots."""
+        print(f"\n=== {label} : 20 s ===", flush=True)
+        print("0-10 s : parler devant (90 deg), avec des pauses", flush=True)
+        start = time.monotonic()
+        initial_retries = self.read_retries
+        times = []
+        latencies = []
+        errors_by_half = [[], []]
+        frames = skipped = errors = 0
+        try:
+            for slot in range(200):
+                deadline = start + slot * 0.1
+                time.sleep(max(0, deadline - time.monotonic()))
+                if slot == 100:
+                    print("10-20 s : parler a droite (180 deg), avec des pauses", flush=True)
+                if time.monotonic() >= deadline + 0.1:
+                    skipped += 1
+                    continue
+                try:
+                    if animate and slot % 5 == 0:
+                        colors = [0] * 12
+                        colors[(slot // 5) % 12] = 0x004000
+                        self.write_led("LED_RING_COLOR", colors, verbose=False)
+                        frames += 1
+                    else:
+                        self.check_mute()
+                    before = time.monotonic()
+                    angle, vad = self.read("DOA_VALUE")
+                    after = time.monotonic()
+                    if not (0 <= angle < 360 and vad in (0, 1)):
+                        raise RuntimeError(f"DOA_VALUE invalide : {(angle, vad)}")
+                    times.append(after)
+                    latencies.append((after - before) * 1000)
+                    if vad:
+                        target = 90 if slot < 100 else 180
+                        errors_by_half[slot // 100].append(abs((angle - target + 180) % 360 - 180))
+                except Exception:
+                    errors += 1
+                    raise
+                if (slot + 1) % 50 == 0:
+                    print(f"{slot + 1}/200 | DoA={angle:3d} | VAD={vad} | "
+                          f"OK={len(times)} | LED={frames}", flush=True)
+            time.sleep(max(0, start + 20 - time.monotonic()))
+        finally:
+            elapsed = time.monotonic() - start
+            ordered = sorted(latencies)
+            p95 = ordered[math.ceil(0.95 * len(ordered)) - 1] if ordered else 0
+            gaps = [(b - a) * 1000 for a, b in zip(times, times[1:])]
+            print(f"RESULTAT {label} : {len(times)}/200 | "
+                  f"{len(times) / max(elapsed, 1e-9):.2f} Hz | "
+                  f"erreurs={errors} | creneaux manques={skipped} | "
+                  f"retries={self.read_retries - initial_retries} | LED={frames}", flush=True)
+            print(f"Duree={elapsed:.2f} s | Lecture P95={p95:.2f} ms "
+                  f"(temporisation incluse) | Intervalle max={max(gaps, default=0):.2f} ms", flush=True)
+            for target, values in zip((90, 180), errors_by_half):
+                median = f"{statistics.median(values):.1f} deg" if values else "N/A"
+                print(f"Cible {target} deg | VAD actif={len(values)} | "
+                      f"erreur mediane={median}", flush=True)
+        return len(times), frames, skipped
+
+    def led_doa(self):
+        """Compare native DoA, rainbow and host-driven ring on one USB handle."""
+        self.check_mute()
+        original_effect = self.read("LED_EFFECT")[0]
+        original_ring = self.read("LED_RING_COLOR")
+        print(f"Configuration initiale: effet={original_effect}, anneau={original_ring}", flush=True)
+        print("3 phases de 20 s, lecture DoA 10 Hz, animation USB 2 Hz en mode 5.", flush=True)
+        try:
+            self.write_led("LED_EFFECT", 4)
+            self.measure_coexistence("DOA NATIF")
+            self.write_led("LED_EFFECT", 2)
+            self.measure_coexistence("ARC-EN-CIEL NATIF")
+            self.write_led("LED_RING_COLOR", (0,) * 12)
+            self.write_led("LED_EFFECT", 5)
+            self.measure_coexistence("ANNEAU PERSONNALISE", animate=True)
+        finally:
+            print("RESTAURATION CONFIGURATION INITIALE", flush=True)
+            try:
+                self.write_led("LED_RING_COLOR", original_ring)
+                self.write_led("LED_EFFECT", original_effect)
+            except Exception as exc:
+                print(f"Restauration impossible : {exc}", file=sys.stderr)
+                raise
+            print("Configuration initiale restauree")
+
+
 def main(argv=None):
     """Run a single explicitly selected test; no ROS node or audio stream."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("test", choices=("status", "led-basic", "led-effects", "led-ring"))
+    parser.add_argument("test", choices=("status", "led-basic", "led-effects", "led-ring", "led-doa"))
     args = parser.parse_args(argv)
     dev = None
     try:
@@ -220,8 +312,10 @@ def main(argv=None):
             probe.led_basic()
         elif args.test == "led-effects":
             probe.led_effects()
-        else:
+        elif args.test == "led-ring":
             probe.led_ring()
+        else:
+            probe.led_doa()
         return 0
     except KeyboardInterrupt:
         print("Test interrompu", file=sys.stderr)

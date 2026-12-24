@@ -238,5 +238,50 @@ class ProbeTests(unittest.TestCase):
         self.assertEqual(self.dev.writes, [19])
 
 
+    def test_coexistence_schedule(self):
+        clock = [0.0]
+        def sleep(seconds):
+            clock[0] += seconds
+        with patch("qbo_respeaker.probe.time.monotonic", side_effect=lambda: clock[0]), patch("qbo_respeaker.probe.time.sleep", side_effect=sleep), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(self.probe.measure_coexistence("TEST", animate=True), (200, 40, 0))
+        self.assertEqual(self.dev.writes, [19] * 40)
+        self.assertAlmostEqual(clock[0], 20.0)
+
+    def test_coexistence_invalid_doa(self):
+        real_read = self.probe.read
+        def invalid(name):
+            return (360, 1) if name == "DOA_VALUE" else real_read(name)
+        with patch.object(self.probe, "read", side_effect=invalid), contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaisesRegex(RuntimeError, "DOA_VALUE invalide"):
+                self.probe.measure_coexistence("TEST")
+
+    def test_coexistence_modes_and_restore(self):
+        initial = self.dev.ring
+        modes = []
+        def measure(label, animate=False):
+            modes.append((self.dev.effect, animate))
+        with patch.object(self.probe, "measure_coexistence", side_effect=measure), contextlib.redirect_stdout(io.StringIO()):
+            self.probe.led_doa()
+        self.assertEqual(modes, [(4, False), (2, False), (5, True)])
+        self.assertEqual((self.dev.effect, self.dev.ring), (4, initial))
+        self.assertEqual((self.dev.brightness, self.dev.speed, self.dev.color), (127, 8, 8256))
+
+    def test_coexistence_restore_on_error(self):
+        initial = self.dev.ring
+        with patch.object(self.probe, "measure_coexistence", side_effect=RuntimeError("test")), contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaisesRegex(RuntimeError, "test"):
+                self.probe.led_doa()
+        self.assertEqual((self.dev.effect, self.dev.ring), (4, initial))
+
+    def test_coexistence_mute_stops(self):
+        def mute(label, animate=False):
+            self.dev.mute = 1
+            self.probe.check_mute()
+        with patch.object(self.probe, "measure_coexistence", side_effect=mute), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(RuntimeError):
+                self.probe.led_doa()
+        self.assertEqual(self.dev.writes, [12])
+
+
 if __name__ == "__main__":
     unittest.main()
