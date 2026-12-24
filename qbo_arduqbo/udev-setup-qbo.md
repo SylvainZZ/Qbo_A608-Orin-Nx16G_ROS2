@@ -59,7 +59,43 @@ SUBSYSTEM=="video4linux", \
   ATTRS{serial}=="01.00.00", \
   ATTR{index}=="0", \
   SYMLINK+="cam_usb"
+
+# ReSpeaker XVF3800 - USB Control
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", \
+  ATTR{idVendor}=="2886", ATTR{idProduct}=="001a", \
+  MODE="0660", GROUP="dialout"
 ```
+
+---
+
+## ReSpeaker XVF3800 — accès au contrôle USB
+
+Le XVF3800 est identifié par PyUSB via le couple VID/PID 2886:001a. Aucun lien /dev/tty* supplémentaire n'est nécessaire : la règle ci-dessus autorise l'accès au périphérique USB au groupe dialout déjà utilisé par Qbo.
+
+Sur Ubuntu 22.04 / Jetson Orin NX, installer la dépendance système sans modifier le venv Whisper :
+
+```bash
+sudo apt install python3-usb
+/usr/bin/python3 -c "import usb; print(usb.__version__)"
+groups
+```
+
+Pour appliquer uniquement la règle ReSpeaker, sans solliciter les autres périphériques, en dehors d'une conversation avec le robot :
+
+```bash
+sudo udevadm control --reload-rules
+sudo udevadm trigger --action=change \
+  --subsystem-match=usb \
+  --attr-match=idVendor=2886 \
+  --attr-match=idProduct=001a
+sudo udevadm settle
+lsusb -d 2886:001a
+ls -l $(lsusb -d 2886:001a | awk '{gsub(":", "", $4); print "/dev/bus/usb/"$2"/"$4}')
+```
+
+La règle est regroupée dans le fichier existant 99-usb-serial.rules ; ne pas créer de règle séparée pour le ReSpeaker. Ne pas lancer le contrôleur en root ni détacher snd-usb-audio.
+
+Validation sur Qbo le 24/12/2026 : lecture VERSION réussie sous l'utilisateur du robot après ajout de la règle, réponse brute [0, 2, 0, 7], firmware USB 2.0.7. La coexistence avec un flux audio actif reste à qualifier.
 
 ---
 
