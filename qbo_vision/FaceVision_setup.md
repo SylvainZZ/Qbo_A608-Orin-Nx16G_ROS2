@@ -1,439 +1,313 @@
+# FaceVision Setup — Qbo Robot
 
-# FaceVision Setup - QBO Robot
+Guide d'installation, de lancement et de maintenance de la vision sur Qbo.
+Mise à jour : 24 décembre 2026 — point d'arrêt de la phase 4.
+Auteur du projet : Zwolinski Sylvain.
 
-Guide de configuration et utilisation du système de vision pour le robot QBO.
+**État : chaîne nominale et identification statique validées sur Qbo ;
+reconnaissance en mouvement et intégration SBE non finalisées.**
+Voir [le compte rendu de phase 4](docs/audit_vision_phase4.md) et les
+audits antérieurs dans `docs/`. La fusion est un checkpoint de développement,
+pas une qualification pour le fonctionnement autonome.
 
----
+## 1. Environnement et compilation
 
-## 🛠️ Compilation
+- Seeed A608, Jetson Orin NX 16 Go, Ubuntu 22.04, JetPack 6.1, ROS 2 Humble.
+- Workspace : `~/qbo_ws` ; dépôt : `~/qbo_ws/src`.
+- Caméra USB 5 Mpx, acquisition actuelle 640 × 480, 30 FPS, MJPEG,
+  conversion `mjpeg2rgb`, `mmap`, périphérique persistant `/dev/cam_usb`.
+- Calibration : `config/calibration/left_camera_640x480.yaml`.
+- Autofocus continu autonome. Ne pas modifier la résolution ni le firmware
+  de la caméra dans le cadre de la phase 4.
+- L'overlay `usb_cam` corrigé pour les horodatages doit rester actif
+  (voir `tools/usb_cam/build_overlay.sh` et les audits précédents).
+- RealSense D435, AIML, Whisper et leurs environnements ne font pas partie
+  de cette chaîne.
+
+Dans un terminal ROS 2 habituel, sans environnement Python AIML/Whisper
+activé, et avec les nodes Vision arrêtés :
 
 ```bash
-colcon build --packages-select qbo_vision --cmake-clean-cache --allow-overriding qbo_vision
-source install/setup.bash
+source /opt/ros/humble/setup.bash
+cd ~/qbo_ws
+colcon build --symlink-install --packages-select qbo_vision --allow-overriding qbo_vision
+source ~/qbo_ws/install/setup.bash
+source ~/qbo_usb_cam_ws/install/local_setup.bash
+
+ros2 pkg prefix qbo_vision
+ros2 pkg prefix qbo_msgs
+ros2 pkg prefix usb_cam
 ```
 
----
+Les deux premiers packages proviennent de `~/qbo_ws/install`, le dernier
+de `~/qbo_usb_cam_ws/install/usb_cam`. Vérifier les YAML installés avant
+les essais : le launch charge les fichiers depuis le package share, pas
+directement depuis le dossier src. Avec `--symlink-install`, vérifier
+le contenu plutôt que supposer qu'il est synchronisé.
 
-## 📷 Calibration Caméra
-
-### 1. Démarrer la caméra USB
+## 2. Lancement nominal (sans mouvement)
 
 ```bash
-ros2 run usb_cam usb_cam_node_exe --ros-args \
-  -p video_device:=/dev/video0 \
-  -p pixel_format:=yuyv \
-  -p image_width:=640 \
-  -p image_height:=480 \
-  -p framerate:=30.0
+ros2 launch qbo_vision qbo_face_vision.launch.py
 ```
 
-### 2. Lancer l'outil de calibration
+Le lancement inclut `camera_with_calibration.launch.py`, démarre le Tracker
+actif (après 2 s) et le Recognition nominal (après 3 s).
+Il désactive les deux modes d'audit et la publication debug par défaut.
+Le Face Follower n'est pas lancé par défaut. Aucun SBE n'est démarré par
+ce fichier.
+
+| Argument de launch | Défaut | Fonction |
+| --- | --- | --- |
+| `debug_image` | `false` | Publier l'image du Tracker pour vérifier le cadrage |
+| `enable_follower` | `false` | Démarrer le Follower avec le profil tête qualifié, mouvements et scan désactivés |
+
+Exemple de visualisation (arrêter le lancement en cours avant de le
+relancer, ne pas lancer deux chaînes Vision) :
 
 ```bash
-ros2 run camera_calibration cameracalibrator \
-  --size 8x6 \
-  --square 0.0285 \
-  --no-service-check \
-  --ros-args \
-  -r image:=/image_raw
-```
-
-### 3. Extraire le fichier de calibration
-
-```bash
-mkdir -p /tmp/calib_temp && \
-tar -xzf /tmp/calibrationdata.tar.gz -C /tmp/calib_temp && \
-mv /tmp/calib_temp/ost.yaml ~/qbo_ws/src/qbo_vision/config/calibration/new_calibration.yaml && \
-rm -r /tmp/calib_temp
-```
-
----
-
-## 🚀 Démarrage Caméra
-
-```bash
-ros2 launch qbo_vision camera_with_calibration.launch.py
-```
-
----
-
-## 👤 Node Face Tracker
-
-### Démarrage
-
-```bash
-ros2 run qbo_vision face_tracker_node --ros-args \
-  --params-file ~/qbo_ws/src/qbo_vision/config/face_tracker.yaml
-```
-
-### Visualisation
-
-```bash
-# Image de debug avec détections
+ros2 launch qbo_vision qbo_face_vision.launch.py debug_image:=true
+# Dans un autre terminal graphique :
 ros2 run rqt_image_view rqt_image_view /qbo_face_tracking/debug_image
-
-# Topic publié (migration vers FaceObservation uniquement)
-ros2 topic echo /qbo_face_tracking/face_observation
 ```
 
-### Contrôle
+Pour la maintenance caméra seule :
+`ros2 launch qbo_vision camera_with_calibration.launch.py`.
+Ne pas lancer ce dernier en parallèle du launch nominal.
 
-#### ✅ Activer le tracking
+**Attention :** `qbo_bringup/launch/profile_vision.launch.py` est encore
+le profil historique, distinct du launch autonome ; son intégration
+commune reste à réaliser. Il peut démarrer le Follower avec les valeurs
+historiques de production et la tête autorisée. Ne pas l'utiliser pour
+les essais isolés de la phase 4.
+
+Les temporisations du launch ne garantissent pas la disponibilité
+effective des flux. Avant tout essai, Qbo immobile et actionneurs
+désactivés, vérifier :
 
 ```bash
-ros2 service call /qbo_face_tracker/enable std_srvs/srv/SetBool "{data: true}"
+ros2 node list
+ros2 topic info /camera_left/image_raw -v
+ros2 topic info /camera_left/camera_info -v
+ros2 topic info /qbo_face_tracking/face_observation -v
+ros2 topic info /qbo_face_recognition/result -v
+ros2 param get /qbo_face_recognition min_face_size_px
 ```
 
-**Réponse attendue :**
-```
-success: True
-message: 'Face tracking enabled'
-```
+Trois nodes Vision attendus : `/usb_cam`, `/qbo_face_tracker`,
+`/qbo_face_recognition`. Le résultat peut n'avoir aucun souscripteur
+tant que le SBE et les outils de suivi sont arrêtés. Un avertissement
+initial de calibration peut survenir avant réception de CameraInfo ;
+s'il persiste ou si aucune observation valide n'arrive, vérifier
+la calibration, les dimensions et le topic, sans lancer un essai.
+Le graphe seul ne prouve pas qu'un flux exploitable existe.
 
-> ⚠️ Le CPU va augmenter quand le tracking est activé.
+## 3. Architecture et interfaces ROS 2
 
-#### ❌ Désactiver le tracking
-
-```bash
-ros2 service call /qbo_face_tracker/enable std_srvs/srv/SetBool "{data: false}"
-```
-
-> 💡 Le CPU retourne à ~0% quand désactivé.
-
-### Options de démarrage
-
-```bash
-# Démarrer avec le tracking déjà activé
-ros2 run qbo_vision face_tracker --ros-args -p start_enabled:=true
-
-# Activer les logs détaillés
-ros2 run qbo_vision face_tracker --ros-args --log-level debug
+```text
+USB Camera ── Image + CameraInfo ──> Face Tracker (YuNet/KCF)
+     │                                  │ FaceObservation
+     └── Image ──> Face Recognition <───┤
+                        │               └──> Face Follower (optionnel)
+                        │                             │
+                FaceRecognitionResult             FollowerStatus
+                        └────────────> Face Adapter / SBE <───┘
 ```
 
-### Commandes utiles
-
-```bash
-# Voir les services disponibles
-ros2 service list | grep enable
-
-# Voir le type du service
-ros2 service type /qbo_face_tracker/enable
-```
-
----
-
-## 🎯 Node Face Follower
-
-### Démarrage
-
-```bash
-ros2 run qbo_vision face_follower_node --ros-args \
-  --params-file src/qbo_vision/config/face_follower.yaml
-```
-
-### ⚙️ Contrôle via Service (SBE - Social Behavior Engine)
-
-Le follower expose un service pour activer/désactiver les mouvements indépendamment.
-
-#### Activer tête + rotation base
-
-```bash
-ros2 service call /qbo_face_following/set_follower_status qbo_msgs/srv/SetFollowerStatus \
-  "{enable_head_movement: true, enable_base_rotation: true}"
-```
-
-#### Tête seule (base immobile)
-
-```bash
-ros2 service call /qbo_face_following/set_status qbo_msgs/srv/SetFollowerStatus \
-  "{enable_head_movement: true, enable_base_rotation: false}"
-```
-
-#### Tout désactiver
-
-```bash
-ros2 service call /qbo_face_following/set_status qbo_msgs/srv/SetFollowerStatus \
-  "{enable_head_movement: false, enable_base_rotation: false}"
-```
-
-### 📊 Topic de Statut
-
-Le follower publie en continu son statut avec la position 3D du visage :
-
-```bash
-ros2 topic echo /qbo_face_following/status
-```
-
-#### Champs importants du FollowerStatus
-
-| Champ | Type | Description |
-|-------|------|-------------|
-| `tracking_state` | uint8 | 0=IDLE, 1=SEARCHING, 2=TRACKING, 3=BLOCKED |
-| `face_x`, `face_y`, `face_z` | float32 | Coordonnées 3D du visage dans le repère robot (mètres) |
-| `face_distance` | float32 | Distance au visage (mètres) |
-| `head_pan`, `head_tilt` | float32 | Position actuelle de la tête (radians) |
-| `head_movement_enabled` | bool | Mouvements de tête activés |
-| `base_rotation_enabled` | bool | Rotation de la base activée |
-| `faces_detected` | uint8 | Nombre de visages détectés |
-
-### 📝 Notes Importantes
-
-- ❌ Le contrôle linéaire (avance/recul) a été retiré du follower
-- ✅ La navigation est déléguée au SBE qui utilise `move_base`
-- ✅ Le follower gère uniquement : tête (pan/tilt) + rotation base (centrage)
-- ✅ La position 3D du visage permet au SBE de planifier la navigation
-
----
-
-## 🧠 Node Face Recognition
-
-### Surveillance des résultats
-
-```bash
-ros2 topic echo /qbo_face_recognition/result
-```
-
-### Enregistrer une nouvelle personne
-
-```bash
-ros2 service call /face_recognition/start_enroll qbo_msgs/srv/StartEnrollPerson "{name: 'Sylvain'}"
-```
-
-### Supprimer une personne de la base de données
-
-```bash
-ros2 service call /face_recognition/remove_person qbo_msgs/srv/RemovePerson "{name: 'Sylvain'}"
-
-Réponse attendue :
-# success: true
-```
-
-
-### Lister les personnes enregistrées
-
-```bash
-ros2 service call /face_recognition/list_persons qbo_msgs/srv/ListPersons
-```
-
----
-
-## 📦 Dépendances
-
-```bash
-sudo apt install ros-humble-rqt-graph
-sudo apt install ros-humble-image-pipeline
-```
-
----
-
-## 🔧 Commandes Diverses Utiles
-
-### Paramètres ROS
-
-```bash
-rosparam list /face_follower
-```
-
-### Topics
-
-```bash
-# Vérifier la fréquence de publication
-ros2 topic hz /camera_left/image_raw
-ros2 topic hz /qbo_face_tracking/face_observation
-
-# Vérifier le délai
-ros2 topic delay /camera_left/image_raw
-```
-
-### Caméra
-
-```bash
-# Lister les formats supportés
-v4l2-ctl --list-formats-ext -d /dev/video0
-```
-
-### TF (Transform)
-
-```bash
-# Visualiser l'arbre des transformations
-ros2 run tf2_tools view_frames
-
-# Publier une transformation statique
-ros2 run tf2_ros static_transform_publisher 0 0 0 0 0 0 map odom
-```
-
-### Processus
-
-```bash
-# Arrêter le node RealSense
-pkill -f realsense2_camera_node
-```
-
-### Navigation
-
-```bash
-# Envoyer un goal de navigation
-ros2 action send_goal /navigate_to_pose nav2_msgs/action/NavigateToPose "
-pose:
-    header:
-      frame_id: 'odom'
-    pose:
-      position:
-        x: 0.5
-        y: 0.2
-        z: 0.0
-      orientation:
-        z: 0.0
-        w: 1.0
-"
-```
-
----
-
-## 📊 Architecture du Système
-
-### Flux de données
-
-```
-Camera → face_tracker → FaceObservation → face_follower → FollowerStatus → SBE
-                            ↓                    ↓
-                     face_recognition      head + base rotation
-                            ↓
-                    FaceRecognitionResult
-```
-
-### Messages et Topics
-
-#### 📡 `/qbo_face_tracking/face_observation`
-
-**Type :** `qbo_msgs/FaceObservation`
-**Publié par :** `face_tracker`
-
-**Contenu :**
-- `tracking_state` : 0=DISABLED, 1=SEARCH, 2=CANDIDATE, 3=TRACKING
-- `center_x`, `center_y` : Position dans l'image
-- `x`, `y`, `width`, `height` : Bounding box
-- `landmarks[10]` : 5 points YuNet (yeux, nez, coins bouche)
-- `distance` : Distance en mètres (par triangulation)
-- `detector_score`, `quality` : Scores de confiance
-- `face_id`, `track_id` : Identifiants
-
-#### 📡 `/qbo_face_following/status`
-
-**Type :** `qbo_msgs/FollowerStatus`
-**Publié par :** `face_follower` (~30Hz)
-
-**Contenu :**
-- `tracking_state` : 0=IDLE, 1=SEARCHING, 2=TRACKING, 3=BLOCKED
-- `face_x`, `face_y`, `face_z` : Coordonnées 3D dans le repère robot (mètres)
-- `face_distance` : Distance en mètres
-- `head_pan`, `head_tilt` : Position actuelle de la tête (radians)
-- `head_movement_enabled`, `base_rotation_enabled` : Capacités activées
-- `blocking_reason` : Raison de blocage si applicable
-
-#### 📡 `/qbo_face_recognition/result`
-
-**Type :** `qbo_msgs/FaceRecognitionResult`
-**Publié par :** `face_recognition`
-
-**Contenu :**
-- `recognized` : bool
-- `name` : string
-- `confidence` : float
-- `face_id` : uint32
+| Topic | Type / fonction |
+| --- | --- |
+| `/camera_left/image_raw` | sensor_msgs/msg/Image ; caméra vers Tracker et Recognition |
+| `/camera_left/camera_info` | sensor_msgs/msg/CameraInfo ; Tracker et Follower |
+| `/qbo_face_tracking/face_observation` | qbo_msgs/msg/FaceObservation |
+| `/qbo_face_tracking/debug_image` | Image annotée si activée |
+| `/qbo_face_recognition/result` | qbo_msgs/msg/FaceRecognitionResult |
+| `/qbo_face_recognition/enrollment_progress` | qbo_msgs/msg/EnrollmentProgress |
+| `/qbo_face_following/status` | qbo_msgs/msg/FollowerStatus |
+| `/joint_states`, `/cmd_joints` | Retour articulaire et commandes tête (Follower) |
+| `/qbo_arduqbo/base_ctrl/cmd_vel` | Commandes de rotation base (Follower) |
+| `/diagnostics` | Diagnostics agrégés |
+
+**FaceObservation** : état 0 DISABLED, 1 SEARCH, 2 CANDIDATE, 3 TRACKING ;
+identifiants de session `face_id`, `track_id` ; boîte x/y/width/height,
+centre, taille (maximum largeur/hauteur), cinq landmarks YuNet, score
+détecteur, qualité, distance estimée et dimensions de l'image. Le score
+et les landmarks des observations KCF seules sont nuls : elles
+ne constituent pas une preuve biométrique.
+
+**FaceRecognitionResult** : header, face_id, known, name, similarity,
+distance, quality. Un résultat inconnu porte `known: false`, `unknown`
+et similarité nulle. Une révocation asynchrone conserve l'ancien face_id
+avec header nul, distance et qualité nulles. Ne pas interpréter ce
+signal de contrôle comme une nouvelle mesure vidéo. Pas de publication
+périodique d'un résultat si aucune paire éligible n'est traitée.
+
+**FollowerStatus** : 0 IDLE, 1 SEARCHING, 2 TRACKING, 3 BLOCKED ;
+autorisations tête/base, motif de blocage, position et distance estimées
+du visage, position de la tête, nombre de visages. Le repère annoncé est
+base_link. La position reste approximative. La translation est en dehors
+du Follower.
 
 ### Services
 
-| Service | Type | Description |
-|---------|------|-------------|
-| `/qbo_face_tracker/enable` | `std_srvs/SetBool` | Activer/désactiver le tracking (économie CPU) |
-| `/qbo_face_following/set_status` | `qbo_msgs/SetFollowerStatus` | Contrôler les capacités du follower (SBE) |
-| `/face_recognition/start_enroll` | `qbo_msgs/StartEnrollPerson` | Enregistrer une nouvelle personne |
-| `/face_recognition/list_persons` | `qbo_msgs/ListPersons` | Lister les personnes enregistrées |
+| Service | Type |
+| --- | --- |
+| `/qbo_face_tracker/enable` | std_srvs/srv/SetBool |
+| `/qbo_face_following/set_follower_status` | qbo_msgs/srv/SetFollowerStatus |
+| `/face_recognition/list_persons` | qbo_msgs/srv/ListPersons |
+| `/face_recognition/start_enroll` | qbo_msgs/srv/StartEnrollPerson |
+| `/face_recognition/remove_person` | qbo_msgs/srv/RemovePerson |
 
----
+Le Tracker peut être activé/désactivé via SetBool. Le lancement nominal
+l'active déjà. Exemples :
 
-## 🤖 Architecture Orientée SBE
-
-### Simplification du face_follower
-
-Le `face_follower` a été transformé en **"capteur intelligent"** :
-
-- ✅ **Gère :** Contrôle tête (pan/tilt) + Rotation base (centrage visage)
-- ❌ **Ne gère plus :** Contrôle linéaire (avance/recul)
-
-### Rôle du SBE (Social Behavior Engine)
-
-Le SBE prend en charge la prise de décision de haut niveau :
-
-1. S'abonne à `/qbo_face_following/status`
-2. Reçoit la position 3D du visage (`face_x`, `face_y`, `face_z`, `distance`)
-3. Planifie la navigation avec `move_base`
-4. Peut activer/désactiver dynamiquement les capacités du follower
-
-### Avantages
-
-| Avantage | Description |
-|----------|-------------|
-| **Séparation claire** | Perception (follower) vs. décision (SBE) |
-| **Flexibilité** | Le SBE peut désactiver la rotation pour éviter les conflits |
-| **Évolutivité** | Ajout facile de comportements complexes (approche, fuite, etc.) |
-| **Coordination** | Le SBE orchestre follower + navigation + autres comportements |
-
----
-
-## 📐 Coordonnées 3D du Visage
-
-### Repère Robot (base_link)
-
-| Axe | Direction | Description |
-|-----|-----------|-------------|
-| **X** | Avant | Positif = devant le robot |
-| **Y** | Gauche | Positif = à gauche, Négatif = à droite |
-| **Z** | Haut | Positif = au-dessus de la base |
-
-### Formules de Calcul
-
-```
-X = distance × cos(tilt) × cos(pan)
-Y = distance × cos(tilt) × sin(pan)
-Z = -distance × sin(tilt)  [signe inversé pour convention QBO]
+```bash
+ros2 service call /qbo_face_tracker/enable std_srvs/srv/SetBool "{data: true}"
+ros2 service call /qbo_face_tracker/enable std_srvs/srv/SetBool "{data: false}"
 ```
 
-### Exemple
+## 4. Face Recognition — réglages et sécurité d'identité
 
-**Entrées :**
-- `face_distance` = 1.37 m
-- `head_pan` = -0.13 rad (~7° vers la droite)
-- `head_tilt` = -0.52 rad (~30° vers le haut)
+Le fichier `config/face_recognition.yaml` contient les valeurs de
+référence suivantes (appliquées au démarrage) :
 
-**Sorties :**
-- `face_x` = **1.18 m** (devant)
-- `face_y` = **-0.15 m** (légèrement à droite)
-- `face_z` = **0.68 m** (au-dessus de la base)
+| Paramètre | Valeur |
+| --- | --- |
+| `input_audit_only` | false |
+| `embedding_audit_only` | false |
+| `min_face_size_px` | 80 (référence conservée) |
+| `min_quality_threshold` | 0.4 |
+| `min_similarity_threshold` | 0.45 (strictement supérieur) |
+| `min_identity_margin` | 0.10 (entre personnes distinctes si disponible) |
+| `min_samples_for_publication` | 3 |
+| `identity_max_gap_s` | 1.2 |
+| `enroll_samples` | 10 |
+| `enrollment_sample_interval` | 5.0 s |
 
----
+Les images et observations doivent être associées au même timestamp,
+repère et dimensions. Max 5 tentatives SFace/s ; la cadence effective
+dépend des confirmations du détecteur.
 
-## 📝 Logs Optimisés
+États temporels : NO_FACE → UNKNOWN → CANDIDATE → RECOGNIZED après
+trois comparaisons concordantes et fraîches. Une perte ou preuve
+contradictoire révoque l'identité ; la reprise impose une nouvelle
+confirmation. L'identité ne doit jamais être transférée à une autre
+session de suivi sans preuve biométrique.
 
-Les logs ont été allégés pour une meilleure lisibilité :
+`min_face_size_px` est un entier compris entre 40 et 640, en lecture
+seule à l'exécution. Pour expérimenter, arrêter le launch, modifier
+le YAML, vérifier son contenu installé et redémarrer. Pas de
+`ros2 param set` pour ce paramètre. Le seuil 60 a été expérimenté mais
+n'est pas validé ; le seuil 50 n'a pas été testé. Ne pas abaisser le
+seuil de similarité pour compenser une taille insuffisante.
 
-- ✅ Affichage uniquement sur changements d'état importants
-- ✅ Logs détaillés disponibles avec `--log-level debug`
+### Distance estimée et position réelle
 
-### États Affichés
+La distance du Tracker utilise le modèle monoculaire
+`distance = fx * 0.21 / hauteur_px`, avec fx ≈ 462,30622 pour la
+calibration 640 × 480. Il s'agit d'une estimation fondée sur une hauteur
+faciale de référence, **pas d'une triangulation, d'une mesure directe de
+distance au sol ou d'une portée de reconnaissance garantie**.
+Qbo est au sol : la hauteur du visage, l'inclinaison de la tête/caméra,
+l'orientation et le cadrage influencent l'estimation. À 1 m au sol,
+la taille peut être proche de 60 pixels. Une calibration extrinsèque
+et une validation de la géométrie seront nécessaires avant toute
+utilisation pour la navigation.
 
-| Icône | État | Description |
-|-------|------|-------------|
-| 🔴 | **DISABLED** | Tracker désactivé |
-| 🔍 | **SEARCH** | Recherche de visage |
-| ⚠️  | **CANDIDATE** | Visage potentiel détecté |
-| ✅ | **TRACKING** | Suivi actif du visage |
+### Base privée
 
----
+Par défaut `faces_path: ""` résout le dossier
+`~/qbo_private/vision/faces` de l'utilisateur effectif. Le modèle SFace
+par défaut est chargé depuis le package share. Pas de fallback vers
+le dépôt. Les dossiers privés requis doivent être détenus par
+l'utilisateur avec permissions 0700, les fichiers avec 0600 conformément
+aux vérifications du code. Les empreintes, images, noms et fichiers de
+données ne doivent jamais être publiés sur GitHub ni transmis dans les
+traces partagées.
 
-**Documentation mise à jour le :01 Avril 2026
-**Auteur : Zwolinski Sylvain
+L'enrôlement est explicite et nécessite le consentement de la personne.
+Ne pas réenrôler ni supprimer la base existante pour masquer une anomalie.
+Les fonctions suivantes existent, mais leur validation en conditions
+réelles sur la version actuelle reste à faire :
 
+```bash
+# Consulter localement uniquement (ne pas publier la liste des noms).
+ros2 service call /face_recognition/list_persons qbo_msgs/srv/ListPersons "{}"
+# Exemples de syntaxe, réservés à une opération volontaire :
+ros2 service call /face_recognition/start_enroll qbo_msgs/srv/StartEnrollPerson "{name: 'IDENTITE_TEST'}"
+ros2 service call /face_recognition/remove_person qbo_msgs/srv/RemovePerson "{name: 'IDENTITE_TEST'}"
+```
 
+## 5. Contrôles de fonctionnement / reprise des essais
 
+Avant toute manipulation physique, vérifier le flux et l'état nominal
+avec les diagnostics existants. La commande suivante est en lecture
+seule ; les compteurs sont cumulatifs, comparer leurs variations.
+`LC_ALL=C` évite les erreurs de conversion liées à la locale française.
+
+```bash
+LC_ALL=C PYTHONUNBUFFERED=1 timeout 10s ros2 topic echo /diagnostics | \
+grep -A1 -E 'key: (tracking_state|SFace model loaded|Private storage ready|Pairs accepted|Small face rejections|Low quality rejections|Extraction eligible|Usable embeddings|Inference errors|Total recognitions|Identity state)$'
+```
+
+En nominal les modes d'audit doivent être désactivés, le modèle et la
+base prêts. Si les paires ne progressent pas, examiner la connexion,
+la fraîcheur, le tracker et la synchronisation. Si elles progressent
+mais pas les extractions, examiner les deux compteurs de refus.
+Si les extractions progressent sans confirmation, examiner la comparaison
+et l'état temporel. Un résultat unknown à score nul ne permet pas
+de connaître le score biométrique brut.
+
+```bash
+time timeout 30s ros2 topic echo /qbo_face_recognition/result
+```
+
+Trente secondes d'exécution ne garantissent pas trente secondes de
+résultats. Ne pas lancer un essai en mouvement sans avoir observé
+une identité confirmée et des publications réelles à la position de
+départ. Ne pas transmettre de noms ou signatures privés.
+
+Pour un problème de taille, vérifier directement une observation
+YuNet et son cadrage (debug image si nécessaire). KCF seul est
+normalement intercalé entre les confirmations.
+
+## 6. Face Follower — reprise ultérieure
+
+La phase 2B.4C a qualifié le suivi tête seul avec réserves, avec le profil
+`face_follower_fluidity_candidate.yaml`, vitesse max tête 0,30 rad/s,
+limites Pan ±0,70 rad, Tilt -0,48/+0,25 rad, base et scan désactivés.
+Ce profil est distinct de `face_follower.yaml` historique. Ne pas
+augmenter les limites mécaniques à partir de ces mesures.
+
+Une fois la reconnaissance en mouvement validée, le lancement
+`ros2 launch qbo_vision qbo_face_vision.launch.py enable_follower:=true`
+permettra de démarrer le Follower en attente, sans autorisation
+de mouvement. Cela nécessite alors de vérifier le matériel, le retour
+articulaire, la fraîcheur des données, les limites driver correspondantes
+et l'immobilisation physique de la base. N'activer les mouvements que
+dans un essai dédié, avec possibilité d'arrêt manuel.
+
+Service de désactivation (si Follower lancé) :
+
+```bash
+ros2 service call /qbo_face_following/set_follower_status qbo_msgs/srv/SetFollowerStatus "{enable_head_movement: false, enable_base_rotation: false}"
+```
+
+Le suivi Pan & Tilt puis la rotation base en présence de reconnaissance
+n'ont pas été qualifiés en phase 4. Ne pas activer automatiquement la
+base, le scan ou le SBE pendant ces essais.
+
+## 7. Intégration SBE et maintenance à venir
+
+Le SBE conserve la responsabilité des décisions sociales. Son FaceAdapter
+applique encore un seuil indépendant de 0,60, ignore les messages
+unknown et conserve un cache d'identité ; WorldModel et BehaviorEngine
+peuvent conserver un contexte connu après révocation. Le traitement
+des révocations et la séparation identité biométrique/session sociale
+restent à adapter, après validation Vision. Aucun changement de SBE
+durant cette phase.
+
+Le nettoyage final du dépôt reste différé : distinguer code nominal,
+tests de non-régression, outils d'audit et fichiers obsolètes. Les audits
+précédents et les profils de test sont conservés jusqu'à la fin des
+validations. Le guide de calibration historique reste consultable
+dans l'historique Git ; ne pas refaire une calibration sans nécessité.
