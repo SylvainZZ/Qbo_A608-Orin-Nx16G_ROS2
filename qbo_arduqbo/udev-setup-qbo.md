@@ -95,7 +95,13 @@ ls -l $(lsusb -d 2886:001a | awk '{gsub(":", "", $4); print "/dev/bus/usb/"$2"/"
 
 La règle est regroupée dans le fichier existant 99-usb-serial.rules ; ne pas créer de règle séparée pour le ReSpeaker. Ne pas lancer le contrôleur en root ni détacher snd-usb-audio.
 
-Validation sur Qbo le 24/12/2026 : lecture VERSION réussie sous l'utilisateur du robot après ajout de la règle, réponse brute [0, 2, 0, 7], firmware USB 2.0.7. La coexistence avec un flux audio actif reste à qualifier.
+Validation sur Qbo le 24/12/2026 :
+
+- Lecture VERSION réussie sous l'utilisateur du robot après ajout de la règle, réponse initiale [0, 2, 0, 7].
+- Mise à jour vers le firmware USB officiel 2.0.10 : VERSION (2, 0, 10), les dix commandes de contrôle interrogées répondent correctement.
+- Test de coexistence avec Whisper : 600/600 lectures DOA_VALUE à 10 Hz sur 60 s, aucune erreur USB. Latences min/moyenne/P95/max : 0,61 / 0,82 / 1,04 / 1,65 ms.
+- Diagnostic Listen après essai : OK, source XVF3800 vérifiée, capture active, compteurs de reconnexions, trames perdues et erreurs d'inférence à zéro. Reconnaissance vocale observée pendant les essais.
+- Réserve : l'identifiant du flux était 1 lors du premier relevé et 3 au relevé final, avec un temps de chargement du modèle différent ; ces instantanés ne prouvent pas la continuité d'un même processus Listen entre tous les essais. L'endurance et la reconnexion seront qualifiées en phase D.
 
 ---
 
