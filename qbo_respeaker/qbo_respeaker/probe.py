@@ -204,22 +204,22 @@ class Probe:
             print("Configuration initiale restauree")
 
 
-    def measure_coexistence(self, label, animate=False):
-        """Measure 200 scheduled DoA reads in 20 s; skip expired slots."""
-        print(f"\n=== {label} : 20 s ===", flush=True)
-        print("0-10 s : parler devant (90 deg), avec des pauses", flush=True)
+    def measure_coexistence(self, label, target, animate=False):
+        """Measure 100 scheduled DoA reads at one stationary target."""
+        print(f"\n=== {label} | CIBLE {target} deg : 10 s ===", flush=True)
+        print("Rester en place et parler, avec des pauses.", flush=True)
+        self.hold(2)  # Allow speech/beam acquisition before measurement.
         start = time.monotonic()
         initial_retries = self.read_retries
         times = []
         latencies = []
-        errors_by_half = [[], []]
+        angular_errors = []
+        active_angles = []
         frames = skipped = errors = 0
         try:
-            for slot in range(200):
+            for slot in range(100):
                 deadline = start + slot * 0.1
                 time.sleep(max(0, deadline - time.monotonic()))
-                if slot == 100:
-                    print("10-20 s : parler a droite (180 deg), avec des pauses", flush=True)
                 if time.monotonic() >= deadline + 0.1:
                     skipped += 1
                     continue
@@ -239,30 +239,38 @@ class Probe:
                     times.append(after)
                     latencies.append((after - before) * 1000)
                     if vad:
-                        target = 90 if slot < 100 else 180
-                        errors_by_half[slot // 100].append(abs((angle - target + 180) % 360 - 180))
+                        active_angles.append(angle)
+                        angular_errors.append(abs((angle - target + 180) % 360 - 180))
                 except Exception:
                     errors += 1
                     raise
                 if (slot + 1) % 50 == 0:
-                    print(f"{slot + 1}/200 | DoA={angle:3d} | VAD={vad} | "
+                    print(f"{slot + 1}/100 | DoA={angle:3d} | VAD={vad} | "
                           f"OK={len(times)} | LED={frames}", flush=True)
-            time.sleep(max(0, start + 20 - time.monotonic()))
+            time.sleep(max(0, start + 10 - time.monotonic()))
         finally:
             elapsed = time.monotonic() - start
             ordered = sorted(latencies)
             p95 = ordered[math.ceil(0.95 * len(ordered)) - 1] if ordered else 0
             gaps = [(b - a) * 1000 for a, b in zip(times, times[1:])]
-            print(f"RESULTAT {label} : {len(times)}/200 | "
+            print(f"RESULTAT {label} CIBLE {target} deg : {len(times)}/100 | "
                   f"{len(times) / max(elapsed, 1e-9):.2f} Hz | "
                   f"erreurs={errors} | creneaux manques={skipped} | "
                   f"retries={self.read_retries - initial_retries} | LED={frames}", flush=True)
             print(f"Duree={elapsed:.2f} s | Lecture P95={p95:.2f} ms "
                   f"(temporisation incluse) | Intervalle max={max(gaps, default=0):.2f} ms", flush=True)
-            for target, values in zip((90, 180), errors_by_half):
-                median = f"{statistics.median(values):.1f} deg" if values else "N/A"
-                print(f"Cible {target} deg | VAD actif={len(values)} | "
-                      f"erreur mediane={median}", flush=True)
+            median = f"{statistics.median(angular_errors):.1f} deg" if angular_errors else "N/A"
+            within = (f"{100 * sum(e <= 30 for e in angular_errors) / len(angular_errors):.1f}%"
+                      if angular_errors else "N/A")
+            print(f"Cible {target} deg | VAD actif={len(active_angles)} | "
+                  f"erreur mediane={median} | a +/-30 deg={within}", flush=True)
+            if active_angles:
+                sectors = [0] * 12
+                for angle in active_angles:
+                    sectors[((angle + 15) // 30) % 12] += 1
+                print("DoA/VAD par secteurs de 30 deg : " +
+                      " ".join(f"{i * 30}:{count}" for i, count in enumerate(sectors)
+                               if count), flush=True)
         return len(times), frames, skipped
 
     def led_doa(self):
@@ -271,15 +279,18 @@ class Probe:
         original_effect = self.read("LED_EFFECT")[0]
         original_ring = self.read("LED_RING_COLOR")
         print(f"Configuration initiale: effet={original_effect}, anneau={original_ring}", flush=True)
-        print("3 phases de 20 s, lecture DoA 10 Hz, animation USB 2 Hz en mode 5.", flush=True)
+        print("2 positions, 3 modes de 10 s par position. Rester fixe entre les modes.", flush=True)
         try:
-            self.write_led("LED_EFFECT", 4)
-            self.measure_coexistence("DOA NATIF")
-            self.write_led("LED_EFFECT", 2)
-            self.measure_coexistence("ARC-EN-CIEL NATIF")
-            self.write_led("LED_RING_COLOR", (0,) * 12)
-            self.write_led("LED_EFFECT", 5)
-            self.measure_coexistence("ANNEAU PERSONNALISE", animate=True)
+            for target, position in ((90, "AVANT"), (180, "DROITE")):
+                self.write_led("LED_EFFECT", 4)
+                input(f"\nPOSITION {position} ({target} deg) : placer-vous, "
+                      "puis appuyer sur Entree. Ne plus bouger pendant les 3 modes. ")
+                self.measure_coexistence("DOA NATIF", target)
+                self.write_led("LED_EFFECT", 2)
+                self.measure_coexistence("ARC-EN-CIEL NATIF", target)
+                self.write_led("LED_RING_COLOR", (0,) * 12)
+                self.write_led("LED_EFFECT", 5)
+                self.measure_coexistence("ANNEAU PERSONNALISE", target, animate=True)
         finally:
             print("RESTAURATION CONFIGURATION INITIALE", flush=True)
             try:

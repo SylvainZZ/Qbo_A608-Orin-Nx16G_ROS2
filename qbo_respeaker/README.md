@@ -55,16 +55,26 @@ rouge/vert/bleu répété (5 s). Relecture des 12 couleurs après chaque
 et de l'effet en fin de test si accessible et non muet. Aucun changement
 de luminosité/vitesse globale ni de couleur fixe. B3.3 validée sur Qbo : 12 index, motif RGB et restauration des 12 couleurs
 et de l'effet 4 confirmés. Index 0 au repère 180° (droite du robot) selon
-Sylvain ; sens du défilement en vue de dessus encore à confirmer.
+Sylvain ; défilement horaire vu de dessus : 180 -> 270 -> 0 -> 90.
+Correspondance nominale : azimut = (180 + 30 * index) % 360, à garder configurable.
 
-B4 (`led-doa`) : trois phases de 20 s (DoA natif, arc-en-ciel natif, anneau
-personnalisé avec une LED verte mobile à 2 Hz). 200 créneaux DoA à 10 Hz par
-phase, 40 écritures d'anneau attendues pendant la dernière. Un seul accès
+B4 premier essai : 600/600 lectures à 10 Hz, zéro erreur, retry ou créneau
+manqué ; 40/40 écritures RGB ; P95 21,12/21,12/20,90 ms et intervalles max
+100,73/101,00/152,08 ms. Erreurs angulaires médianes avant/droite :
+10/28, 98/86, 98/8 degrés. USB validé, précision comparative non concluante
+(protocole de changement de position sans pause).
+
+B4 nouvel essai (`led-doa`) : deux positions fixes (avant 90°, droite 180°),
+confirmées par Entrée. À chaque position : DoA natif, arc-en-ciel natif,
+anneau personnalisé (LED verte mobile à 2 Hz), 2 s de stabilisation puis
+10 s de mesure par mode, 100 créneaux DoA à 10 Hz, 20 écritures d'anneau par
+position, 40 au total. Un seul accès
 USB séquentiel ; relecture et surveillance mute actives. Les créneaux
 expirés sont comptés, sans rattrapage en rafale. Les statistiques agrègent
 les angles/VAD uniquement, aucun flux audio ouvert ou enregistré. Parler
-en alternant 10 s à l'avant (90°) et 10 s à droite (180°), avec pauses,
-dans chaque phase ; tête immobile et même distance. Restauration de l'effet
+avec pauses courtes, sans bouger entre les trois modes d'une position ;
+tête immobile et même distance. Histogramme des angles VAD actifs en
+secteurs de 30°, médiane et proportion à +/-30°. Restauration de l'effet
 et de l'anneau en fin d'essai, si accessible et non muet. Qualification
 proposée : aucune erreur, cadence >= 9,5 Hz par phase, 40 écritures LED
 confirmées, VAD actif aux deux positions et DoA réactif sans dégradation
