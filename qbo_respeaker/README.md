@@ -1,6 +1,6 @@
 # Qbo ReSpeaker XVF3800
 
-Version 0.1.0 — qualification B3.2 (pas encore de node ROS 2 actif).
+Version 0.1.0 — qualification B3.3 (pas encore de node ROS 2 actif).
 
 Plateforme cible : A608 / Jetson Orin NX, Ubuntu 22.04, ROS 2 Humble.
 Firmware USB qualifié en phase A : 2.0.10. PyUSB système et règle UDEV
@@ -12,12 +12,14 @@ Depuis ~/qbo_ws/src, hors conversation et sans mouvement automatique :
 /usr/bin/python3 qbo_respeaker/tools/respeaker_probe.py status
 /usr/bin/python3 qbo_respeaker/tools/respeaker_probe.py led-basic
 /usr/bin/python3 qbo_respeaker/tools/respeaker_probe.py led-effects
+/usr/bin/python3 qbo_respeaker/tools/respeaker_probe.py led-ring
 ```
 
 Le test LED B3.1 affiche Off, rouge, vert, bleu pendant quatre secondes chacun,
 vérifie chaque écriture par relecture et restaure le mode et la couleur initiaux
 si le périphérique est toujours accessible et le micro non coupé. Les écritures
-sont limitées aux paramètres LED_EFFECT, LED_COLOR, LED_BRIGHTNESS et LED_SPEED. Aucune commande de mute, GPIO,
+sont limitées aux paramètres LED_EFFECT, LED_COLOR, LED_BRIGHTNESS, LED_SPEED
+et LED_RING_COLOR. Aucune commande de mute, GPIO,
 routage audio, sauvegarde flash ou reset USB. Si le mute est activé ou ne peut
 être lu, les écritures sont bloquées et une restauration peut être impossible.
 Ne pas actionner le bouton pendant l'essai sauf pour l'interrompre. Aucun flux
@@ -38,11 +40,22 @@ Arc-en-ciel à luminosité 96 et vitesse 4 puis 8. Ne pas regarder directement
 les LED à pleine luminosité. Une écriture non confirmée est relue au maximum
 deux fois (après 100 puis 250 ms) sans répéter l'écriture. La couleur, la
 luminosité, la vitesse et le mode de départ sont restaurés si possible,
-y compris après Ctrl+C. Les différences visuelles restent à qualifier.
+y compris après Ctrl+C. Second essai accepté par Sylvain : toutes les
+relectures OK et restauration de couleur=8256, luminosité=127, vitesse=8,
+effet=4 confirmée. Vitesses 1/4/8 acceptées ; vitesse 12 non qualifiée.
 Le constructeur documente ces réglages pour la respiration et l'arc-en-ciel
 uniquement. Exemple : https://wiki.seeedstudio.com/respeaker_xvf3800_python_sdk/
 (seules les commandes LED sont utilisées, sans sauvegarde ni remise à zéro).
-B3.3 (LED individuelles) et B4 (coexistence DoA/LED) restent différées.
+B3.3 (`led-ring`) : sauvegarde de l'effet et des 12 couleurs initiales ;
+mise à zéro de l'anneau puis mode 5 (2 s), parcours de chaque index 0 à 11
+en blanc modéré 0x303030 (3 s par LED, les 11 autres éteintes), puis motif
+rouge/vert/bleu répété (5 s). Relecture des 12 couleurs après chaque
+écriture (12 uint32 little-endian, 48 octets). Restauration de l'anneau
+et de l'effet en fin de test si accessible et non muet. Aucun changement
+de luminosité/vitesse globale ni de couleur fixe. Le premier index et
+le sens de parcours physiques restent à relever sur Qbo, en vue de dessus
+avec l'avant des caméras comme repère. Qualification visuelle en attente.
+B4 (coexistence DoA/LED) reste différée.
 Aucune compilation n'est nécessaire pour l'outil autonome.
 
 Tests unitaires simulés depuis ce package :

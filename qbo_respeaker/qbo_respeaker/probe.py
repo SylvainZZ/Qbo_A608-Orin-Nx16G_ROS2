@@ -13,8 +13,10 @@ PARAMETERS = {
     "LED_BRIGHTNESS": (20, 13, "B"),
     "LED_SPEED": (20, 15, "B"),
     "LED_COLOR": (20, 16, "I"),
+    "LED_RING_COLOR": (20, 19, "12I"),
 }
-LED_WRITES = {"LED_EFFECT", "LED_COLOR", "LED_BRIGHTNESS", "LED_SPEED"}
+LED_WRITES = {"LED_EFFECT", "LED_COLOR", "LED_BRIGHTNESS", "LED_SPEED",
+              "LED_RING_COLOR"}
 
 
 class Probe:
@@ -52,25 +54,37 @@ class Probe:
             raise ValueError("Couleur RGB invalide")
         if name in {"LED_BRIGHTNESS", "LED_SPEED"} and not 0 <= value <= 255:
             raise ValueError(f"{name}: valeur uint8 invalide")
+        if name == "LED_RING_COLOR":
+            if (not isinstance(value, (tuple, list)) or len(value) != 12
+                    or any(type(color) is not int or not 0 <= color <= 0xFFFFFF
+                           for color in value)):
+                raise ValueError("Anneau LED: 12 couleurs RGB attendues")
+            expected = tuple(value)
+        else:
+            expected = (value,)
         self.check_mute()
         resid, cmd, fmt = PARAMETERS[name]
-        payload = struct.pack("<" + fmt, value)
+        payload = struct.pack("<" + fmt, *expected)
         written = self.dev.ctrl_transfer(
             0x40, 0, cmd, resid, payload, timeout=250)
         if written != len(payload):
             raise RuntimeError(f"{name}: ecriture incomplete")
         time.sleep(0.030)
-        actual = self.read(name)[0]
+        actual = self.read(name)
         # A read-back can lag behind a completed USB OUT transfer.
         # Re-read only, never silently repeat the write.
         for delay in (0.100, 0.250):
-            if actual == value:
+            if actual == expected:
                 break
             time.sleep(delay)
-            actual = self.read(name)[0]
-        if actual != value:
-            raise RuntimeError(f"{name}: attendu={value}, lu={actual}")
-        print(f"{name} = {actual} | OK", flush=True)
+            actual = self.read(name)
+        if actual != expected:
+            wanted = expected if name == "LED_RING_COLOR" else expected[0]
+            received = actual if name == "LED_RING_COLOR" else actual[0]
+            raise RuntimeError(f"{name}: attendu={wanted}, lu={received}")
+        shown = (" ".join(f"0x{color:06X}" for color in actual)
+                 if name == "LED_RING_COLOR" else actual[0])
+        print(f"{name} = {shown} | OK", flush=True)
 
     def hold(self, seconds):
         deadline = time.monotonic() + seconds
@@ -150,10 +164,45 @@ class Probe:
             print("Configuration initiale restauree")
 
 
+    def led_ring(self):
+        """Qualify the twelve independent RGB addresses without assuming orientation."""
+        self.check_mute()
+        original_effect = self.read("LED_EFFECT")[0]
+        original_ring = self.read("LED_RING_COLOR")
+        print(f"Configuration initiale: effet={original_effect}, "
+              f"anneau={original_ring}", flush=True)
+        try:
+            print("TEST 1 : ANNEAU ETEINT", flush=True)
+            self.write_led("LED_RING_COLOR", (0,) * 12)
+            self.write_led("LED_EFFECT", 5)
+            self.hold(2)
+
+            print("TEST 2 : ADRESSAGE INDIVIDUEL (12 LED)", flush=True)
+            for index in range(12):
+                colors = [0] * 12
+                colors[index] = 0x303030
+                print(f"LED index {index:02d}", flush=True)
+                self.write_led("LED_RING_COLOR", colors)
+                self.hold(3)
+
+            print("TEST 3 : MOTIF RGB REPETE", flush=True)
+            self.write_led("LED_RING_COLOR", (0x400000, 0x004000, 0x000040) * 4)
+            self.hold(5)
+        finally:
+            print("RESTAURATION CONFIGURATION INITIALE", flush=True)
+            try:
+                self.write_led("LED_RING_COLOR", original_ring)
+                self.write_led("LED_EFFECT", original_effect)
+            except Exception as exc:
+                print(f"Restauration impossible : {exc}", file=sys.stderr)
+                raise
+            print("Configuration initiale restauree")
+
+
 def main(argv=None):
     """Run a single explicitly selected test; no ROS node or audio stream."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("test", choices=("status", "led-basic", "led-effects"))
+    parser.add_argument("test", choices=("status", "led-basic", "led-effects", "led-ring"))
     args = parser.parse_args(argv)
     dev = None
     try:
@@ -169,8 +218,10 @@ def main(argv=None):
             probe.status()
         elif args.test == "led-basic":
             probe.led_basic()
-        else:
+        elif args.test == "led-effects":
             probe.led_effects()
+        else:
+            probe.led_ring()
         return 0
     except KeyboardInterrupt:
         print("Test interrompu", file=sys.stderr)

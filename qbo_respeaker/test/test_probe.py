@@ -16,6 +16,7 @@ class FakeUsb:
         self.color = 8256
         self.brightness = 127
         self.speed = 8
+        self.ring = tuple(range(12))
         self.retries = 0
         self.writes = []
         self.bad_read = False
@@ -38,6 +39,7 @@ class FakeUsb:
                 (20, 15): struct.pack("<B", self.speed),
                 (20, 16): struct.pack("<I", self.color),
                 (20, 18): struct.pack("<2H", 358, 1),
+                (20, 19): struct.pack("<12I", *self.ring),
             }
             response = b"\x00" + responses[key]
             assert data == len(response)
@@ -52,6 +54,8 @@ class FakeUsb:
             self.speed = struct.unpack("<B", data)[0]
         elif value == 16:
             self.color = struct.unpack("<I", data)[0]
+        elif value == 19:
+            self.ring = struct.unpack("<12I", data)
         else:
             raise AssertionError("Unexpected write")
         return len(data) - 1 if self.short_write else len(data)
@@ -176,6 +180,62 @@ class ProbeTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     self.probe.write_led(name, value)
         self.assertEqual(self.dev.writes, [])
+
+
+    def test_ring_sequence_and_restore(self):
+        initial = self.dev.ring
+        states = []
+        def capture(seconds):
+            states.append((self.dev.effect, self.dev.ring, seconds))
+        with patch.object(self.probe, "hold", side_effect=capture), contextlib.redirect_stdout(io.StringIO()):
+            self.probe.led_ring()
+        self.assertEqual(states[0], (5, (0,) * 12, 2))
+        for index in range(12):
+            expected = tuple(0x303030 if i == index else 0 for i in range(12))
+            self.assertEqual(states[index + 1], (5, expected, 3))
+        self.assertEqual(states[-1], (5, (0x400000, 0x004000, 0x000040) * 4, 5))
+        self.assertEqual(len(states), 14)
+        self.assertEqual((self.dev.effect, self.dev.ring), (4, initial))
+        self.assertEqual(self.dev.writes, [19, 12] + [19] * 14 + [12])
+        self.assertEqual((self.dev.color, self.dev.brightness, self.dev.speed), (8256, 127, 8))
+
+    def test_ring_invalid_payloads(self):
+        for value in (0, (0,) * 11, (0,) * 13, (-1,) * 12,
+                      (0x1000000,) * 12, (1.5,) * 12):
+            with self.assertRaises(ValueError):
+                self.probe.write_led("LED_RING_COLOR", value)
+        self.assertEqual(self.dev.writes, [])
+
+    def test_ring_restore_on_interrupt(self):
+        initial = self.dev.ring
+        with patch.object(self.probe, "hold", side_effect=KeyboardInterrupt), contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaises(KeyboardInterrupt):
+                self.probe.led_ring()
+        self.assertEqual((self.dev.effect, self.dev.ring), (4, initial))
+
+    def test_ring_no_writes_when_muted(self):
+        self.dev.mute = 1
+        with self.assertRaises(RuntimeError):
+            self.probe.led_ring()
+        self.assertEqual(self.dev.writes, [])
+
+    def test_ring_stop_on_mute_during_test(self):
+        def mute_during_hold(seconds):
+            self.dev.mute = 1
+            self.probe.check_mute()
+        with patch.object(self.probe, "hold", side_effect=mute_during_hold), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(RuntimeError):
+                self.probe.led_ring()
+        self.assertEqual(self.dev.writes, [19, 12])
+
+    def test_ring_readback_mismatch(self):
+        real_read = self.probe.read
+        def unchanged(name):
+            return (0,) * 12 if name == "LED_RING_COLOR" else real_read(name)
+        with patch.object(self.probe, "read", side_effect=unchanged):
+            with self.assertRaisesRegex(RuntimeError, "LED_RING_COLOR: attendu="):
+                self.probe.write_led("LED_RING_COLOR", (64,) * 12)
+        self.assertEqual(self.dev.writes, [19])
 
 
 if __name__ == "__main__":
