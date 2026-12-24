@@ -61,6 +61,13 @@ class Probe:
             raise RuntimeError(f"{name}: ecriture incomplete")
         time.sleep(0.030)
         actual = self.read(name)[0]
+        # A read-back can lag behind a completed USB OUT transfer.
+        # Re-read only, never silently repeat the write.
+        for delay in (0.100, 0.250):
+            if actual == value:
+                break
+            time.sleep(delay)
+            actual = self.read(name)[0]
         if actual != value:
             raise RuntimeError(f"{name}: attendu={value}, lu={actual}")
         print(f"{name} = {actual} | OK", flush=True)
@@ -113,24 +120,24 @@ class Probe:
         original = {name: self.read(name)[0] for name in names}
         print(f"Configuration initiale: {original}", flush=True)
         try:
-            print("TEST 1 : RESPIRATION BLEUE - luminosite 32", flush=True)
-            self.write_led("LED_COLOR", 0x000040)
-            self.write_led("LED_BRIGHTNESS", 32)
-            self.write_led("LED_SPEED", 8)
+            print("TEST 1 : RESPIRATION ORANGE - exemple Seeed", flush=True)
             self.write_led("LED_EFFECT", 1)
+            self.write_led("LED_COLOR", 0xFF8800)
+            self.write_led("LED_SPEED", 1)
+            self.write_led("LED_BRIGHTNESS", 255)
             self.hold(8)
 
-            print("TEST 2 : RESPIRATION BLEUE - luminosite 96", flush=True)
+            print("TEST 2 : RESPIRATION ORANGE - luminosite 96", flush=True)
             self.write_led("LED_BRIGHTNESS", 96)
             self.hold(8)
 
             print("TEST 3 : ARC-EN-CIEL - vitesse 4", flush=True)
-            self.write_led("LED_SPEED", 4)
             self.write_led("LED_EFFECT", 2)
+            self.write_led("LED_SPEED", 4)
             self.hold(8)
 
-            print("TEST 4 : ARC-EN-CIEL - vitesse 12", flush=True)
-            self.write_led("LED_SPEED", 12)
+            print("TEST 4 : ARC-EN-CIEL - vitesse 8", flush=True)
+            self.write_led("LED_SPEED", 8)
             self.hold(8)
         finally:
             print("RESTAURATION CONFIGURATION INITIALE", flush=True)

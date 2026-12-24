@@ -124,11 +124,11 @@ class ProbeTests(unittest.TestCase):
                            self.dev.brightness, self.dev.speed))
         with patch.object(self.probe, "hold", side_effect=capture), contextlib.redirect_stdout(io.StringIO()):
             self.probe.led_effects()
-        self.assertEqual(states, [(1, 64, 32, 8), (1, 64, 96, 8),
-                                  (2, 64, 96, 4), (2, 64, 96, 12)])
+        self.assertEqual(states, [(1, 0xFF8800, 255, 1), (1, 0xFF8800, 96, 1),
+                                  (2, 0xFF8800, 96, 4), (2, 0xFF8800, 96, 8)])
         self.assertEqual((self.dev.effect, self.dev.color,
                           self.dev.brightness, self.dev.speed), (4, 8256, 127, 8))
-        self.assertEqual(self.dev.writes, [16, 13, 15, 12, 13, 15, 12, 15, 16, 13, 15, 12])
+        self.assertEqual(self.dev.writes, [12, 16, 15, 13, 13, 12, 15, 15, 16, 13, 15, 12])
 
     def test_effects_restore_on_interrupt(self):
         with patch.object(self.probe, "hold", side_effect=KeyboardInterrupt), contextlib.redirect_stdout(io.StringIO()):
@@ -150,7 +150,25 @@ class ProbeTests(unittest.TestCase):
         with patch.object(self.probe, "hold", side_effect=mute_during_hold), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             with self.assertRaises(RuntimeError):
                 self.probe.led_effects()
-        self.assertEqual(self.dev.writes, [16, 13, 15, 12])
+        self.assertEqual(self.dev.writes, [12, 16, 15, 13])
+
+    def test_readback_delayed(self):
+        real_read = self.probe.read
+        results = iter([(4,), (8,)])
+        def delayed(name):
+            return next(results) if name == "LED_SPEED" else real_read(name)
+        with patch.object(self.probe, "read", side_effect=delayed), contextlib.redirect_stdout(io.StringIO()):
+            self.probe.write_led("LED_SPEED", 8)
+        self.assertEqual(self.dev.writes, [15])
+
+    def test_readback_persistent_mismatch(self):
+        real_read = self.probe.read
+        def unchanged(name):
+            return (4,) if name == "LED_SPEED" else real_read(name)
+        with patch.object(self.probe, "read", side_effect=unchanged):
+            with self.assertRaisesRegex(RuntimeError, "attendu=12, lu=4"):
+                self.probe.write_led("LED_SPEED", 12)
+        self.assertEqual(self.dev.writes, [15])
 
     def test_effect_parameter_ranges(self):
         for name in ("LED_BRIGHTNESS", "LED_SPEED"):

@@ -26,13 +26,22 @@ audio n'est ouvert ou enregistré.
 B3.1 validée sur Qbo le 24/12/2026 : extinction, rouge, vert, bleu confirmés,
 relectures toutes OK, restauration LED_EFFECT=4 et LED_COLOR=0x002040 confirmée.
 
-B3.2 (`led-effects`) : quatre séquences de huit secondes, respiration bleue
-avec luminosité 32 puis 96 (vitesse 8), arc-en-ciel avec vitesse 4 puis 12
-(luminosité inchangée à 96). Chaque écriture est relue ; la couleur, la
-luminosité, la vitesse et le mode de départ sont restaurés si possible, y
-compris après Ctrl+C. Le résultat visuel et les différences de luminosité
-et de vitesse restent à confirmer sur Qbo. Le constructeur documente ces
-deux réglages pour les modes respiration et arc-en-ciel uniquement.
+B3.2, premier essai sur Qbo : respiration bleue invisible malgré des relectures
+correctes (couleur 0x000040, luminosité 32 puis 96, vitesse 8). Arc-en-ciel
+visible à vitesse 4 ; vitesse 12 non confirmée (lu 4). Restauration complète
+confirmée. Ce résultat ne permet pas de conclure à une limite de vitesse.
+
+B3.2, nouvel essai (`led-effects`) : quatre séquences de huit secondes.
+Respiration orange selon l'exemple Seeed (mode 1 sélectionné en premier,
+couleur 0xFF8800, vitesse 1, luminosité 255), puis luminosité 96.
+Arc-en-ciel à luminosité 96 et vitesse 4 puis 8. Ne pas regarder directement
+les LED à pleine luminosité. Une écriture non confirmée est relue au maximum
+deux fois (après 100 puis 250 ms) sans répéter l'écriture. La couleur, la
+luminosité, la vitesse et le mode de départ sont restaurés si possible,
+y compris après Ctrl+C. Les différences visuelles restent à qualifier.
+Le constructeur documente ces réglages pour la respiration et l'arc-en-ciel
+uniquement. Exemple : https://wiki.seeedstudio.com/respeaker_xvf3800_python_sdk/
+(seules les commandes LED sont utilisées, sans sauvegarde ni remise à zéro).
 B3.3 (LED individuelles) et B4 (coexistence DoA/LED) restent différées.
 Aucune compilation n'est nécessaire pour l'outil autonome.
 
