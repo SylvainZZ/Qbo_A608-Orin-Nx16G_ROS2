@@ -1,61 +1,63 @@
-from launch import LaunchDescription
-from launch_ros.actions import Node
-from launch.actions import TimerAction, RegisterEventHandler
-from launch.event_handlers import OnProcessStart
-from ament_index_python.packages import get_package_share_directory
+
+# Qbo Vision - Phase 4
+# Lancement nominal V1.0.0
+
 import os
+
+from launch import LaunchDescription
+from launch.actions import (
+    DeclareLaunchArgument,
+    IncludeLaunchDescription,
+    TimerAction,
+)
+from launch.conditions import IfCondition
+from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.substitutions import LaunchConfiguration
+
+from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
+
+from ament_index_python.packages import get_package_share_directory
+
 
 def generate_launch_description():
 
-    config_path = os.path.join(
-        get_package_share_directory('qbo_vision'),
-        'config',
-        'calibration',
-        'left_camera_640x480.yaml'
-    )
+    vision_dir = get_package_share_directory('qbo_vision')
+    config_dir = os.path.join(vision_dir, 'config')
 
-    face_tracker_config = os.path.join(
-        get_package_share_directory('qbo_vision'),
-        'config',
-        'face_tracker.yaml'
-    )
-
-    face_recognition_config = os.path.join(
-        get_package_share_directory('qbo_vision'),
-        'config',
-        'face_recognition.yaml'
-    )
-
-    face_follower_config = os.path.join(
-        get_package_share_directory('qbo_vision'),
-        'config',
-        'face_follower.yaml'
-    )
+    enable_follower = LaunchConfiguration('enable_follower')
+    debug_image = LaunchConfiguration('debug_image')
 
     return LaunchDescription([
-        # USB Camera Node with calibration (démarre en premier)
-        Node(
-            package='usb_cam',
-            executable='usb_cam_node_exe',
-            name='usb_cam',
-            parameters=[{
-                'video_device': '/dev/cam_usb',
-                'image_width': 640,
-                'image_height': 480,
-                'pixel_format': 'mjpeg2rgb',
-                'io_method': 'mmap',
-                'framerate': 30.0,
-                'camera_name': 'left_camera',
-                'camera_info_url': f'file://{config_path}',
-                'queue_size': 1
-            }],
-            remappings=[
-                ('/image_raw', 'camera_left/image_raw'),
-                ('/camera_info', 'camera_left/camera_info')
-            ]
+
+        # ===== ARGUMENTS =====
+
+        DeclareLaunchArgument(
+            'enable_follower',
+            default_value='false',
+            description='Start the Face Follower node'
         ),
 
-        # Face Tracker Node (démarre 2 secondes après la caméra)
+        DeclareLaunchArgument(
+            'debug_image',
+            default_value='false',
+            description='Publish Face Tracker debug image'
+        ),
+
+        # ===== USB CAMERA =====
+
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(
+                os.path.join(
+                    vision_dir,
+                    'launch',
+                    'camera_with_calibration.launch.py'
+                )
+            )
+        ),
+
+        # ===== FACE TRACKER =====
+
         TimerAction(
             period=2.0,
             actions=[
@@ -64,16 +66,23 @@ def generate_launch_description():
                     executable='face_tracker_node',
                     name='qbo_face_tracker',
                     parameters=[
-                        face_tracker_config,
-                        {'publish_debug_image': True}, # Enable debug image for visualization
-                        {'start_enabled': True} # Start the node enabled
-                        ],
+                        os.path.join(
+                            config_dir, 'face_tracker.yaml'
+                        ),
+                        {
+                            'start_enabled': True,
+                            'publish_debug_image': ParameterValue(
+                                debug_image, value_type=bool
+                            ),
+                        }
+                    ],
                     output='screen'
                 )
             ]
         ),
 
-        # Face Recognition Node (démarre 3 secondes après, une fois le tracker initialisé)
+        # ===== FACE RECOGNITION =====
+
         TimerAction(
             period=3.0,
             actions=[
@@ -81,25 +90,44 @@ def generate_launch_description():
                     package='qbo_vision',
                     executable='face_recognition_node',
                     name='qbo_face_recognition',
-                    parameters=[face_recognition_config],
+                    parameters=[
+                        os.path.join(
+                            config_dir, 'face_recognition.yaml'
+                        ),
+                        {
+                            'input_audit_only': False,
+                            'embedding_audit_only': False,
+                        }
+                    ],
                     output='screen'
                 )
             ]
         ),
 
-        # Face Follower Node
+        # ===== FACE FOLLOWER =====
+
         TimerAction(
-            period=4.0,  # Démarre 4s après (après tracker et recognition)
+            period=4.0,
             actions=[
                 Node(
+                    condition=IfCondition(enable_follower),
                     package='qbo_vision',
                     executable='face_follower_node',
                     name='qbo_face_following',
                     parameters=[
-                        face_follower_config  # Utilise UNIQUEMENT les valeurs du YAML (pas d'override)
+                        os.path.join(
+                            config_dir,
+                            'face_follower_fluidity_candidate.yaml'
+                        ),
+                        {
+                            'head_movement_enabled': False,
+                            'base_rotation_enabled': False,
+                            'search_enabled': False,
+                        }
                     ],
                     output='screen'
                 )
             ]
-        )
+        ),
+
     ])

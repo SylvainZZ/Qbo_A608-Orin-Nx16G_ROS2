@@ -124,6 +124,13 @@ install(TARGETS
 )
 
 
+# Offline, read-only aggregate audit (no ROS graph, inference or enrollment).
+add_executable(face_identity_benchmark src/face_identity_benchmark.cpp src/face_database.cpp)
+target_compile_features(face_identity_benchmark PRIVATE cxx_std_17)
+ament_target_dependencies(face_identity_benchmark rclcpp)
+target_link_libraries(face_identity_benchmark ${OpenCV_LIBRARIES} yaml-cpp)
+install(TARGETS face_identity_benchmark DESTINATION lib/${PROJECT_NAME})
+
 # add_executable(face_learning_node src/face_learning_node.cpp)
 # ament_target_dependencies(face_learning_node
 #   rclcpp
@@ -225,6 +232,32 @@ if(BUILD_TESTING)
   ament_target_dependencies(test_face_private_database rclcpp)
   target_link_libraries(test_face_private_database ${OpenCV_LIBRARIES} yaml-cpp)
   add_test(NAME test_face_private_database COMMAND test_face_private_database)
+  add_executable(test_face_recognition_input test/test_face_recognition_input.cpp)
+  target_include_directories(test_face_recognition_input PRIVATE include)
+  target_compile_features(test_face_recognition_input PRIVATE cxx_std_17)
+  target_compile_options(test_face_recognition_input PRIVATE -UNDEBUG)
+  add_test(NAME test_face_recognition_input COMMAND test_face_recognition_input)
+  add_executable(test_face_embedding_contract test/test_face_embedding_contract.cpp)
+  target_include_directories(test_face_embedding_contract PRIVATE include)
+  target_compile_features(test_face_embedding_contract PRIVATE cxx_std_17)
+  target_compile_options(test_face_embedding_contract PRIVATE -UNDEBUG)
+  add_test(NAME test_face_embedding_contract COMMAND test_face_embedding_contract)
+  add_executable(test_face_sface_contract test/test_face_sface_contract.cpp)
+  target_include_directories(test_face_sface_contract PRIVATE include ${OpenCV_INCLUDE_DIRS})
+  target_compile_features(test_face_sface_contract PRIVATE cxx_std_17)
+  target_compile_options(test_face_sface_contract PRIVATE -UNDEBUG)
+  target_link_libraries(test_face_sface_contract ${OpenCV_LIBRARIES})
+  add_test(NAME test_face_sface_contract COMMAND test_face_sface_contract)
+  add_executable(test_face_identity_audit test/test_face_identity_audit.cpp)
+  target_include_directories(test_face_identity_audit PRIVATE include)
+  target_compile_features(test_face_identity_audit PRIVATE cxx_std_17)
+  target_compile_options(test_face_identity_audit PRIVATE -UNDEBUG)
+  add_test(NAME test_face_identity_audit COMMAND test_face_identity_audit)
+  add_executable(test_face_identity_state test/test_face_identity_state.cpp)
+  target_include_directories(test_face_identity_state PRIVATE include)
+  target_compile_features(test_face_identity_state PRIVATE cxx_std_17)
+  target_compile_options(test_face_identity_state PRIVATE -UNDEBUG)
+  add_test(NAME test_face_identity_state COMMAND test_face_identity_state)
   find_package(ament_lint_auto REQUIRED)
   # the following line skips the linter which checks for copyrights
   # comment the line when a copyright and license is added to all source files

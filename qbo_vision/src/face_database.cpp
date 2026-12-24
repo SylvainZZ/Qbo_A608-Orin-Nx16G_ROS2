@@ -243,3 +243,53 @@ std::vector<std::string> FaceDatabase::getPersonNames() const
         if (unique.insert(entry.name).second) names.push_back(entry.name);
     return names;
 }
+
+qbo_vision::IdentityAuditReport FaceDatabase::auditIdentity() const
+{
+    if (database_.size() > 512)
+        throw std::invalid_argument("Identity audit exceeds 512 samples");
+    std::map<std::string,std::size_t> groups;
+    std::vector<qbo_vision::IdentitySample> samples;
+    samples.reserve(database_.size());
+    for (const auto &entry : database_) {
+        if (!valid_embedding(entry.embedding))
+            throw std::invalid_argument("Invalid embedding in identity audit");
+        const auto group = groups.emplace(entry.name,groups.size()).first->second;
+        qbo_vision::IdentitySample sample{group,{}};
+        std::copy_n(entry.embedding.ptr<float>(),sample.vector.size(),sample.vector.begin());
+        samples.push_back(sample);
+    }
+    return qbo_vision::audit_identity_samples(samples);
+}
+
+qbo_vision::IdentityMatch FaceDatabase::matchIdentity(
+    const cv::Mat &embedding, double threshold, double margin) const
+{
+    using namespace qbo_vision;
+    IdentityMatch result;
+    if (!valid_embedding(embedding)) return result;
+    IdentityVector probe{};
+    std::copy_n(embedding.ptr<float>(),probe.size(),probe.begin());
+    if (!valid_embedding_values(probe.data(),probe.size())) return result;
+    std::map<std::string,std::size_t> groups;
+    std::vector<std::string> names;
+    std::map<std::size_t,std::vector<double>> scores;
+    for (const auto &entry:database_) {
+        if (!valid_embedding(entry.embedding)) return {};
+        IdentityVector reference{};
+        std::copy_n(entry.embedding.ptr<float>(),reference.size(),reference.begin());
+        if (!valid_embedding_values(reference.data(),reference.size())) return {};
+        const auto group=groups.emplace(entry.name,groups.size());
+        if (group.second) names.push_back(entry.name);
+        scores[group.first->second].push_back(identity_cosine(probe,reference));
+    }
+    const auto ranked=identity_rank(std::move(scores),IdentityAggregation::Maximum);
+    result.decision=identity_decide(ranked,threshold,margin);
+    if (!ranked.empty()) {
+        result.score=ranked.front().score;
+        result.has_runner=ranked.size()>1;
+        if (result.has_runner) result.margin=ranked[0].score-ranked[1].score;
+        if (result.decision==IdentityDecision::Accepted) result.name=names.at(ranked[0].group);
+    }
+    return result;
+}

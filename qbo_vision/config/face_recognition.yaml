@@ -3,8 +3,12 @@ qbo_face_recognition:
     # Empty: installed SFace model (package share)
     sface_model: ""
 
-    # Time in seconds before re-processing the same face_id
-    recognition_cache_time: 3.0
+    # Diagnostic-only input contract: no model, database, inference or enrollment
+    input_audit_only: false
+
+    # Load SFace and measure extraction without opening the private database.
+    # Mutually exclusive with input_audit_only; maximum 5 attempts/s in this mode.
+    embedding_audit_only: false
 
     # Empty: effective user home/qbo_private/vision/faces; no fallback
     faces_path: ""
@@ -16,16 +20,15 @@ qbo_face_recognition:
     # Minimum time interval between enrollment samples (seconds)
     enrollment_sample_interval: 5.0
 
+    # Minimum face size in pixels for SFace extraction (startup only).
+    min_face_size_px: 80
+
     # Minimum quality threshold for face recognition (0.0 to 1.0)
     min_quality_threshold: 0.4      # Gardé à 0.4 pour ne pas filtrer les vrais visages
 
-    # Minimum similarity threshold for recognizing a face (0.0 to 1.0)
-    min_similarity_threshold: 0.45  # ABAISSÉ de 0.5 à 0.45 pour 2 personnes
-
-    # Minimum number of samples required for publishing a recognition result
-    min_samples_for_publication: 2  # RÉDUIT de 3 à 2 pour être moins strict
-
-    # Size of identity history window for majority vote (smoothing)
-    identity_window: 7              # AUGMENTÉ de 5 à 7 pour plus de lissage
-
-
+    # Candidate policy from phase 3B.3; subject to live validation.
+    min_similarity_threshold: 0.45
+    min_identity_margin: 0.10
+    min_samples_for_publication: 3
+    # Maximum elapsed time between qualifying comparisons (steady clock).
+    identity_max_gap_s: 1.2
