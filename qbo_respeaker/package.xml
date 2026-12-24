@@ -1,0 +1,13 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>qbo_respeaker</name>
+  <version>0.1.0</version>
+  <description>Qualification USB et futur controleur ROS 2 du ReSpeaker XVF3800 de Qbo.</description>
+  <maintainer email="sylvain-zwolinski@orange.fr">qbo_ros2</maintainer>
+  <license>BSD-3-Clause</license>
+  <exec_depend>python3-usb</exec_depend>
+  <test_depend>python3-pytest</test_depend>
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>
