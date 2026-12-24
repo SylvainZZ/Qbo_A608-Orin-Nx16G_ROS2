@@ -10,9 +10,11 @@ PARAMETERS = {
     "GPO_READ_VALUES": (20, 0, "5B"),
     "DOA_VALUE": (20, 18, "2H"),
     "LED_EFFECT": (20, 12, "B"),
+    "LED_BRIGHTNESS": (20, 13, "B"),
+    "LED_SPEED": (20, 15, "B"),
     "LED_COLOR": (20, 16, "I"),
 }
-LED_WRITES = {"LED_EFFECT", "LED_COLOR"}
+LED_WRITES = {"LED_EFFECT", "LED_COLOR", "LED_BRIGHTNESS", "LED_SPEED"}
 
 
 class Probe:
@@ -48,6 +50,8 @@ class Probe:
             raise ValueError("Effet LED invalide")
         if name == "LED_COLOR" and not 0 <= value <= 0xFFFFFF:
             raise ValueError("Couleur RGB invalide")
+        if name in {"LED_BRIGHTNESS", "LED_SPEED"} and not 0 <= value <= 255:
+            raise ValueError(f"{name}: valeur uint8 invalide")
         self.check_mute()
         resid, cmd, fmt = PARAMETERS[name]
         payload = struct.pack("<" + fmt, value)
@@ -102,10 +106,47 @@ class Probe:
             print("Configuration initiale restauree")
 
 
+    def led_effects(self):
+        """Qualify native effects, changing one setting at a time."""
+        self.check_mute()
+        names = ("LED_COLOR", "LED_BRIGHTNESS", "LED_SPEED", "LED_EFFECT")
+        original = {name: self.read(name)[0] for name in names}
+        print(f"Configuration initiale: {original}", flush=True)
+        try:
+            print("TEST 1 : RESPIRATION BLEUE - luminosite 32", flush=True)
+            self.write_led("LED_COLOR", 0x000040)
+            self.write_led("LED_BRIGHTNESS", 32)
+            self.write_led("LED_SPEED", 8)
+            self.write_led("LED_EFFECT", 1)
+            self.hold(8)
+
+            print("TEST 2 : RESPIRATION BLEUE - luminosite 96", flush=True)
+            self.write_led("LED_BRIGHTNESS", 96)
+            self.hold(8)
+
+            print("TEST 3 : ARC-EN-CIEL - vitesse 4", flush=True)
+            self.write_led("LED_SPEED", 4)
+            self.write_led("LED_EFFECT", 2)
+            self.hold(8)
+
+            print("TEST 4 : ARC-EN-CIEL - vitesse 12", flush=True)
+            self.write_led("LED_SPEED", 12)
+            self.hold(8)
+        finally:
+            print("RESTAURATION CONFIGURATION INITIALE", flush=True)
+            try:
+                for name in names:
+                    self.write_led(name, original[name])
+            except Exception as exc:
+                print(f"Restauration impossible : {exc}", file=sys.stderr)
+                raise
+            print("Configuration initiale restauree")
+
+
 def main(argv=None):
     """Run a single explicitly selected test; no ROS node or audio stream."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("test", choices=("status", "led-basic"))
+    parser.add_argument("test", choices=("status", "led-basic", "led-effects"))
     args = parser.parse_args(argv)
     dev = None
     try:
@@ -119,8 +160,10 @@ def main(argv=None):
         probe = Probe(dev)
         if args.test == "status":
             probe.status()
-        else:
+        elif args.test == "led-basic":
             probe.led_basic()
+        else:
+            probe.led_effects()
         return 0
     except KeyboardInterrupt:
         print("Test interrompu", file=sys.stderr)

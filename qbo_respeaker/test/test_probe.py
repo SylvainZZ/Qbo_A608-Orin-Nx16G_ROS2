@@ -14,6 +14,8 @@ class FakeUsb:
         self.mute = 0
         self.effect = 4
         self.color = 8256
+        self.brightness = 127
+        self.speed = 8
         self.retries = 0
         self.writes = []
         self.bad_read = False
@@ -32,6 +34,8 @@ class FakeUsb:
                 (48, 0): struct.pack("<3B", 2, 0, 10),
                 (20, 0): struct.pack("<5B", 0, self.mute, 0, 1, 0),
                 (20, 12): struct.pack("<B", self.effect),
+                (20, 13): struct.pack("<B", self.brightness),
+                (20, 15): struct.pack("<B", self.speed),
                 (20, 16): struct.pack("<I", self.color),
                 (20, 18): struct.pack("<2H", 358, 1),
             }
@@ -42,6 +46,10 @@ class FakeUsb:
         self.writes.append(value)
         if value == 12:
             self.effect = struct.unpack("<B", data)[0]
+        elif value == 13:
+            self.brightness = struct.unpack("<B", data)[0]
+        elif value == 15:
+            self.speed = struct.unpack("<B", data)[0]
         elif value == 16:
             self.color = struct.unpack("<I", data)[0]
         else:
@@ -107,6 +115,49 @@ class ProbeTests(unittest.TestCase):
         self.dev.short_write = True
         with self.assertRaises(RuntimeError):
             self.probe.write_led("LED_EFFECT", 0)
+
+
+    def test_effects_restore_and_sequences(self):
+        states = []
+        def capture(seconds):
+            states.append((self.dev.effect, self.dev.color,
+                           self.dev.brightness, self.dev.speed))
+        with patch.object(self.probe, "hold", side_effect=capture), contextlib.redirect_stdout(io.StringIO()):
+            self.probe.led_effects()
+        self.assertEqual(states, [(1, 64, 32, 8), (1, 64, 96, 8),
+                                  (2, 64, 96, 4), (2, 64, 96, 12)])
+        self.assertEqual((self.dev.effect, self.dev.color,
+                          self.dev.brightness, self.dev.speed), (4, 8256, 127, 8))
+        self.assertEqual(self.dev.writes, [16, 13, 15, 12, 13, 15, 12, 15, 16, 13, 15, 12])
+
+    def test_effects_restore_on_interrupt(self):
+        with patch.object(self.probe, "hold", side_effect=KeyboardInterrupt), contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaises(KeyboardInterrupt):
+                self.probe.led_effects()
+        self.assertEqual((self.dev.effect, self.dev.color,
+                          self.dev.brightness, self.dev.speed), (4, 8256, 127, 8))
+
+    def test_effects_no_writes_when_muted(self):
+        self.dev.mute = 1
+        with self.assertRaises(RuntimeError):
+            self.probe.led_effects()
+        self.assertEqual(self.dev.writes, [])
+
+    def test_effects_stop_on_mute_during_test(self):
+        def mute_during_hold(seconds):
+            self.dev.mute = 1
+            self.probe.check_mute()
+        with patch.object(self.probe, "hold", side_effect=mute_during_hold), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(RuntimeError):
+                self.probe.led_effects()
+        self.assertEqual(self.dev.writes, [16, 13, 15, 12])
+
+    def test_effect_parameter_ranges(self):
+        for name in ("LED_BRIGHTNESS", "LED_SPEED"):
+            for value in (-1, 256):
+                with self.assertRaises(ValueError):
+                    self.probe.write_led(name, value)
+        self.assertEqual(self.dev.writes, [])
 
 
 if __name__ == "__main__":
