@@ -2,6 +2,7 @@
 #include "face_private_storage.hpp"
 #include "face_sface_contract.hpp"
 #include <ament_index_cpp/get_package_share_directory.hpp>
+#include <rcl_interfaces/msg/parameter_descriptor.hpp>
 
 FaceRecognitionNode::FaceRecognitionNode()
 : Node("qbo_face_recognition"),
@@ -53,6 +54,15 @@ FaceRecognitionNode::FaceRecognitionNode()
 
     if (!input_audit_only_) model_load_ms_ = std::chrono::duration<double, std::milli>(
         std::chrono::steady_clock::now() - model_start).count();
+
+    rcl_interfaces::msg::ParameterDescriptor size_descriptor;
+    size_descriptor.description = "Minimum face size in pixels for SFace extraction";
+    size_descriptor.read_only = true;
+    min_face_size_px_ = this->declare_parameter<int>(
+        "min_face_size_px", 80, size_descriptor);
+    if (min_face_size_px_ < 40 || min_face_size_px_ > 640) {
+        throw std::invalid_argument("Invalid min_face_size_px: expected 40 to 640");
+    }
 
     min_quality_threshold_ =
         this->declare_parameter<double>("min_quality_threshold", 0.4);
@@ -327,7 +337,11 @@ void FaceRecognitionNode::synchronizedCallback(
         result_pub_->publish(result);
         return;
     }
-    if (face->face_size < 80 || face->quality < min_quality_threshold_) {
+    const bool face_too_small = face->face_size < min_face_size_px_;
+    const bool quality_too_low = face->quality < min_quality_threshold_;
+    if (face_too_small || quality_too_low) {
+        if (face_too_small) ++small_face_rejections_;
+        if (quality_too_low) ++low_quality_rejections_;
         if (!auditOnly()) invalidateIdentity();
         return;
     }
@@ -902,6 +916,9 @@ void FaceRecognitionNode::diagnosticCallback(diagnostic_updater::DiagnosticStatu
     stat.add("SFace model loaded", model_loaded_ ? "Yes" : "No");
     stat.add("Model load ms", model_load_ms_);
     stat.add("Extraction eligible", std::to_string(extraction_eligible_));
+    stat.add("Min face size px", min_face_size_px_);
+    stat.add("Small face rejections", std::to_string(small_face_rejections_));
+    stat.add("Low quality rejections", std::to_string(low_quality_rejections_));
     stat.add("Audit rate skips", std::to_string(audit_rate_skips_));
     stat.add("Invalid crops", std::to_string(invalid_crops_));
     stat.add("Invalid embeddings", std::to_string(invalid_embeddings_));

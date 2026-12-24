@@ -68,6 +68,7 @@ private:
     std::chrono::steady_clock::time_point last_audit_attempt_{};
     uint64_t audit_rate_skips_{0}, extraction_eligible_{0}, invalid_crops_{0},
         invalid_embeddings_{0}, stale_extractions_{0}, usable_embeddings_{0};
+    uint64_t small_face_rejections_{0}, low_quality_rejections_{0};
     uint32_t active_face_{0}, active_track_{0};
     std::string active_frame_;
     uint32_t active_width_{0}, active_height_{0};
@@ -92,6 +93,7 @@ private:
 
     cv::Ptr<cv::FaceRecognizerSF> recognizer_;
 
+    int min_face_size_px_{80};
     double min_quality_threshold_;
     double min_similarity_threshold_;
     int min_samples_for_publication_;
