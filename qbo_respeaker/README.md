@@ -1,6 +1,6 @@
 # Qbo ReSpeaker XVF3800
 
-Version 0.1.0 — qualification B4 (pas encore de node ROS 2 actif).
+Version 0.2.1 — contrôleur ROS 2 autonome (qualification de la reconnexion en cours).
 
 Plateforme cible : A608 / Jetson Orin NX, Ubuntu 22.04, ROS 2 Humble.
 Firmware USB qualifié en phase A : 2.0.10. PyUSB système et règle UDEV
@@ -91,8 +91,8 @@ python3 -m unittest discover -s test -v
 ```
 
 Le CLI sera également utilisable après compilation du package via
-`ros2 run qbo_respeaker respeaker_probe led-basic`. Aucun contrôleur
-ROS 2 ni lancement automatique n'est introduit à ce stade.
+`ros2 run qbo_respeaker respeaker_probe led-basic`. À ce stade historique (V0.1.0), aucun contrôleur ROS 2 n’était actif.
+Le lancement général de Qbo reste inchangé.
 
 Référence protocole : [xvf_host.py officiel](https://github.com/respeaker/reSpeaker_XVF3800_USB_4MIC_ARRAY/blob/master/python_control/xvf_host.py).
 
@@ -106,8 +106,93 @@ Rester immobile jusqu'au prochain vert. Deux LED adjacentes indiquent le secteur
 Les périodes orange ne sont pas mesurées. Comparer les statistiques VAD/DoA
 avec guide bleu et extinction. Restauration sous réserve de disponibilité USB
 et absence de mute. Aucun changement audio ni mouvement. Ne pas lancer en
-parallèle du futur contrôleur. Qualification matérielle en attente.
+parallèle du contrôleur. Qualification B4 terminée le 25/12/2026.
 
 ## C1 — V0.2.0
 B4 guided: 800/800 reads, 10 Hz, zero errors/retries. Median errors with LEDs off 4/6/7/0 degrees (front/right/rear/left); within 30 degrees 100/84.5/94.7/100%. Whisper diagnostics still pending.
 Standalone launch: ros2 launch qbo_respeaker respeaker.launch.py. Do not run probes concurrently. No bringup changes. LEDs off on connect/unmute; no audio capture or motor commands. Atomic SoundDirection on /qbo_respeaker/doa; radians in head-relative respeaker_link (frame label only, no TF published). Invalid angle NaN; consumers must check valid and message age (recommended 0.5 s). Bool vad/mute convenience topics; unknown mute fails closed. USB reconnect every 2 s. LED mode remains off on shutdown. USB calls synchronous and may delay publications during faults; consumer timeout mandatory. No automatic unmute. C1 hardware/build validation pending.
+
+
+## C1 — V0.2.1 : fiabilité USB et extinction des LED
+
+Retour matériel du 25/12/2026 (V0.2.0) :
+
+- Compilation, DoA/VAD à 10 Hz, coexistence avec Listen/Whisper et extinction
+  initiale validés. Mute physique : 75/75 observations invalidées pendant
+  le mute, reprise après réactivation manuelle.
+- Déconnexion USB : observations invalidées, publication maintenue. Le
+  hub Genesys Logic 05e3:0610 était en runtime suspend ; la caméra restait
+  déclarée dans Linux après son débranchement et le XVF3800 n'était plus
+  énuméré. Le passage du hub à power/control=on a permis la réénumération.
+  Voir [correctif UDEV](../qbo_arduqbo/udev-setup-qbo.md#hub-genesys-logic--reconnexion-usb).
+- Après ce correctif, Listen a repris automatiquement sa capture et sa
+  reconnaissance. Le contrôleur publiait de nouveau connected=true, mais
+  un extrait montrait VAD=0 et DoA=204°. Des lectures directes ultérieures
+  confirmaient DoA/VAD réactifs et LED_EFFECT=4. Le redémarrage du node
+  a rétabli l'extinction et des directions valides. La cause exacte du
+  retour au mode 4 et son éventuel lien avec le VAD ne sont pas démontrés.
+
+V0.2.1 conserve les topics et SoundDirection.msg, ainsi que l'accès USB
+séquentiel du probe. La session USB est séparée du node ROS 2 et testable
+sans matériel. À chaque nouvelle connexion :
+
+1. Lire VERSION, surveiller le mute, attendre 2 s (paramétrable).
+   Les directions restent invalides pendant cette stabilisation.
+2. Lire LED_EFFECT et imposer le mode 0 seulement si nécessaire ; vérifier
+   l'écriture par relecture. Le mode 0 est celui qualifié en B4.
+3. Lire DoA/VAD à 10 Hz nominal ; toutes les 2 s, relire LED_EFFECT et
+   corriger le retour éventuel d'une animation. Une absence de VAD seule
+   n'est jamais un défaut USB.
+4. Si le mute est actif ou inconnu, aucune commande LED ; le firmware
+   conserve son indication physique. Après réactivation manuelle,
+   vérifier à nouveau LED_EFFECT. Si une lecture/écriture échoue,
+   invalider l'observation, libérer le handle et réessayer après 2 s.
+   Ne jamais réinitialiser le périphérique USB, changer sa configuration
+   audio, forcer son unmute ni relancer Listen.
+
+Paramètres en lecture seule après le démarrage :
+polling_rate_hz, reconnect_interval_s, startup_settle_s, led_check_interval_s,
+doa_offset_deg, doa_clockwise, frame_id. Voir config/respeaker.yaml.
+Les logs indiquent les transitions de connexion, stabilisation, acquisition,
+mute et corrections LED, sans répétition des tentatives identiques.
+Les diagnostics exposent state, connection_attempts, connections,
+reconnections, failures, led_effect (dernière valeur confirmée,
+ou unknown), led_check_age_s, led_off_confirmed, led_corrections,
+doa_samples, vad_samples et last_usb_error. Les compteurs sont cumulés
+depuis le lancement ; failures inclut les tentatives sans périphérique.
+La confirmation LED expire après l'intervalle de contrôle + 0,5 s ;
+ce n'est pas une mesure optique de l'état des LED.
+L'acquisition reste synchrone : une transaction USB défaillante ou une
+correction peut retarder un cycle. Le consommateur doit toujours vérifier
+valid et la fraîcheur du message (0,5 s recommandé).
+
+Qualification V0.2.1 : 39 tests unitaires simulés réussis (29 existants
+et 10 nouveaux), syntaxe Python vérifiée ; compilation sous ROS 2 Humble
+et comportement matériel encore à vérifier. Aucun changement de
+qbo_msgs, qbo_listen, SBE, AIML, TTS ou bringup.
+
+### Test sur Qbo
+
+Robot immobile, mouvements désactivés. Arrêter l'ancien node ReSpeaker
+avant mise à jour ; ne pas lancer le probe en parallèle du nouveau node.
+Conserver Listen actif durant les essais.
+
+```bash
+cd ~/qbo_ws/src
+git pull --ff-only
+cd ~/qbo_ws
+colcon build --packages-select qbo_respeaker
+source install/setup.bash
+ros2 launch qbo_respeaker respeaker.launch.py
+```
+
+Dans un autre terminal, vérifier /qbo_respeaker/doa et /diagnostics.
+Parler devant Qbo, puis silence. Faire trois cycles de débranchement
+du seul ReSpeaker (10 s), rebranchement (attendre 10 s) et parole ;
+vérifier le retour automatique des deux contrôleurs et les LED éteintes.
+Vérifier le mute physique et sa réactivation manuelle. En fin d'essai,
+mesurer ros2 topic hz /qbo_respeaker/doa (~10 Hz en régime établi).
+Après arrêt propre des nodes et redémarrage de Qbo, vérifier le hub
+(power/control=on) puis refaire au moins un cycle.
+Ne pas confondre reprise USB et précision angulaire : les sources
+acoustiques concurrentes restent un sujet de Qbo Social.
