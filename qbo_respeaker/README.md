@@ -107,3 +107,7 @@ Les périodes orange ne sont pas mesurées. Comparer les statistiques VAD/DoA
 avec guide bleu et extinction. Restauration sous réserve de disponibilité USB
 et absence de mute. Aucun changement audio ni mouvement. Ne pas lancer en
 parallèle du futur contrôleur. Qualification matérielle en attente.
+
+## C1 — V0.2.0
+B4 guided: 800/800 reads, 10 Hz, zero errors/retries. Median errors with LEDs off 4/6/7/0 degrees (front/right/rear/left); within 30 degrees 100/84.5/94.7/100%. Whisper diagnostics still pending.
+Standalone launch: ros2 launch qbo_respeaker respeaker.launch.py. Do not run probes concurrently. No bringup changes. LEDs off on connect/unmute; no audio capture or motor commands. Atomic SoundDirection on /qbo_respeaker/doa; radians in head-relative respeaker_link (frame label only, no TF published). Invalid angle NaN; consumers must check valid and message age (recommended 0.5 s). Bool vad/mute convenience topics; unknown mute fails closed. USB reconnect every 2 s. LED mode remains off on shutdown. USB calls synchronous and may delay publications during faults; consumer timeout mandatory. No automatic unmute. C1 hardware/build validation pending.

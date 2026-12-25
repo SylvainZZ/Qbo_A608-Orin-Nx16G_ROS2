@@ -22,6 +22,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/Nose.msg"
   "msg/Mouth.msg"
   "msg/MicReport.msg"
+  "msg/SoundDirection.msg"
   # qbo_vision
   "msg/FaceObservation.msg"
   "msg/FaceRecognitionResult.msg"
