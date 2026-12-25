@@ -1,0 +1,269 @@
+# Audit et fiabilisation de qbo_bringup
+
+- Statut : **phase 2A — documentation initiale**
+- Date de référence : 25 décembre 2026
+- Version du document : 0.1.0
+- Version initiale du package : 0.1.1
+- Branche de travail : `feat/bringup-reliability`
+- Référence Git initiale : [39f56a4](https://github.com/SylvainZZ/Qbo_A608-Orin-Nx16G_ROS2/commit/39f56a4bceb9ffb8541de94081afe5681e76e543) — merge ReSpeaker V0.2.2.
+
+Ce document est le journal de référence de l'audit. Il doit être actualisé à chaque étape, en distinguant les constats du code, les observations sur Qbo, les choix validés et les tests encore à effectuer. Les documents historiques restent en place à ce stade. Ne fusionner la branche vers main qu'après qualification finale et accord de l'opérateur.
+
+## 1. Objectifs et contraintes
+
+- Fiabiliser le démarrage, l'arrêt et la reprise des profils ROS 2.
+- Préserver les interfaces existantes, en particulier `/qbo_bringup/manage_profile` et les diagnostics exploités par Qbo Social.
+- Conserver les acquis des packages qbo_arduqbo, qbo_driver (Listen, Talk, AIML), qbo_vision et qbo_respeaker.
+- Aucun changement des contrôleurs ou de la logique SBE sans justification et accord explicite.
+- Ne pas réintroduire SMACH. Son expérimentation est abandonnée par décision de l'opérateur.
+- Favoriser une architecture simple, des responsables uniques et des essais progressifs. Pas de migration systématique vers les Lifecycle Nodes.
+- Pas de lancement/mouvement automatique sans conditions de sécurité préalablement définies ; aucun test simulé ne constitue une qualification matérielle.
+- Les modifications seront limitées au périmètre validé de chaque étape. Pas de nettoyage Git global ni de modification des périphériques ou services système sans accord.
+
+## 2. Phase 0 — Audit statique (validée)
+
+L'audit initial porte sur main à la référence ci-dessus. Il est réalisé en lecture seule, sans création préalable de branche ni modification de code.
+
+### 2.1 Inventaire
+
+Package Python ament_python, version 0.1.1 dans package.xml et setup.py. Un exécutable déclaré : qbo_bringup_manager. Deux classes structurantes dans [qbo_bringup_manager.py](qbo_bringup/qbo_bringup_manager.py) : ProfileProcess (subprocess) et QboBringupManager (service, dépendances, diagnostics). Un CLI d'aide (qbo_profile.sh), un script de test d'intégration et trois tests de lint/copyright. Huit launch files installés et huit documents Markdown dans l'état initial.
+
+| Launch file | Rôle initial | Observation |
+|---|---|---|
+| qbo_startup.launch.py | Diagnostics Orin, ArduQbo, Dynamixel, PicoTTS | Ancien point d'entrée systemd |
+| qbo_system.launch.py | SBE, événements réseau/temps, dashboard optionnel | Manager commenté ; ne constitue pas un démarrage autonome complet |
+| profile_minimal.launch.py | Diagnostics Orin et matériel ArduQbo/Dynamixel | Socle technique à conserver |
+| profile_vision.launch.py | USB caméra, tracker, reconnaissance, follower | Duplique et diverge du launch nominal qbo_vision |
+| profile_navigation.launch.py | MINIMAL + stub navigation | Réinclut MINIMAL ; exécutable stub non déclaré |
+| voice_input.launch.py | Whisper via venv dédié | Chaîne à préserver |
+| voice_output.launch.py | PicoTTS | Chaîne à préserver |
+| conversation_engine.launch.py | AIML via venv dédié | Chaîne à préserver |
+
+Les six profils du manager sont MINIMAL, VISION, NAVIGATION, VOICE_OUTPUT, VOICE_INPUT, CONVERSATION_ENGINE. FULL n'est pas implémenté, contrairement à certains exemples de documentation. Le ReSpeaker dispose de son launch indépendant et n'est pas encore intégré dans le bringup.
+
+### 2.2 Architecture initiale et interfaces
+
+```mermaid
+flowchart TD
+    SYS["systemd / lancement manuel"] --> L["qbo_system.launch.py"]
+    L --> S["qbo_social"]
+    S --> M["system_mode_manager"]
+    M -->|Intent| A["action_executor + BringupClient"]
+    A -->|ManageProfile| B["qbo_bringup_manager"]
+    B --> P["ProfileProcess / ros2 launch"]
+    P --> C["Contrôleurs et capacités"]
+    B -->|diagnostics| D["diagnostics_adapter"]
+    C -->|diagnostics| D
+    D -->|PROFILE_STATUS et événements| M
+    L -. "Manager commenté" .-> B
+```
+
+Le service `qbo_msgs/srv/ManageProfile` accepte START, STOP, RESTART et STATUS. Les états initiaux sont STOPPED=0, STARTING=1, RUNNING=2, STOPPING=3, ERROR=4. Le manager publie sur /diagnostics toutes les deux secondes. Le mécanisme est inspiré du cycle de vie, mais ne constitue pas une implémentation de Lifecycle Nodes natifs.
+
+Le SBE consomme des événements structurés : son system_mode_manager ne s'abonne plus directement à /diagnostics. Le diagnostics_adapter produit notamment PROFILE_STATUS et le diagnostics_inspector surveille la présence des composants. Conserver cette séparation.
+
+### 2.3 Registre des constats statiques
+
+Priorités P0 : blocage/double contrôle/sécurité ; P1 : fiabilité ; P2 : intégration, maintenance, documentation. Ces constats sont visibles dans le code ; leurs conséquences sur le robot ne sont pas toutes reproduites.
+
+| ID | Priorité | Constat | Action envisagée |
+|---|---|---|---|
+| BR-01 | P0 | Manager commenté dans qbo_system.launch.py alors que le SBE attend PROFILE_STATUS | Point d'entrée technique indépendant |
+| BR-02 | P0 | NAVIGATION exige MINIMAL mais le réinclut ; dépendance confondue avec inclusion ; arrêt MINIMAL sans contrôle des dépendants | Une seule instance par profil ; dépendances explicites et arrêt ordonné |
+| BR-03 | P0 | Profil VISION lance toujours le follower et charge face_follower.yaml (tête autorisée) ; le launch nominal Vision désactive le follower par défaut et ses mouvements s'il est lancé | Réutilisation du launch nominal, sans mouvement implicite |
+| BR-04 | P1 | RUNNING juste après Popen, sans disponibilité des interfaces ; surveillance du seul parent | Distinguer processus vivant et composant prêt ; qualification par profil |
+| BR-05 | P1 | Un profil ERROR reste dans active_profiles ; la liste publiée peut être interprétée RUNNING par le SBE | État technique fiable ; conserver le contrat de diagnostic et qualifier les réactions du SBE |
+| BR-06 | P1 | STOP refusé hors RUNNING, RESTART bloqué après certaines erreurs ; attente synchrone et nettoyage incomplet possible | Arrêt borné, ordonné, vérification des groupes enfants, reprise contrôlée |
+| BR-07 | P1 | stdout/stderr des launch enfants envoyés à DEVNULL | Journalisation utile sans pipes non consommés |
+| BR-08 | P1 | target_nodes et failed_nodes prévus par le service mais gestion partielle absente ; active_nodes contient des profils | Préserver le service, clarifier et sécuriser la sémantique |
+| BR-09 | P1 | Le test existant valide surtout success ; scénario VISION RESTART après arrêt de MINIMAL incohérent | Tests unitaires et intégration distincts |
+| BR-10 | P2 | Manifeste historique SMACH, dépendances ROS incomplètes ; CLI non installé explicitement | Nettoyage ciblé et manifeste fidèle |
+| BR-11 | P2 | Launch audio/vision redondants et chemins venv absolus | Réutiliser les définitions nominales, rendre les chemins configurables si pertinent |
+| BR-12 | P2 | NAVIGATION stub, FULL documenté mais absent | Ne pas activer la navigation durant cet audit ; documenter les limites |
+| BR-13 | P2 | ReSpeaker V0.2.2 absent du bringup | Intégration dans MINIMAL validée par l'opérateur, indépendante de Whisper |
+| BR-14 | P2 | Stratégies systemd documentées divergentes du code | Un point d'entrée de référence, procédures versionnées et essais à froid |
+
+Fichiers de référence : [qbo_system.launch.py](launch/qbo_system.launch.py), [profile_navigation.launch.py](launch/profile_navigation.launch.py), [profile_vision.launch.py](launch/profile_vision.launch.py), [ManageProfile.srv](../qbo_msgs/srv/ManageProfile.srv), [qbo_face_vision.launch.py](../qbo_vision/launch/qbo_face_vision.launch.py), [system_mode_manager.py](../qbo_social/qbo_social/system_mode_manager.py), [diagnostics_adapter.py](../qbo_social/qbo_social/adapters/diagnostics_adapter.py).
+
+### 2.4 Documentation initiale
+
+README.md, Readme.md, INSTALLATION_CHECKLIST.md et INTEGRATION_GUIDE.md : procédures d'installation et d'intégration anciennes ou redondantes. Systemd_setup.md : modèles systemd/timer à réviser selon l'installation réelle. D435_setup.md : procédure JetPack 6.2 à distinguer du JetPack 6.1 actuel. Doc_qbo_fr.md et Doc_qbo_en.md : documentation matérielle historique à préserver. Toute consolidation doit conserver les informations utiles ; aucune suppression documentaire pendant la phase 2A.
+
+## 3. Phase 1A — Référence terrain au repos (validée)
+
+### 3.1 Protocole et conditions
+
+Le robot était au repos, sans application ROS 2 ; aucune commande de démarrage, d'arrêt, de contrôle matériel ou de mouvement émise par le script. Audit en lecture seule sous l'utilisateur habituel, sans sudo. Collecte système, Git, environnement, systemd, processus, USB/UDEV, ALSA/PulseAudio, graphe ROS 2 et écoute passive des diagnostics. Aucun fetch Git sur Qbo. Les deux rapports bruts ont été conservés par l'opérateur/chat ; ils ne sont pas intégrés au dépôt (éviter la publication d'identifiants, de chemins personnels et de journaux bruts).
+
+- Script : qbo_bringup_audit_phase1_v1_0_0.sh.
+- Rapport : qbo_bringup_phase1_20261225_184940_h4wHBR.log.
+- Début : 18:49:40 ; fin : 18:49:58 (heure locale). Durée : 18 s, 671 lignes.
+- Relevé ponctuel, sans qualification fonctionnelle du matériel.
+- Le script crée un rapport local ; les CLI de découverte ROS utilisent des participants temporaires.
+
+### 3.2 Plateforme et installation
+
+| Indicateur | Valeur |
+|---|---|
+| Plateforme | Seeed Studio A608 / Jetson Orin NX 16 Go (aarch64) |
+| OS | Ubuntu 22.04.5 LTS |
+| L4T / noyau | R36.4.0 / 5.15.148-tegra, cohérents avec JetPack 6.1 ; version du métapaquet JetPack non renseignée |
+| ROS / Python | Humble / Python 3.10.12 pour les deux venv |
+| Workspace | /home/qbo-v2/qbo_ws |
+| HEAD / origin/main local (cache) | 39f56a4 / 39f56a4 |
+| Launch files | 8/8 identiques entre sources locales et installation résolue |
+| Overlay usb_cam | qbo_usb_cam_ws/install/usb_cam présent dans AMENT_PREFIX_PATH |
+| Packages résolus | bringup, msgs, arduqbo, driver, vision, respeaker, social, navigation, usb_cam |
+
+Le compte utilisateur appartient notamment aux groupes dialout, audio et video. UDEV : QBoard1 -> ttyUSB0, QBoard2 -> ttyUSB1, Dynamixel -> ttyUSB2, cam_usb -> video6, lecture/écriture autorisées. D435 détectée à 5 Gbit/s ; ttyLidar absent, sans incidence sur l'audit actuel. ReSpeaker VID/PID 2886:001a détecté, accès lecture/écriture, power/control=on et runtime_status=active ; aucun accès de contrôle USB testé. PulseAudio : source ReSpeaker stéréo 16 kHz, sortie analogique Orin 44,1 kHz, tous les flux IDLE et aucune capture/lecture active.
+
+### 3.3 systemd et démarrage réel
+
+L'opérateur confirme qu'avant les travaux sur SBE le démarrage automatique utilisait qbo_startup.launch.py ; il a depuis été désactivé. À présent, les packages sont lancés indépendamment dans plusieurs terminaux ; durant les essais SBE, le manager, le SBE et le dashboard étaient lancés séparément.
+
+- qbo_bringup.service et qbo_bringup.timer : chargés, inactifs et désactivés.
+- ExecStart du service système : sources Humble/workspace puis ros2 launch qbo_bringup qbo_startup.launch.py.
+- Utilisateur qbo-v2, WorkingDirectory du workspace, Restart=on-failure, RestartSec=10 s, KillMode=control-group, KillSignal=SIGTERM, TimeoutStopSec=90 s, StartLimitIntervalSec=0.
+- Dépendances obligatoires network-online.target et jtop.service à réexaminer.
+- jtop actif ; PulseAudio et PipeWire actifs dans la session utilisateur. Disponibilité audio sans session graphique et overlay usb_cam via systemd à qualifier.
+- Aucun node applicatif ni service ROS détecté ; écoute /diagnostics limitée à 7 s, code 124 attendu. Aucun processus Qbo recherché détecté.
+
+### 3.4 Constats complémentaires du terrain
+
+| ID | Constat observé | Traitement |
+|---|---|---|
+| AUD-01 | ros2 pkg executables qbo_bringup retourne qbo_bringup_manager et smach.py, alors que seul le premier est déclaré par les sources | Résidu d'installation probable ; nettoyage ciblé en phase 2B après vérification |
+| AUD-02 | Service systemd installé lance qbo_startup.launch.py, inactif | Reconfigurer seulement pendant l'intégration système |
+| AUD-03 | Overlay usb_cam extérieur au workspace principal | Préserver lors des déploiements |
+| AUD-04 | git submodule status échoue (code 128), aucune correspondance .gitmodules pour realsense-ros ; modifications locales de realsense-ros, pyc suivi et qboard2_probe.py non suivi | Hors périmètre immédiat ; préserver tous les fichiers locaux, ne pas nettoyer automatiquement |
+| AUD-05 | ReSpeaker présent et accessible sans sudo | Acquis à conserver en phase 5 |
+| AUD-06 | Audio disponible dans la session utilisateur actuelle | Vérifier démarrage sans ouverture de session en phase 6 |
+
+## 4. Phase 1B — Bringup Manager seul (validée)
+
+### 4.1 Protocole
+
+Conditions : robot au repos, aucun profil, SBE et interface web arrêtés. L'opérateur démarre uniquement le manager depuis son terminal :
+
+```bash
+cd ~/qbo_ws
+source install/setup.bash
+ros2 run qbo_bringup qbo_bringup_manager
+```
+
+Dans un autre terminal :
+
+```bash
+ros2 node list
+ros2 service list | grep qbo_bringup
+cd ~
+bash qbo_bringup_audit_phase1_v1_0_0.sh
+```
+
+Rapport qbo_bringup_phase1_20261225_190907_DIuKu9.log, 19:09:07 à 19:09:25, 18 s, 723 lignes. Le graphe ROS interrogé sans daemon identifie uniquement /qbo_bringup_manager. Service /qbo_bringup/manage_profile (qbo_msgs/srv/ManageProfile) et six services de paramètres standard présents. Trois messages /diagnostics dans la fenêtre de 7 s : niveau 0 (OK), active_profiles_count=0, active_profiles=none, six profils disponibles. Aucun contrôleur ou flux audio actif détecté. L'écoute de diagnostics se termine au timeout prévu (code 124), non considéré comme une erreur.
+
+Deux processus liés au lancement manuel observés : lanceur PID 50371 et node PID 50378 (PPID 50371). Un daemon ros2cli est également présent, probablement consécutif à la CLI utilisée avant l'audit ; ce n'est pas un contrôleur Qbo.
+
+### 4.2 Comparatif ponctuel des ressources
+
+| Mesure | Phase 1A (repos) | Phase 1B (manager seul) |
+|---|---:|---:|
+| RAM système utilisée | 2,0 Gio | 2,1 Gio |
+| RAM disponible | 12 Gio | 12 Gio |
+| Swap utilisée | 0 Gio | 0 Gio |
+| Charge moyenne 1 min | 0,03 | 0,05 |
+| Nodes applicatifs détectés | 0 | 1 |
+| Profils actifs | 0 | 0 |
+| CPU / MEM du manager selon ps | sans objet | 1,0 % / 0,2 % |
+
+Mesures ponctuelles et arrondies ; la différence de mémoire globale n'est pas imputable intégralement au manager (CLI et daemon également présents).
+
+### 4.3 Arrêt, résultats et limites
+
+L'opérateur confirme ensuite l'arrêt du manager par Ctrl+C. Les commandes `ros2 node list --no-daemon` et `pgrep -af qbo_bringup_manager` ne retournent rien. Ce résultat valide l'arrêt du manager **au repos, sans profil actif**. Aucune conclusion sur le nettoyage des processus enfants lors d'un arrêt de profil.
+
+- [x] Démarrage indépendant sans SBE ni interface web.
+- [x] Service ManageProfile exposé.
+- [x] Diagnostics OK et liste vide de profils actifs.
+- [x] Aucun démarrage implicite de profil détecté.
+- [x] Arrêt du manager seul observé par l'opérateur.
+- [ ] Appels effectifs START/STOP/RESTART/STATUS et gestion des erreurs.
+- [ ] Arrêt de groupes enfants, reprise après défaillance.
+- [ ] Disponibilité matérielle des profils, intégration SBE, démarrage à froid et qualification finale.
+
+Décision : phase 1 validée pour ce périmètre. Aucun changement de code, compilation ou configuration pendant les phases 0 et 1.
+
+## 5. Architecture cible et décisions
+
+### 5.1 Responsabilités
+
+| Composant | Responsabilité cible |
+|---|---|
+| Linux/systemd | Démarrer/arrêter les services techniques ; journalisation et supervision système |
+| qbo_bringup | Comment démarrer et arrêter : processus, dépendances, état technique, disponibilité, sécurité d'exécution |
+| qbo_interface | Interface homme-machine : supervision, opérations techniques, maintenance indépendante du SBE |
+| qbo_social / SBE | Quand et pourquoi utiliser les capacités : modes, objectifs, décisions et arbitrage comportemental |
+
+Le mode maintenance doit permettre de travailler avec manager et interface indépendants du SBE, sans commandes comportementales automatiques. Les demandes techniques passent par le service ManageProfile, et non par un shell arbitraire ou un second gestionnaire de processus. Les capacités et états réels proviennent du manager ; le SBE ne doit pas interpréter un processus en erreur comme une capacité disponible. Le mode maintenance n'est pas une garantie matérielle d'interdiction de mouvement : protections et protocole physique restent obligatoires.
+
+### 5.2 Interface web : décision d'orientation
+
+L'opérateur souhaite une interface web démarrable par systemd, même si le SBE ne fonctionne pas, pour piloter les profils. Le dashboard actuel [app_qbo.py](../qbo_social/qbo_social/app_qbo.py) repose sur aiohttp/WebSocket sur le port 8080, reçoit directement /diagnostics, mais ses demandes de profil dépendent actuellement des intents et de l'Action Executor du SBE ; le profil affiché dépend du service GetParameters du system_mode_manager. Aucune commande directe ManageProfile dans ce backend. Il existe une ancienne interface liée à SMACH dans qbo_interface.
+
+Proposition : réutiliser qbo_interface comme package de supervision, en conservant les fonctionnalités et la présentation utiles du dashboard actuel. Migration et service systemd à définir dans la phase 4/6, sans modification de SBE, Listen, Talk, AIML ou Vision à ce stade. Ne pas supprimer l'interface actuelle avant remplacement et validation. Les contrôles techniques doivent être indisponibles lorsque le manager ne répond pas, et leur résultat refléter la réponse/état réel plutôt qu'un simple accusé d'envoi.
+
+Le serveur actuel écoute sur 0.0.0.0:8080 ; aucun mécanisme d'authentification identifié dans le handler WebSocket examiné. Avant une exposition permanente : définir accès restreint, authentification/autorisation des commandes, validation des entrées, contrôle des transitions et absence d'exécution de commandes arbitraires. Pas d'exposition publique de l'interface de pilotage.
+
+### 5.3 Choix validés et choix restant à confirmer
+
+- **Validé :** ReSpeaker V0.2.2 intégré dans MINIMAL, indépendant de VOICE_INPUT. Le composant reste qualifié individuellement ; son intégration au profil doit être testée.
+- **Validé :** abandon de SMACH et suppression ciblée des références résiduelles après vérification. Pas de suppression du package qbo_interface sans évaluer les éléments utiles.
+- **Validé :** branche dédiée, documentation par phase, accord avant le passage à l'étape suivante et merge après qualification.
+- **Orientation retenue :** conserver ProfileProcess/subprocess dans un premier temps ; ROS Launch événementiel envisageable pour améliorer le suivi ; Lifecycle Nodes non imposés.
+- **À définir :** ordre et conditions exacts du démarrage nominal, activation manuelle/automatique de MINIMAL et du SBE, règles de maintenance/arbitrage, critères de disponibilité par profil, stratégie de reprise et politique systemd.
+- Navigation et mouvement automatique restent hors qualification de cette phase ; ne pas activer le stub ni le follower sans protocole.
+
+## 6. Feuille de route et critères de validation
+
+| Phase | Objectif | État / critère de sortie |
+|---|---|---|
+| 0 | Audit GitHub | Validée : inventaire et constats |
+| 1A | État terrain au repos | Validée : référence système, USB, Git, ROS |
+| 1B | Manager indépendant | Validée : service, diagnostics, aucun profil, arrêt au repos |
+| 2A | Branche et documentation initiale | Diff limité à AUDIT.md ; main inchangée |
+| 2B | Nettoyage SMACH ciblé | Inventaire dépendances/références, suppression validée, installation propre sans résidu ; préserver les composants utiles |
+| 2C | Consolidation des launch files | Point d'entrée technique, unicité des contrôleurs, pas de mouvement implicite |
+| 3 | Fiabilisation des profils | États fidèles, délai et arrêt bornés, erreurs, logs, reprise ; tests unitaires et réels distincts |
+| 4 | Interface web indépendante et maintenance | Commande technique directe autorisée, états réels, SBE non requis ; accès sécurisé, arbitrage manuel/auto |
+| 5 | Intégration des composants qualifiés | ReSpeaker dans MINIMAL, Vision nominale, vérification audio/AIML sans régression |
+| 6 | Démarrage autonome SBE et systemd | Service(s) versionné(s), démarrage à froid, environnement, arrêt et relance |
+| 7 | Qualification finale et documentation | Protocole nominal/dégradé terminé, diff revu, accord avant merge |
+
+La phase 2B ne doit commencer qu'après validation de la documentation initiale. La migration du dashboard et les changements de systemd ne relèvent pas de la phase 2A.
+
+## 7. Qualification finale prévisionnelle (non réalisée)
+
+Pour chaque essai : objectif, état initial, conditions de sécurité, commandes exactes, critères attendus, journaux, analyse et décision. Définir les seuils et délais au fil du développement, en fonction des mesures réelles.
+
+- [ ] Compilation ciblée / installation reproductible et cohérente.
+- [ ] Démarrage à froid nominal, une seule instance de chaque contrôleur.
+- [ ] Démarrage avec périphérique indisponible ; diagnostic explicite et dégradation maîtrisée.
+- [ ] Reconnexion USB selon les capacités des composants.
+- [ ] Arrêt et relance de profil ; arrêt complet, libération des ressources et absence de processus résiduels.
+- [ ] Défaillance d'un node enfant/processus parent ; état technique et reprise cohérents.
+- [ ] Synchronisation du SBE et remontée des diagnostics.
+- [ ] Supervision web en maintenance, sans dépendance au SBE, commandes autorisées et résultat vérifié.
+- [ ] Coexistence et non-régression Talk, Listen, AIML, ReSpeaker et Vision.
+- [ ] Aucun mouvement automatique non autorisé ; protocole dédié avant toute activation de mouvement.
+- [ ] Documentation consolidée, revue du diff, validation finale par l'opérateur avant fusion.
+
+## 8. Journal des évolutions
+
+| Date | Étape | Résultat |
+|---|---|---|
+| 2026-12-25 | 0 | Audit statique du commit 39f56a4 et feuille de route |
+| 2026-12-25 | 1A | État initial au repos mesuré |
+| 2026-12-25 | 1B | Bringup Manager autonome et arrêt au repos validés |
+| 2026-12-25 | 2A | Création de la branche et documentation initiale ; aucune modification fonctionnelle |
+
+Les fichiers README, Systemd_setup et la documentation de tests seront consolidés progressivement en s'appuyant sur les étapes réellement validées. Le journal des évolutions est provisoirement centralisé ici afin de ne pas créer de documents redondants avant que l'architecture soit stabilisée.
