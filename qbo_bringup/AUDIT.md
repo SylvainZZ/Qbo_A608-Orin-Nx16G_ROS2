@@ -1,8 +1,8 @@
 # Audit et fiabilisation de qbo_bringup
 
-- Statut : **phase 2A — documentation initiale**
+- Statut : **phase 2B — nettoyage SMACH, validation sur Qbo en attente**
 - Date de référence : 25 décembre 2026
-- Version du document : 0.1.0
+- Version du document : 0.2.0
 - Version initiale du package : 0.1.1
 - Branche de travail : `feat/bringup-reliability`
 - Référence Git initiale : [39f56a4](https://github.com/SylvainZZ/Qbo_A608-Orin-Nx16G_ROS2/commit/39f56a4bceb9ffb8541de94081afe5681e76e543) — merge ReSpeaker V0.2.2.
@@ -230,8 +230,8 @@ Le serveur actuel écoute sur 0.0.0.0:8080 ; aucun mécanisme d'authentification
 | 0 | Audit GitHub | Validée : inventaire et constats |
 | 1A | État terrain au repos | Validée : référence système, USB, Git, ROS |
 | 1B | Manager indépendant | Validée : service, diagnostics, aucun profil, arrêt au repos |
-| 2A | Branche et documentation initiale | Diff limité à AUDIT.md ; main inchangée |
-| 2B | Nettoyage SMACH ciblé | Inventaire dépendances/références, suppression validée, installation propre sans résidu ; préserver les composants utiles |
+| 2A | Branche et documentation initiale | Validée : diff limité à AUDIT.md ; main inchangée |
+| 2B | Nettoyage SMACH ciblé | Sources nettoyées ; compilation ciblée et installation sans résidu à vérifier sur Qbo |
 | 2C | Consolidation des launch files | Point d'entrée technique, unicité des contrôleurs, pas de mouvement implicite |
 | 3 | Fiabilisation des profils | États fidèles, délai et arrêt bornés, erreurs, logs, reprise ; tests unitaires et réels distincts |
 | 4 | Interface web indépendante et maintenance | Commande technique directe autorisée, états réels, SBE non requis ; accès sécurisé, arbitrage manuel/auto |
@@ -239,7 +239,39 @@ Le serveur actuel écoute sur 0.0.0.0:8080 ; aucun mécanisme d'authentification
 | 6 | Démarrage autonome SBE et systemd | Service(s) versionné(s), démarrage à froid, environnement, arrêt et relance |
 | 7 | Qualification finale et documentation | Protocole nominal/dégradé terminé, diff revu, accord avant merge |
 
-La phase 2B ne doit commencer qu'après validation de la documentation initiale. La migration du dashboard et les changements de systemd ne relèvent pas de la phase 2A.
+La documentation initiale a été validée par l'opérateur (branche feat/bringup-reliability, commit 546a2ee). La phase 2B reste en attente de qualification sur Qbo avant la phase 2C. La migration du dashboard et les changements de systemd ne relèvent pas de la phase 2A.
+
+## 6.1 Phase 2B — Nettoyage ciblé SMACH
+
+### Périmètre et décisions
+
+L'opérateur confirme la suppression de l'ancienne architecture et la poursuite de l'audit sur la branche dédiée après récupération du commit 546a2ee.
+
+La recherche des références au superviseur, à QboWebServer, run_web_server et launch_utils dans le dépôt initial ne révèle pas d'utilisateur actif de ces composants en dehors de l'ancienne architecture qbo_interface. La recherche GitHub est une vérification statique, non une preuve de l'absence de consommateurs externes.
+
+- Suppression du launch smach_qbo, des deux anciens superviseurs, du serveur web couplé à ces superviseurs, de ses trois ressources web et de l'utilitaire de lancement de processus réservé à cette architecture (y compris son sous-package vide).
+- Conservation du package ament_python qbo_interface, de son marqueur de ressource, de ses tests et de son initialiseur. Il ne possède volontairement plus d'exécutable applicatif à cette étape.
+- Correction du manifeste et de setup.py de qbo_interface : plus d'entry point ni de ressources obsolètes, suppression des dépendances runtime devenues inutiles ; ajout d'un README de transition.
+- Correction de la description historique dans package.xml de qbo_bringup. Aucun changement de launch, du Bringup Manager, de ses états ou de ses interfaces ROS.
+- Le dashboard actuel de qbo_social et ses ressources sont conservés à l'identique. Les mentions historiques SMACH dans la documentation/docstring de qbo_social et dans cet audit ne sont pas des dépendances actives ; elles sont préservées pour ne pas modifier le SBE pendant cette phase.
+- Les versions des packages restent 0.1.1 jusqu'à une version de développement/qualification explicitement décidée.
+
+### Contrôles et validation sur Qbo
+
+Contrôles statiques : syntaxe de setup.py, XML des manifestes et cohérence des ressources installées ; vérifier que le diff n'affecte que qbo_bringup et qbo_interface. Les tests de compilation ROS 2 et d'installation sont à réaliser sur Qbo ; ils ne sont pas réputés réalisés en environnement distant.
+
+Conditions : manager arrêté, aucun profil ni node matériel démarré, systemd Qbo maintenu désactivé. Récupérer la branche en fast-forward uniquement. Préserver les modifications Git locales et les autres packages. Le nettoyage des anciens fichiers installés doit être limité aux répertoires isolés build/qbo_bringup, install/qbo_bringup, build/qbo_interface et install/qbo_interface ; privilégier un déplacement de sauvegarde hors workspace, jamais un nettoyage global. Puis reconstruire uniquement ces deux packages.
+
+Critères de sortie :
+
+- [ ] Compilation ciblée réussie (qbo_bringup et qbo_interface).
+- [ ] ros2 pkg prefix qbo_bringup et qbo_interface résolvent l'installation attendue.
+- [ ] ros2 pkg executables qbo_bringup affiche uniquement qbo_bringup_manager ; qbo_interface ne déclare aucun exécutable.
+- [ ] Aucun ancien launch/serveur ou exécutable SMACH dans ces installations reconstruites.
+- [ ] Le Bringup Manager démarre seul, expose ManageProfile et publie le diagnostic niveau 0 avec active_profiles_count=0, puis s'arrête sans processus résiduel.
+- [ ] Aucun lancement de contrôleur, modification systemd ou activation de mouvement pendant ce test.
+
+Résultats matériels : **en attente**. Après validation, consigner les commandes réellement exécutées et les résultats avant la phase 2C.
 
 ## 7. Qualification finale prévisionnelle (non réalisée)
 
@@ -264,6 +296,7 @@ Pour chaque essai : objectif, état initial, conditions de sécurité, commandes
 | 2026-12-25 | 0 | Audit statique du commit 39f56a4 et feuille de route |
 | 2026-12-25 | 1A | État initial au repos mesuré |
 | 2026-12-25 | 1B | Bringup Manager autonome et arrêt au repos validés |
-| 2026-12-25 | 2A | Création de la branche et documentation initiale ; aucune modification fonctionnelle |
+| 2026-12-25 | 2A | Branche et documentation initiale validées (546a2ee) |
+| 2026-12-25 | 2B | Retrait des sources et déclarations obsolètes ; compilation/validation sur Qbo en attente |
 
 Les fichiers README, Systemd_setup et la documentation de tests seront consolidés progressivement en s'appuyant sur les étapes réellement validées. Le journal des évolutions est provisoirement centralisé ici afin de ne pas créer de documents redondants avant que l'architecture soit stabilisée.

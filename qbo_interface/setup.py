@@ -10,28 +10,11 @@ setup(
         ('share/ament_index/resource_index/packages',
             ['resource/' + package_name]),
         ('share/' + package_name, ['package.xml']),
-        ('share/qbo_interface/launch', ['launch/smach_qbo.launch.py']),
-        ('share/qbo_interface/config', []),
-        ('share/qbo_interface/web', [
-            'web/index.html',
-            'web/style.css',
-            'web/script.js'
-        ]),
     ],
-    install_requires=[
-        "rclpy",
-        "numpy",
-        "qbo_msgs",
-    ],
+    install_requires=['setuptools'],
     zip_safe=True,
     maintainer='zwolinski',
     maintainer_email='sylvain-zwolinski@orange.fr',
-    description='Supervisory SMACH node and web interface for Qbo robot.',
+    description='Reserved package for Qbo independent human-machine interface.',
     license='BSD-3-Clause',
-    # tests_require=['pytest'],
-    entry_points={
-        'console_scripts': [
-            'smach_qbo = qbo_interface.smach_qbo:main',
-        ],
-    },
 )
