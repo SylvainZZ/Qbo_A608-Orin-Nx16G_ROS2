@@ -4,7 +4,7 @@ QBO Bringup Manager — Orchestrateur de profils de nœuds
 
 Mimique le comportement des Lifecycle Nodes avec une gestion centralisée
 des launch files modulaires. Expose un service ROS 2 pour :
-  - Démarrer/arrêter des profils complets (MINIMAL, VISION, FULL)
+  - Démarrer/arrêter des profils modulaires (MINIMAL, VISION, audio)
   - Interroger l'état des nœuds actifs
   - Gérer le cycle de vie des processus launch
   - Publier l'état du système sur /diagnostics (toutes les 2s)
@@ -49,7 +49,7 @@ from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus, KeyValue
 # CONFIGURATION DES PROFILS
 # =============================================================================
 # Chaque profil référence un launch file dans qbo_bringup/launch/
-# Les launch files sont modulaires et peuvent inclure d'autres profiles
+# Chaque launch est propre à son profil : aucun profil ne lance MINIMAL en plus.
 
 PROFILE_LAUNCH_FILES = {
     "MINIMAL": "profile_minimal.launch.py",
@@ -60,15 +60,23 @@ PROFILE_LAUNCH_FILES = {
     "CONVERSATION_ENGINE": "conversation_engine.launch.py",
 }
 
-# Dépendances entre profils (ce qui est inclus automatiquement)
+# Dépendances techniques : prérequis démarrés séparément par le manager.
 PROFILE_DEPENDENCIES = {
-    "MINIMAL": [],                      # Pas de dépendances
-    "VISION": ["MINIMAL"],              # VISION inclut MINIMAL
-    "NAVIGATION": ["MINIMAL"],          # NAVIGATION inclut MINIMAL
-    "VOICE_OUTPUT": ["MINIMAL"],        # VOICE_OUTPUT inclut MINIMAL
-    "VOICE_INPUT": ["MINIMAL"],         # VOICE_INPUT inclut MINIMAL
-    "CONVERSATION_ENGINE": ["MINIMAL"], # CONVERSATION_ENGINE inclut MINIMAL
+    "MINIMAL": [],
+    "VISION": ["MINIMAL"],
+    "NAVIGATION": ["MINIMAL"],
+    "VOICE_OUTPUT": ["MINIMAL"],
+    "VOICE_INPUT": ["MINIMAL"],
+    "CONVERSATION_ENGINE": ["MINIMAL"],
 }
+
+# NAVIGATION reste connue pour STATUS, mais START/RESTART sont refusés.
+DISABLED_PROFILES = {
+    "NAVIGATION": "pending navigation hardware qualification",
+}
+AVAILABLE_PROFILES = tuple(
+    name for name in PROFILE_LAUNCH_FILES if name not in DISABLED_PROFILES
+)
 
 # États des profils (mimique Lifecycle)
 STATE_STOPPED = 0
@@ -250,11 +258,12 @@ class QboBringupManager(Node):
         self.get_logger().info(f"  Service: /qbo_bringup/manage_profile")
         self.get_logger().info(f"  Diagnostics: /diagnostics (published every 2s)")
         self.get_logger().info(f"  Launch directory: {self.launch_dir}")
-        self.get_logger().info(f"  Available profiles: {list(PROFILE_LAUNCH_FILES.keys())}")
+        self.get_logger().info(f"  Available profiles: {list(AVAILABLE_PROFILES)}")
+        self.get_logger().info(f"  Disabled profiles: {list(DISABLED_PROFILES)}")
         self.get_logger().info("  Profile dependencies:")
         for profile, deps in PROFILE_DEPENDENCIES.items():
             if deps:
-                self.get_logger().info(f"    {profile} includes: {deps}")
+                self.get_logger().info(f"    {profile} requires: {deps}")
         self.get_logger().info("=" * 70)
 
     # =========================================================================
@@ -266,7 +275,7 @@ class QboBringupManager(Node):
         Callback du service ManageProfile.
 
         Args:
-            request.profile_name: Nom du profil (MINIMAL, VISION, FULL, etc.)
+            request.profile_name: Nom du profil (MINIMAL, VISION, etc.)
             request.action: START | STOP | RESTART | STATUS
             request.target_nodes: (optionnel) Liste de nœuds spécifiques
 
@@ -281,9 +290,18 @@ class QboBringupManager(Node):
         # ===== Validation du profil =====
         if profile not in PROFILE_LAUNCH_FILES:
             response.success = False
-            response.message = f"Unknown profile: {profile}. Available: {list(PROFILE_LAUNCH_FILES.keys())}"
+            response.message = f"Unknown profile: {profile}. Available: {list(AVAILABLE_PROFILES)}"
             response.active_nodes = list(self.active_profiles.keys())
             response.profile_state = STATE_ERROR
+            self.get_logger().warn(response.message)
+            return response
+
+        # Refuser une demande de démarrage avant tout Popen ou arrêt.
+        if profile in DISABLED_PROFILES and action in ("START", "RESTART"):
+            response.success = False
+            response.message = f"Profile {profile} disabled: {DISABLED_PROFILES[profile]}"
+            response.active_nodes = list(self.active_profiles.keys())
+            response.profile_state = STATE_STOPPED
             self.get_logger().warn(response.message)
             return response
 
@@ -326,13 +344,12 @@ class QboBringupManager(Node):
             response.profile_state = proc.get_state()
             return response
 
-        # Vérifier si le profil tourne via une dépendance
-        running_via = self._is_running_via_dependency(profile)
-        if running_via:
+        # Une dépendance n'est jamais une instance du profil.
+        if profile in DISABLED_PROFILES:
             response.success = True
-            response.message = f"Profile {profile} is RUNNING (included by {running_via})"
+            response.message = f"Profile {profile} is STOPPED (disabled: {DISABLED_PROFILES[profile]})"
             response.active_nodes = list(self.active_profiles.keys())
-            response.profile_state = STATE_RUNNING
+            response.profile_state = STATE_STOPPED
             return response
 
         # Le profil ne tourne pas
@@ -354,25 +371,14 @@ class QboBringupManager(Node):
                 response.profile_state = STATE_RUNNING
                 return response
 
-        # Vérifier si déjà actif via une dépendance
-        running_via = self._is_running_via_dependency(profile)
-        if running_via:
-            response.success = False
-            response.message = f"Profile {profile} is already running (included by {running_via}). Cannot start independently."
-            response.active_nodes = list(self.active_profiles.keys())
-            response.profile_state = STATE_RUNNING
-            return response
-
         # ===== VÉRIFICATION DES DÉPENDANCES =====
         required_deps = PROFILE_DEPENDENCIES.get(profile, [])
         missing_deps = []
 
         for dep in required_deps:
-            # Vérifier si la dépendance est active (directement ou via un autre profil)
-            if dep not in self.active_profiles:
-                # La dépendance n'est pas active directement, vérifier si elle l'est via un autre profil
-                if not self._is_running_via_dependency(dep):
-                    missing_deps.append(dep)
+            proc = self.active_profiles.get(dep)
+            if proc is None or proc.get_state() != STATE_RUNNING:
+                missing_deps.append(dep)
 
         if missing_deps:
             response.success = False
@@ -465,19 +471,6 @@ class QboBringupManager(Node):
         }
         return states.get(state, "UNKNOWN")
 
-    def _is_running_via_dependency(self, profile: str) -> Optional[str]:
-        """
-        Vérifie si un profil tourne via une dépendance d'un autre profil actif.
-
-        Returns:
-            Nom du profil parent si trouvé, None sinon
-        """
-        for active_profile in self.active_profiles.keys():
-            deps = PROFILE_DEPENDENCIES.get(active_profile, [])
-            if profile in deps:
-                return active_profile
-        return None
-
     def _publish_diagnostics(self):
         """
         Publie l'état du manager et de tous les profils actifs sur /diagnostics.
@@ -518,7 +511,8 @@ class QboBringupManager(Node):
         # Ajouter des infos détaillées
         manager_status.values.append(KeyValue(key="active_profiles_count", value=str(len(self.active_profiles))))
         manager_status.values.append(KeyValue(key="active_profiles", value=", ".join(self.active_profiles.keys()) if self.active_profiles else "none"))
-        manager_status.values.append(KeyValue(key="available_profiles", value=", ".join(PROFILE_LAUNCH_FILES.keys())))
+        manager_status.values.append(KeyValue(key="available_profiles", value=", ".join(AVAILABLE_PROFILES)))
+        manager_status.values.append(KeyValue(key="disabled_profiles", value=", ".join(DISABLED_PROFILES)))
 
         msg.status.append(manager_status)
 

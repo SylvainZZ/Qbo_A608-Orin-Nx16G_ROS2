@@ -1,4 +1,9 @@
-# 🤖 QBO Bringup Manager — Implémentation Complète
+# QBO Bringup Manager
+
+> **Phase 2C (branche feat/bringup-reliability) — architecture en qualification.**
+> Le point d'entrée technique est maintenant `ros2 launch qbo_bringup qbo_startup.launch.py` : il lance uniquement le Bringup Manager, sans profil matériel ni SBE. Ne pas le lancer en parallèle d'un manager déjà actif. `qbo_system.launch.py` est une activation explicite du SBE qui peut ensuite demander des profils ; ne pas l'utiliser en mode maintenance. Le profil NAVIGATION est réservé et indisponible ; VISION délègue au launch nominal Vision sans follower. MINIMAL, audio et ReSpeaker feront l'objet des qualifications prévues.
+>
+> La procédure actuelle et les limitations sont consignées dans [AUDIT.md](AUDIT.md). Les sections ci-dessous sont historiques jusqu'à leur consolidation ; elles ne constituent pas une procédure de démarrage à appliquer. Ne pas suivre les anciennes instructions d'installation/copie de fichiers, d'activation systemd ou de lancement FULL.
 
 Ce dossier contient tous les fichiers nécessaires pour implémenter le **QBO Bringup Manager**, une solution robuste de gestion des profils de nœuds qui mimique le comportement des Lifecycle Nodes.
 

@@ -1,26 +1,17 @@
 #!/usr/bin/env python3
-"""
-QBO System Launch — Démarrage complet du système QBO Social avec Bringup Manager
+"""Démarrage explicite du SBE, séparé du socle technique.
 
-Lance tous les nœuds essentiels dans l'ordre optimal :
-  1. qbo_bringup_manager (gestion des profils)
-  2. qbo_social (event_adapter, world_model, behavior_engine, action_executor)
-  3. system_mode_manager (surveillance et orchestration)
-  4. debug_behavior_state (optionnel, dashboard)
-
-Usage:
-    ros2 launch qbo_bringup qbo_system.launch.py
-
-    # Avec dashboard
-    ros2 launch qbo_bringup qbo_system.launch.py use_dashboard:=true
-
-    # Sans profil auto-start
-    ros2 launch qbo_bringup qbo_system.launch.py auto_start_profile:=false
+Prérequis : qbo_startup.launch.py (ou manager lancé manuellement), une
+seule instance du manager. Ce launch n'est pas un mode maintenance :
+le SBE peut demander le démarrage de profils selon ses règles existantes.
+Ne l'utiliser qu'après autorisation des capacités et conditions de sécurité.
+L'argument auto_start_profile est conservé pour compatibilité ; il fournit
+au SBE son profil initial demandé, et ne lance rien directement.
 """
 
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, LogInfo
-from launch.substitutions import LaunchConfiguration, PythonExpression
+from launch.substitutions import LaunchConfiguration
 from launch.conditions import IfCondition
 from launch_ros.actions import Node
 
@@ -37,7 +28,7 @@ def generate_launch_description():
     auto_start_profile_arg = DeclareLaunchArgument(
         'auto_start_profile',
         default_value='MINIMAL',
-        description='Profil à démarrer automatiquement (MINIMAL, VISION, FULL, ou "none")'
+        description='Profil initial demandé au SBE (ce launch ne démarre pas de profil directement)'
     )
 
     # Récupération des arguments
@@ -56,24 +47,11 @@ def generate_launch_description():
         # LOG STARTUP
         # =====================================================================
         LogInfo(msg="=" * 70),
-        LogInfo(msg="QBO System Launch — Starting all components"),
+        LogInfo(msg="QBO Social launch — requires an already running Bringup Manager"),
         LogInfo(msg="=" * 70),
 
         # =====================================================================
-        # 1. QBO BRINGUP MANAGER — Gestionnaire de profils
-        # =====================================================================
-        # Node(
-        #     package='qbo_bringup',
-        #     executable='qbo_bringup_manager',
-        #     name='qbo_bringup_manager',
-        #     output='screen',
-        #     emulate_tty=True,
-        # ),
-
-        # LogInfo(msg="✓ qbo_bringup_manager started"),
-
-        # =====================================================================
-        # 2. QBO SOCIAL — Architecture comportementale
+        # QBO SOCIAL — Architecture comportementale
         # =====================================================================
 
         # Event Adapter (entrée du système)
@@ -140,7 +118,7 @@ def generate_launch_description():
             emulate_tty=True,
         ),
 
-        LogInfo(msg="✓ qbo_social nodes started"),
+        LogInfo(msg="QBO Social launch actions scheduled"),
 
         # =====================================================================
         # 3. SYSTEM MODE MANAGER — Surveillance système
@@ -156,7 +134,7 @@ def generate_launch_description():
             }]
         ),
 
-        LogInfo(msg="✓ system_mode_manager started"),
+        LogInfo(msg="System Mode Manager launch action scheduled"),
 
         # =====================================================================
         # 4. DEBUG DASHBOARD (optionnel)
@@ -171,7 +149,7 @@ def generate_launch_description():
         ),
 
         LogInfo(
-            msg="✓ debug_behavior_state started",
+            msg="Debug dashboard launch action scheduled",
             condition=IfCondition(use_dashboard)
         ),
 
@@ -179,7 +157,7 @@ def generate_launch_description():
         # FINAL LOG
         # =====================================================================
         LogInfo(msg="=" * 70),
-        LogInfo(msg="QBO System fully operational"),
+        LogInfo(msg="QBO Social launch actions scheduled; readiness is not verified here"),
         LogInfo(msg="  Monitor: ros2 run qbo_social debug_behavior_state"),
         LogInfo(msg="  Manage profiles: ros2 service call /qbo_bringup/manage_profile"),
         LogInfo(msg="=" * 70),

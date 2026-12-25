@@ -1,41 +1,20 @@
+"""Point d'entrée technique Qbo : manager seul, sans profil automatique.
+
+Le SBE, les contrôleurs matériels et l'interface web sont lancés séparément.
+Ne pas lancer ce fichier si le manager est déjà actif.
+"""
+
 from launch import LaunchDescription
 from launch_ros.actions import Node
-from launch.actions import IncludeLaunchDescription
-from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import PathJoinSubstitution
-import os
 
-from ament_index_python.packages import get_package_share_directory
-
-# Lancer manuellement le service =>
 
 def generate_launch_description():
-    qbo_driver_dir = get_package_share_directory('qbo_driver')
-    qbo_arduqbo_dir = get_package_share_directory('qbo_arduqbo')
-
     return LaunchDescription([
-        IncludeLaunchDescription(
-            PythonLaunchDescriptionSource(
-                os.path.join(qbo_driver_dir, 'launch', 'orin_diagnostics.launch.py')
-            )
-        ),
-        IncludeLaunchDescription(
-            PythonLaunchDescriptionSource(
-                os.path.join(qbo_arduqbo_dir, 'launch', 'base_hardware.launch.py')
-            )
-        ),
         Node(
-            package="qbo_driver",
-            executable="qbo_tts_pico",
-            name="talk_pico",
-            parameters=[
-                PathJoinSubstitution([qbo_driver_dir, "config", "qbo_tts_pico.yaml"]),
-                {
-                    "pronunciation_file": PathJoinSubstitution([
-                        qbo_driver_dir, "config", "others", "pronunciation_map.json"
-                    ]),
-                },
-            ],
-            output="screen",
+            package='qbo_bringup',
+            executable='qbo_bringup_manager',
+            name='qbo_bringup_manager',
+            output='screen',
+            emulate_tty=True,
         ),
     ])

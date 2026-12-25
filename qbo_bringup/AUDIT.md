@@ -1,8 +1,8 @@
 # Audit et fiabilisation de qbo_bringup
 
-- Statut : **phase 2B — nettoyage SMACH validé**
+- Statut : **phase 2C — consolidation des launch files, qualification en attente**
 - Date de référence : 25 décembre 2026
-- Version du document : 0.2.1
+- Version du document : 0.3.0
 - Version initiale du package : 0.1.1
 - Branche de travail : `feat/bringup-reliability`
 - Référence Git initiale : [39f56a4](https://github.com/SylvainZZ/Qbo_A608-Orin-Nx16G_ROS2/commit/39f56a4bceb9ffb8541de94081afe5681e76e543) — merge ReSpeaker V0.2.2.
@@ -232,7 +232,7 @@ Le serveur actuel écoute sur 0.0.0.0:8080 ; aucun mécanisme d'authentification
 | 1B | Manager indépendant | Validée : service, diagnostics, aucun profil, arrêt au repos |
 | 2A | Branche et documentation initiale | Validée : diff limité à AUDIT.md ; main inchangée |
 | 2B | Nettoyage SMACH ciblé | Validée : compilation classique ciblée, absence des résidus recherchés, manager IDLE et arrêt |
-| 2C | Consolidation des launch files | Point d'entrée technique, unicité des contrôleurs, pas de mouvement implicite |
+| 2C | Consolidation des launch files | Sources consolidées ; validation du démarrage technique sans profil et refus sûrs sur Qbo en attente |
 | 3 | Fiabilisation des profils | États fidèles, délai et arrêt bornés, erreurs, logs, reprise ; tests unitaires et réels distincts |
 | 4 | Interface web indépendante et maintenance | Commande technique directe autorisée, états réels, SBE non requis ; accès sécurisé, arbitrage manuel/auto |
 | 5 | Intégration des composants qualifiés | ReSpeaker dans MINIMAL, Vision nominale, vérification audio/AIML sans régression |
@@ -280,6 +280,61 @@ Critères de sortie :
 
 **Décision : phase 2B validée** pour le nettoyage et la non-régression du manager au repos. Les préfixes explicites seront contrôlés à la phase suivante ; ce test ne qualifie pas les profils actifs. Conserver la compilation classique ciblée pour la suite, sans --symlink-install.
 
+## 6.2 Phase 2C — Point d'entrée technique et launch files
+
+### Objectif et décisions
+
+La phase 2B ayant été validée sur Qbo, cette étape consolide le démarrage sans lancer de nouveau matériel. Elle ne modifie aucun fichier des packages SBE, Vision, driver, hardware ou ReSpeaker.
+
+- `qbo_startup.launch.py` devient le point d'entrée technique en maintenance : un seul node qbo_bringup_manager, sans START automatique, matériel, audio, SBE ou interface web. Le service systemd existant est désactivé : ne pas le réactiver avant la phase 6. Son ExecStart pointe déjà vers ce nom ; son comportement change donc s'il est réactivé.
+- `qbo_system.launch.py` conserve sa composition SBE, ses paramètres et arguments existants, mais est explicitement documenté comme activation comportementale séparée. Le manager n'est pas lancé par ce fichier ; les messages ne prétendent plus que les nodes sont prêts. Un SBE actif peut demander des profils : ne pas le lancer en maintenance ou durant ce test. Son argument auto_start_profile reste un paramètre initial du SBE, non une garantie de désactivation du démarrage automatique.
+- `profile_vision.launch.py` inclut uniquement le launch nominal qbo_vision/qbo_face_vision.launch.py, avec enable_follower=false et debug_image=false. La tête et la base ne sont pas commandées par un Face Follower dans cette configuration ; aucun essai de mouvement ni de vision matérielle ici.
+- Le profil NAVIGATION est connu, mais désactivé : START/RESTART refusés avant toute opération sur les processus ; STATUS reste possible (STOPPED, motif explicite). Son launch direct lève une erreur explicite sans aucun node. Aucun stub ni inclusion de MINIMAL.
+- Les dépendances sont des prérequis, jamais des inclusions implicites. Vérifier un profil prérequis enregistré et en état RUNNING avant Popen ; un profil dépendant n'est plus considéré comme preuve que MINIMAL existe. Cette vérification ne signifie pas que les interfaces matérielles sont déjà prêtes.
+- Diagnostic available_profiles = cinq profils activables, disabled_profiles = NAVIGATION (nouvelle clé), active_profiles conserve le contrat existant. L'interface ManageProfile et les codes d'état ne changent pas.
+- Profil MINIMAL et launch audio inchangés. ReSpeaker intégré seulement en phase 5, après fiabilisation du manager. Ne pas lancer deux fois le manager (ex. ros2 run et qbo_startup en parallèle). La détection d'un second manager externe, la protection de l'arrêt de dépendances, la disponibilité réelle et les processus résiduels restent à traiter/qualifier en phase 3.
+
+### Contrôles effectués hors Qbo
+
+Analyse syntaxique Python des cinq fichiers changés, tests simulés via API launch factice (manager seul, inclusion Vision sans follower, NAVIGATION refusé, mêmes exécutables SBE) et méthodes service avec processus factices (NAVIGATION START/RESTART refusés, STATUS STOPPED, Vision sans MINIMAL refusée, dépendance ERROR refusée, STATUS MINIMAL non déduit de VISION). Ces tests confirment les contrats statiques et la logique isolée, **pas** le comportement de ROS 2 Launch réel ni du matériel.
+
+### Protocole de validation sur Qbo (lecture et requêtes sans activation)
+
+Conditions : robot au repos, aucun node applicatif ni manager existant, service/timer systemd désactivés ; aucun profil ou SBE démarré. Compilation classique ciblée, sans modifier setuptools :
+
+```bash
+cd ~/qbo_ws/src
+git pull --ff-only
+cd ~/qbo_ws
+colcon build --packages-select qbo_bringup
+source install/setup.bash
+ros2 pkg prefix qbo_bringup
+ros2 pkg prefix qbo_interface
+ros2 node list --no-daemon
+```
+
+Puis terminal 1 : `ros2 launch qbo_bringup qbo_startup.launch.py`. Terminal 2 : `ros2 node list --no-daemon`, `ros2 service list --no-daemon | grep /qbo_bringup/manage_profile`, `timeout 7s ros2 topic echo /diagnostics`. Attendu : uniquement /qbo_bringup_manager, diagnostic OK, active_profiles_count=0, cinq profils disponibles et NAVIGATION désactivé.
+
+Après confirmation de cet état vide, les demandes ci-dessous ne doivent lancer aucun processus :
+
+```bash
+ros2 service call /qbo_bringup/manage_profile qbo_msgs/srv/ManageProfile "{profile_name: 'MINIMAL', action: 'STATUS'}"
+ros2 service call /qbo_bringup/manage_profile qbo_msgs/srv/ManageProfile "{profile_name: 'NAVIGATION', action: 'STATUS'}"
+ros2 service call /qbo_bringup/manage_profile qbo_msgs/srv/ManageProfile "{profile_name: 'NAVIGATION', action: 'START'}"
+ros2 service call /qbo_bringup/manage_profile qbo_msgs/srv/ManageProfile "{profile_name: 'NAVIGATION', action: 'RESTART'}"
+ros2 service call /qbo_bringup/manage_profile qbo_msgs/srv/ManageProfile "{profile_name: 'VISION', action: 'START'}"
+```
+
+Attendu : STATUS success=true, état STOPPED=0 ; NAVIGATION START/RESTART success=false, état STOPPED=0 ; VISION START success=false, message dépendance MINIMAL manquante, code de réponse ERROR=4 (refus, aucun profil créé). Relire /diagnostics et node list, puis Ctrl+C et vérifier absence du manager. Si une demande inattendue réussit, arrêter l'essai et ne lancer aucune autre commande de profil.
+
+- [ ] Compilation ciblée classique réussie, préfixes vérifiés.
+- [ ] qbo_startup démarre seulement le manager, état IDLE.
+- [ ] STATUS et refus ci-dessus conformes et zéro profil actif après les requêtes.
+- [ ] Arrêt normal sans processus résiduel.
+- [ ] Aucune activation matérielle ou comportementale lors de cet essai.
+
+Pas de START MINIMAL ni de lancement des autres profils : qualification physique séparée, avec conditions de sécurité. Résultats sur Qbo **en attente**.
+
 ## 7. Qualification finale prévisionnelle (non réalisée)
 
 Pour chaque essai : objectif, état initial, conditions de sécurité, commandes exactes, critères attendus, journaux, analyse et décision. Définir les seuils et délais au fil du développement, en fonction des mesures réelles.
@@ -305,5 +360,6 @@ Pour chaque essai : objectif, état initial, conditions de sécurité, commandes
 | 2026-12-25 | 1B | Bringup Manager autonome et arrêt au repos validés |
 | 2026-12-25 | 2A | Branche et documentation initiale validées (546a2ee) |
 | 2026-12-25 | 2B | Retrait SMACH (ef16be6), compilation classique de 2 packages, aucun résidu détecté, manager autonome et arrêt au repos validés |
+| 2026-12-25 | 2C | Consolidation du point d'entrée et des dépendances ; contrôles simulés réussis, validation sur Qbo en attente |
 
 Les fichiers README, Systemd_setup et la documentation de tests seront consolidés progressivement en s'appuyant sur les étapes réellement validées. Le journal des évolutions est provisoirement centralisé ici afin de ne pas créer de documents redondants avant que l'architecture soit stabilisée.
