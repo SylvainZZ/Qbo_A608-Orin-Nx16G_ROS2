@@ -1,8 +1,8 @@
 # Audit et fiabilisation de qbo_bringup
 
-- Statut : **phase 2C — validée sur Qbo**
+- Statut : **phase 3A — supervision des processus, qualification sur Qbo en attente**
 - Date de référence : 25 décembre 2026
-- Version du document : 0.3.1
+- Version du document : 0.4.0
 - Version initiale du package : 0.1.1
 - Branche de travail : `feat/bringup-reliability`
 - Référence Git initiale : [39f56a4](https://github.com/SylvainZZ/Qbo_A608-Orin-Nx16G_ROS2/commit/39f56a4bceb9ffb8541de94081afe5681e76e543) — merge ReSpeaker V0.2.2.
@@ -345,6 +345,60 @@ Mesures et preuves communiquées par l'opérateur :
 - L'opérateur confirme tous les tests conformes. Aucun profil matériel n'a été activé ; disponibilité réelle Vision, MINIMAL et audio non qualifiée par cette étape.
 
 
+## 6.3 Phase 3A — Supervision des processus (Linux)
+
+La phase 3 est découpée pour valider un changement à la fois :
+- 3A : démarrage/arrêt des processus, conservation des erreurs, nettoyage avant relance, logs et arrêt du manager.
+- 3B : prévention des doubles instances du manager et protection des dépendances lors de STOP/RESTART ; politique en cas de perte d'un prérequis, à définir avant implémentation.
+- 3C : disponibilité effective des composants, défaillances de nodes enfants et qualification des profils réels ; critère de readiness à définir sans modifier les contrôleurs qualifiés.
+
+### Constats du code au commit 9e4e157
+
+Popen est immédiatement assimilé à RUNNING ; stdout/stderr sont jetés ; STOP refuse les profils ERROR ; le PGID est résolu via le PID du leader au moment de STOP, alors que celui-ci peut être mort ; wait final sans timeout ; une nouvelle instance peut remplacer le suivi de l'ancienne en erreur. L'arrêt global parcourt les profils dans l'ordre de démarrage et affiche All profiles stopped sans vérifier les retours. Ces constats ne prouvent pas que les incidents se sont produits sur Qbo.
+
+### Corrections 3A
+
+- Extraire ProfileProcess dans un module Python sans imports ROS (bibliothèque standard, Linux cible). Codes d'état et service ManageProfile inchangés.
+- Popen avec start_new_session=True, conservation du PGID d'origine, stdout/stderr hérités du manager (pas de pipes non lus ni DEVNULL). Les logs de ROS launch restent également à leur emplacement habituel.
+- Délai initial de 0,5 s pour détecter les échecs immédiats. RUNNING signifie strictement que le processus launch a survécu à ce délai, jamais que les contrôleurs ou périphériques sont prêts.
+- En cas d'échec, conserver le profil en ERROR dans le suivi ; STOP peut nettoyer un profil ERROR, START/RESTART ne remplacent pas une ancienne instance avant succès du nettoyage. active_profiles et active_nodes conservent leur sens historique de profils suivis (y compris les erreurs), pas une liste des nodes ROS réellement actifs.
+- Arrêt : SIGINT au leader launch (12 s max), puis SIGTERM au groupe d'origine (3 s max), puis SIGKILL à ce groupe (2 s max). Ne déclarer STOPPED qu'après disparition des membres vivants du groupe ; poll() récolte le retour du leader, les zombies orphelins éventuels sont à récolter par leur parent/init. En cas d'échec, état ERROR, entrée conservée. Le code cible Linux et utilise /proc pour distinguer les zombies.
+- Arrêt global : profils dépendants en premier, MINIMAL en dernier ; afficher les échecs et code de sortie non nul si nettoyage incomplet. Gestion de KeyboardInterrupt et ExternalShutdownException ; fermeture du contexte ROS s'il est encore actif.
+- Point d'entrée qbo_startup : fenêtre de 100 s avant escalade SIGTERM du launch extérieur et 10 s supplémentaires avant SIGKILL, pour laisser au manager le temps de nettoyer jusqu'à cinq profils (5 x 17 s + marge). Ce sont des budgets prévisionnels, non des durées mesurées sur Qbo. Les arguments sont pris en charge par ExecuteLocal/Node en Humble ; sources : https://github.com/ros2/launch/blob/humble/launch/launch/actions/execute_local.py et https://github.com/ros2/launch_ros/blob/humble/launch_ros/launch_ros/actions/node.py.
+
+Limites : le groupe d'origine n'englobe pas nécessairement les descendants ayant créé une autre session ou un autre groupe ; l'arrêt normal est confié à ROS launch avant escalade. Il reste à qualifier les processus ROS enfants et les cas de perte brutale du manager (notamment SIGKILL), ainsi que la libération réelle des périphériques. Aucun redémarrage automatique. L'executor reste mono-thread ; START/STOP/RESTART sont synchrones et peuvent retarder les diagnostics pendant ces opérations. Pas de changement des profils matériels, de la logique SBE, ni de systemd. STOP/RESTART d'un prérequis avec dépendants actifs reste à protéger en 3B ; aucun essai de profil réel à cette étape.
+
+### Vérifications hors robot
+
+Syntaxe Python contrôlée, 7 tests unittest de supervision réussis sur de vrais processus Python Linux (3,901 s lors de l'essai de référence), dont refus de double START, sortie précoce, échec Popen, escalade, perte du leader avec enfant vivant dans le groupe, refus de démarrer avant nettoyage, reprise et échec de nettoyage injecté. Le test orphelin adopte et récolte son propre enfant de test uniquement. 5 tests unitaires supplémentaires de politique du manager réussis (0,004 s), avec classes de messages ROS simulées. Aucun ROS launch ni matériel réel exécuté hors Qbo ; ces résultats ne sont pas une qualification matérielle.
+
+### Protocole 3A sur Qbo
+
+Robot au repos, systemd désactivé, aucun SBE, profil ou contrôleur lancé ; ne pas activer les actionneurs. Compiler sans symlink-install, puis exécuter les tests ciblés avec le Python et l'environnement ROS du Jetson :
+
+```bash
+cd ~/qbo_ws/src
+git branch --show-current
+git pull --ff-only
+git log -1 --oneline
+cd ~/qbo_ws
+colcon build --packages-select qbo_bringup
+source install/setup.bash
+ros2 node list --no-daemon
+python3 -m unittest discover -s ~/qbo_ws/src/qbo_bringup/test -p 'test_*process*.py' -v 2>&1 | tee ~/qbo_phase3a_tests.log
+echo "Code tests : ${PIPESTATUS[0]}"
+```
+
+Attendu : aucun node actif avant tests, 12 tests OK (7 processus locaux + 5 politique manager avec processus factices et vrais types ROS), code 0. La ligne ERROR Profile cleanup incomplete dans le test dédié est volontaire (échec injecté, pas un profil réel). Aucun START matériel.
+
+Puis terminal 1 : `ros2 launch qbo_bringup qbo_startup.launch.py`. Terminal 2 : sourcer install/setup.bash, lister nodes et service, lire diagnostics sur 7 s, STATUS MINIMAL et refus VISION/NAVIGATION comme en 2C. Attendu : manager seul, IDLE, zéro profil. Ctrl+C au terminal 1 ; vérifier pgrep -af qbo_bringup_manager, node list --no-daemon et recherche du service vides. Joindre le log des tests et résultats ROS / launch, relever toute anomalie. Ces contrôles valident l'intégration technique à vide sur Qbo, pas encore les contrôleurs physiques.
+
+- [ ] Compilation classique ciblée.
+- [ ] Douze tests ciblés OK sur le Jetson.
+- [ ] Manager seul, IDLE, refus de profils conformes, arrêt propre.
+- [ ] Aucune activation de matériel ou de comportement.
+- [ ] Résultats analysés et phase 3A validée avant phase 3B.
+
 ## 7. Qualification finale prévisionnelle (non réalisée)
 
 Pour chaque essai : objectif, état initial, conditions de sécurité, commandes exactes, critères attendus, journaux, analyse et décision. Définir les seuils et délais au fil du développement, en fonction des mesures réelles.
@@ -371,5 +425,6 @@ Pour chaque essai : objectif, état initial, conditions de sécurité, commandes
 | 2026-12-25 | 2A | Branche et documentation initiale validées (546a2ee) |
 | 2026-12-25 | 2B | Retrait SMACH (ef16be6), compilation classique de 2 packages, aucun résidu détecté, manager autonome et arrêt au repos validés |
 | 2026-12-25 | 2C | Consolidation du point d'entrée et des dépendances (9e4e157), refus et arrêt au repos validés sur Qbo |
+| 2026-12-25 | 3A | Supervision Linux, tests locaux réussis ; validation sur Qbo en attente |
 
 Les fichiers README, Systemd_setup et la documentation de tests seront consolidés progressivement en s'appuyant sur les étapes réellement validées. Le journal des évolutions est provisoirement centralisé ici afin de ne pas créer de documents redondants avant que l'architecture soit stabilisée.

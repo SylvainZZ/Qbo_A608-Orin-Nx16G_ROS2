@@ -16,5 +16,8 @@ def generate_launch_description():
             name='qbo_bringup_manager',
             output='screen',
             emulate_tty=True,
+            # Five profiles x (12 + 3 + 2) s plus margin for cleanup.
+            sigterm_timeout='100.0',
+            sigkill_timeout='10.0',
         ),
     ])

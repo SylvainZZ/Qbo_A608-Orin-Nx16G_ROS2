@@ -29,13 +29,15 @@ Usage:
 """
 
 import os
-import sys
-import subprocess
-import signal
-from typing import Dict, Optional
+from typing import Dict
 
 import rclpy
 from rclpy.node import Node
+from rclpy.executors import ExternalShutdownException
+from .profile_process import (
+    ProfileProcess, STATE_STOPPED, STATE_STARTING, STATE_RUNNING,
+    STATE_STOPPING, STATE_ERROR,
+)
 from ament_index_python.packages import get_package_share_directory
 
 # Import service
@@ -77,134 +79,6 @@ DISABLED_PROFILES = {
 AVAILABLE_PROFILES = tuple(
     name for name in PROFILE_LAUNCH_FILES if name not in DISABLED_PROFILES
 )
-
-# États des profils (mimique Lifecycle)
-STATE_STOPPED = 0
-STATE_STARTING = 1
-STATE_RUNNING = 2
-STATE_STOPPING = 3
-STATE_ERROR = 4
-
-
-# =============================================================================
-# PROFILE PROCESS WRAPPER
-# =============================================================================
-
-class ProfileProcess:
-    """Encapsule un processus subprocess pour un profil donné."""
-
-    def __init__(self, profile_name: str, launch_file_path: str, logger):
-        self.profile_name = profile_name
-        self.launch_file_path = launch_file_path
-        self.logger = logger
-
-        self.process: Optional[subprocess.Popen] = None
-        self.state = STATE_STOPPED
-
-    def start(self):
-        """Démarre le launch file via subprocess."""
-        if self.state == STATE_RUNNING:
-            self.logger.warn(f"Profile {self.profile_name} already running")
-            return False
-
-        try:
-            self.state = STATE_STARTING
-            self.logger.info(f"Starting profile {self.profile_name} from {self.launch_file_path}")
-
-            # Construire la commande ros2 launch
-            cmd = [
-                'ros2', 'launch',
-                self.launch_file_path
-            ]
-
-            # Lancer le processus
-            # IMPORTANT : Ne PAS capturer stdout/stderr dans des pipes non-lus !
-            # Cela fait bloquer les processus enfants quand les buffers sont pleins
-            self.process = subprocess.Popen(
-                cmd,
-                stdout=subprocess.DEVNULL,  # Évite le blocage des buffers
-                stderr=subprocess.DEVNULL,  # Évite le blocage des buffers
-                start_new_session=True  # Créer un nouveau groupe (compatible Windows + Linux)
-            )
-
-            self.state = STATE_RUNNING
-            self.logger.info(f"Profile {self.profile_name} started successfully (PID: {self.process.pid})")
-            return True
-
-        except Exception as e:
-            self.logger.error(f"Failed to start profile {self.profile_name}: {e}")
-            self.state = STATE_ERROR
-            return False
-
-    def stop(self):
-        """Arrête proprement le processus."""
-        if self.state != STATE_RUNNING:
-            self.logger.warn(f"Profile {self.profile_name} not running")
-            return False
-
-        try:
-            self.state = STATE_STOPPING
-            self.logger.info(f"Stopping profile {self.profile_name}")
-
-            if self.process:
-                # Envoyer SIGTERM (Windows: terminate, Linux: au groupe si possible)
-                try:
-                    if sys.platform != 'win32':
-                        os.killpg(os.getpgid(self.process.pid), signal.SIGTERM)
-                    else:
-                        self.process.terminate()
-                except (ProcessLookupError, AttributeError):
-                    self.process.terminate()
-
-                # Attendre max 5 secondes
-                try:
-                    self.process.wait(timeout=5.0)
-                except subprocess.TimeoutExpired:
-                    self.logger.warn(f"Profile {self.profile_name} didn't stop gracefully, forcing...")
-                    try:
-                        if sys.platform != 'win32':
-                            os.killpg(os.getpgid(self.process.pid), signal.SIGKILL)
-                        else:
-                            self.process.kill()
-                    except (ProcessLookupError, AttributeError):
-                        self.process.kill()
-                    self.process.wait()
-
-            self.state = STATE_STOPPED
-            self.logger.info(f"Profile {self.profile_name} stopped successfully")
-            return True
-
-        except Exception as e:
-            self.logger.error(f"Failed to stop profile {self.profile_name}: {e}")
-            self.state = STATE_ERROR
-            return False
-
-    def restart(self):
-        """Redémarre le profil."""
-        self.stop()
-        return self.start()
-
-    def get_state(self) -> int:
-        """Retourne l'état actuel du profil."""
-        # Vérifier si le processus est toujours en vie
-        if self.state == STATE_RUNNING and self.process:
-            poll_result = self.process.poll()
-            if poll_result is not None:
-                # Le processus s'est terminé
-                self.logger.warn(f"Profile {self.profile_name} process terminated unexpectedly (code: {poll_result})")
-                self.state = STATE_ERROR
-            else:
-                # Vérifier que le processus n'est pas zombie
-                try:
-                    # Sur Linux, envoyer signal 0 ne tue pas mais vérifie l'existence
-                    if sys.platform != 'win32':
-                        os.kill(self.process.pid, 0)
-                except (OSError, ProcessLookupError):
-                    self.logger.warn(f"Profile {self.profile_name} process PID {self.process.pid} not found (zombie/dead)")
-                    self.state = STATE_ERROR
-
-        return self.state
-
 
 # =============================================================================
 # BRINGUP MANAGER NODE
@@ -390,9 +264,9 @@ class QboBringupManager(Node):
 
         # Résoudre le chemin du launch file
         launch_file = PROFILE_LAUNCH_FILES[profile]
-        launch_path = os.path.join(self.launch_dir, launch_file)
+        launch_path = os.path.join(self.launch_dir, launch_file) if self.launch_dir else launch_file
 
-        if not os.path.exists(launch_path):
+        if not self.launch_dir or not os.path.isfile(launch_path):
             response.success = False
             response.message = f"Launch file not found: {launch_path}"
             response.active_nodes = list(self.active_profiles.keys())
@@ -400,14 +274,22 @@ class QboBringupManager(Node):
             self.get_logger().error(response.message)
             return response
 
-        # Créer et démarrer le ProfileProcess
+        # Ne jamais remplacer une instance en erreur avant son nettoyage.
+        if profile in self.active_profiles:
+            if not self.active_profiles[profile].stop():
+                response.success = False
+                response.message = f"Cannot start {profile}: previous process cleanup failed"
+                response.active_nodes = list(self.active_profiles.keys())
+                response.profile_state = STATE_ERROR
+                return response
+
         proc = ProfileProcess(profile, launch_path, self.get_logger())
+        self.active_profiles[profile] = proc
         success = proc.start()
 
         if success:
-            self.active_profiles[profile] = proc
             response.success = True
-            response.message = f"Profile {profile} started successfully"
+            response.message = f"Profile {profile} launch running (hardware readiness not checked)"
             response.active_nodes = list(self.active_profiles.keys())
             response.profile_state = STATE_RUNNING
         else:
@@ -561,11 +443,23 @@ class QboBringupManager(Node):
     def shutdown_all_profiles(self):
         """Arrête proprement tous les profils actifs (appelé au shutdown du node)."""
         print("[INFO] Shutting down all active profiles...")
-        for profile_name in list(self.active_profiles.keys()):
-            print(f"[INFO]   Stopping {profile_name}...")
-            proc = self.active_profiles[profile_name]
-            proc.stop()
-        print("[INFO] All profiles stopped")
+        failed = []
+        # All current dependent profiles require MINIMAL. Stop it last.
+        profiles = list(reversed(self.active_profiles))
+        if "MINIMAL" in profiles:
+            profiles.remove("MINIMAL")
+            profiles.append("MINIMAL")
+        for profile in profiles:
+            print(f"[INFO]   Stopping {profile}...")
+            if self.active_profiles[profile].stop():
+                del self.active_profiles[profile]
+            else:
+                failed.append(profile)
+        if failed:
+            print(f"[ERROR] Profile cleanup incomplete: {failed}", flush=True)
+        else:
+            print("[INFO] All profiles stopped")
+        return not failed
 
 
 # =============================================================================
@@ -578,12 +472,17 @@ def main(args=None):
 
     try:
         rclpy.spin(node)
-    except KeyboardInterrupt:
-        print("[INFO] KeyboardInterrupt received, shutting down...")
+    except (KeyboardInterrupt, ExternalShutdownException):
+        print("[INFO] Shutdown requested, stopping profiles...")
     finally:
-        node.shutdown_all_profiles()
-        node.destroy_node()
-        # rclpy.shutdown()
+        try:
+            clean = node.shutdown_all_profiles()
+        finally:
+            node.destroy_node()
+            if rclpy.ok():
+                rclpy.shutdown()
+        if not clean:
+            raise SystemExit(1)
 
 
 if __name__ == '__main__':
