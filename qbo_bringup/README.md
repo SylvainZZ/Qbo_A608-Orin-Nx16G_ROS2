@@ -1,6 +1,6 @@
 # QBO Bringup Manager
 
-> **Phase 2C validée sur Qbo ; phase 3A en qualification (branche feat/bringup-reliability).**
+> **Phases 2C et 3A validées sur Qbo (supervision technique à vide) ; phase 3B à venir (branche feat/bringup-reliability).**
 > Le point d'entrée technique est maintenant `ros2 launch qbo_bringup qbo_startup.launch.py` : il lance uniquement le Bringup Manager, sans profil matériel ni SBE. Ne pas le lancer en parallèle d'un manager déjà actif. `qbo_system.launch.py` est une activation explicite du SBE qui peut ensuite demander des profils ; ne pas l'utiliser en mode maintenance. Le profil NAVIGATION est réservé et indisponible ; VISION délègue au launch nominal Vision sans follower. MINIMAL, audio et ReSpeaker feront l'objet des qualifications prévues.
 >
 > La procédure actuelle et les limitations sont consignées dans [AUDIT.md](AUDIT.md). Les sections ci-dessous sont historiques jusqu'à leur consolidation ; elles ne constituent pas une procédure de démarrage à appliquer. Ne pas suivre les anciennes instructions d'installation/copie de fichiers, d'activation systemd ou de lancement FULL.

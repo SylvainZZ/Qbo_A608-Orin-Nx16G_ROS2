@@ -1,8 +1,8 @@
 # Audit et fiabilisation de qbo_bringup
 
-- Statut : **phase 3A — supervision des processus, qualification sur Qbo en attente**
+- Statut : **phase 3A — supervision des processus validée sur Qbo (essais techniques à vide) — phase 3B à venir**
 - Date de référence : 25 décembre 2026
-- Version du document : 0.4.0
+- Version du document : 0.4.1
 - Version initiale du package : 0.1.1
 - Branche de travail : `feat/bringup-reliability`
 - Référence Git initiale : [39f56a4](https://github.com/SylvainZZ/Qbo_A608-Orin-Nx16G_ROS2/commit/39f56a4bceb9ffb8541de94081afe5681e76e543) — merge ReSpeaker V0.2.2.
@@ -393,11 +393,33 @@ Attendu : aucun node actif avant tests, 12 tests OK (7 processus locaux + 5 poli
 
 Puis terminal 1 : `ros2 launch qbo_bringup qbo_startup.launch.py`. Terminal 2 : sourcer install/setup.bash, lister nodes et service, lire diagnostics sur 7 s, STATUS MINIMAL et refus VISION/NAVIGATION comme en 2C. Attendu : manager seul, IDLE, zéro profil. Ctrl+C au terminal 1 ; vérifier pgrep -af qbo_bringup_manager, node list --no-daemon et recherche du service vides. Joindre le log des tests et résultats ROS / launch, relever toute anomalie. Ces contrôles valident l'intégration technique à vide sur Qbo, pas encore les contrôleurs physiques.
 
-- [ ] Compilation classique ciblée.
-- [ ] Douze tests ciblés OK sur le Jetson.
-- [ ] Manager seul, IDLE, refus de profils conformes, arrêt propre.
-- [ ] Aucune activation de matériel ou de comportement.
-- [ ] Résultats analysés et phase 3A validée avant phase 3B.
+- [x] Compilation classique ciblée (procédure confirmée conforme par l'opérateur ; sortie colcon non transmise).
+- [x] Douze tests ciblés OK sur le Jetson.
+- [x] Manager seul, IDLE, refus de profils conformes, absence de résidus après arrêt.
+- [x] Aucune activation de matériel ou de comportement pendant les essais rapportés.
+- [x] Résultats analysés et phase 3A validée avant phase 3B.
+
+### Résultats mesurés sur Qbo — 25 décembre 2026
+
+Référence de code : `7c6414f`. L'opérateur confirme la réussite des tests et l'arrêt du manager. Fichier transmis : `qbo_phase3a_tests.log` (analysé directement ; non ajouté au dépôt).
+
+| Contrôle | Observation | Résultat |
+|---|---|---|
+| Politique manager (processus factices, types ROS du Jetson) | 5 tests OK | Conforme |
+| Supervision Linux (processus Python de test) | 7 tests OK | Conforme |
+| Total unittest | Ran 12 tests in 4.033s — OK | Conforme |
+| Échec de nettoyage injecté | ERROR Profile cleanup incomplete: ['VISION'], suivi de ok | Attendu, pas un profil Vision réel |
+| Arrêt global simulé | VOICE_INPUT, VISION, MINIMAL ; échec VISION conservé | Conforme |
+| Graphe ROS | /qbo_bringup_manager seul et /qbo_bringup/manage_profile disponible | Conforme |
+| Diagnostics | 3 publications OK (1798224499, 1798224501, 1798224503), IDLE, zéro profil, 5 disponibles, NAVIGATION désactivé | Conforme |
+| MINIMAL STATUS | success=True, état STOPPED=0 | Conforme |
+| NAVIGATION START | success=False, état STOPPED=0, motif de désactivation | Conforme |
+| VISION START | success=False, état ERROR=4, MINIMAL manquant | Conforme |
+| Après arrêt | pgrep manager, node list --no-daemon et recherche du service sans résultat | Conforme |
+
+Les listes active_nodes et failed_nodes sont vides dans les trois réponses de service. Aucun mouvement ni profil matériel n'a été activé dans le protocole. Les sorties de compilation, le code shell PIPESTATUS et le journal complet du launch à l'arrêt ne sont pas inclus dans les éléments transmis ; les résultats unittest et l'absence de résidus à vide sont directement vérifiés dans les logs reçus.
+
+**Décision : phase 3A validée sur Qbo dans son périmètre technique.** Les tests de processus réels Linux sont exécutés avec des fixtures Python, et les essais ROS sont réalisés à vide. Cela ne qualifie pas encore l'arrêt des contrôleurs matériels, la disponibilité effective des périphériques, ni la récupération des descendants ayant changé de groupe/session. Les limites de la section 3A restent ouvertes. Phase 3B reportée à la prochaine séance conformément à la décision de l'opérateur ; aucune modification fonctionnelle 3B dans le commit de clôture.
 
 ## 7. Qualification finale prévisionnelle (non réalisée)
 
@@ -425,6 +447,6 @@ Pour chaque essai : objectif, état initial, conditions de sécurité, commandes
 | 2026-12-25 | 2A | Branche et documentation initiale validées (546a2ee) |
 | 2026-12-25 | 2B | Retrait SMACH (ef16be6), compilation classique de 2 packages, aucun résidu détecté, manager autonome et arrêt au repos validés |
 | 2026-12-25 | 2C | Consolidation du point d'entrée et des dépendances (9e4e157), refus et arrêt au repos validés sur Qbo |
-| 2026-12-25 | 3A | Supervision Linux, tests locaux réussis ; validation sur Qbo en attente |
+| 2026-12-25 | 3A | Supervision Linux (7c6414f), 12/12 tests sur Qbo en 4,033 s ; non-régression ROS à vide et absence de résidus validées |
 
 Les fichiers README, Systemd_setup et la documentation de tests seront consolidés progressivement en s'appuyant sur les étapes réellement validées. Le journal des évolutions est provisoirement centralisé ici afin de ne pas créer de documents redondants avant que l'architecture soit stabilisée.
