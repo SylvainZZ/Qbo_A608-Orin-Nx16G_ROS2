@@ -1,8 +1,8 @@
 # Audit et fiabilisation de qbo_bringup
 
-- Statut : **phase 2C — consolidation des launch files, qualification en attente**
+- Statut : **phase 2C — validée sur Qbo**
 - Date de référence : 25 décembre 2026
-- Version du document : 0.3.0
+- Version du document : 0.3.1
 - Version initiale du package : 0.1.1
 - Branche de travail : `feat/bringup-reliability`
 - Référence Git initiale : [39f56a4](https://github.com/SylvainZZ/Qbo_A608-Orin-Nx16G_ROS2/commit/39f56a4bceb9ffb8541de94081afe5681e76e543) — merge ReSpeaker V0.2.2.
@@ -232,7 +232,7 @@ Le serveur actuel écoute sur 0.0.0.0:8080 ; aucun mécanisme d'authentification
 | 1B | Manager indépendant | Validée : service, diagnostics, aucun profil, arrêt au repos |
 | 2A | Branche et documentation initiale | Validée : diff limité à AUDIT.md ; main inchangée |
 | 2B | Nettoyage SMACH ciblé | Validée : compilation classique ciblée, absence des résidus recherchés, manager IDLE et arrêt |
-| 2C | Consolidation des launch files | Sources consolidées ; validation du démarrage technique sans profil et refus sûrs sur Qbo en attente |
+| 2C | Consolidation des launch files | Sources consolidées ; démarrage technique sans profil et refus sûrs validés sur Qbo |
 | 3 | Fiabilisation des profils | États fidèles, délai et arrêt bornés, erreurs, logs, reprise ; tests unitaires et réels distincts |
 | 4 | Interface web indépendante et maintenance | Commande technique directe autorisée, états réels, SBE non requis ; accès sécurisé, arbitrage manuel/auto |
 | 5 | Intégration des composants qualifiés | ReSpeaker dans MINIMAL, Vision nominale, vérification audio/AIML sans régression |
@@ -327,13 +327,23 @@ ros2 service call /qbo_bringup/manage_profile qbo_msgs/srv/ManageProfile "{profi
 
 Attendu : STATUS success=true, état STOPPED=0 ; NAVIGATION START/RESTART success=false, état STOPPED=0 ; VISION START success=false, message dépendance MINIMAL manquante, code de réponse ERROR=4 (refus, aucun profil créé). Relire /diagnostics et node list, puis Ctrl+C et vérifier absence du manager. Si une demande inattendue réussit, arrêter l'essai et ne lancer aucune autre commande de profil.
 
-- [ ] Compilation ciblée classique réussie, préfixes vérifiés.
-- [ ] qbo_startup démarre seulement le manager, état IDLE.
-- [ ] STATUS et refus ci-dessus conformes et zéro profil actif après les requêtes.
-- [ ] Arrêt normal sans processus résiduel.
-- [ ] Aucune activation matérielle ou comportementale lors de cet essai.
+- [x] Compilation ciblée réussie selon confirmation opérateur ; valeurs exactes des deux préfixes non recopiées (chemin launch installé confirmé dans le log).
+- [x] qbo_startup démarre seulement le manager, état IDLE.
+- [x] STATUS et refus ci-dessus conformes et zéro profil actif après les requêtes.
+- [x] Arrêt normal sans processus résiduel.
+- [x] Aucune activation matérielle ou comportementale lors de cet essai.
 
-Pas de START MINIMAL ni de lancement des autres profils : qualification physique séparée, avec conditions de sécurité. Résultats sur Qbo **en attente**.
+Pas de START MINIMAL ni de lancement des autres profils : qualification physique séparée, avec conditions de sécurité. Résultats sur Qbo **validés le 25 décembre 2026** (commit 9e4e157).
+
+Mesures et preuves communiquées par l'opérateur :
+
+- Launch installé sous `/home/qbo-v2/qbo_ws/install/qbo_bringup/share/qbo_bringup/launch` ; manager PID 60759 seul ; service disponible.
+- Avant les requêtes : trois diagnostics OK à 2 s d'intervalle (1798223769–1798223773), IDLE, zéro profil, cinq disponibles, NAVIGATION désactivé.
+- STATUS MINIMAL et NAVIGATION : success=True, état 0, listes active_nodes/failed_nodes vides. NAVIGATION START et RESTART : success=False, état 0, motif explicite. VISION START : success=False, état 4, MINIMAL manquant, listes vides.
+- Après requêtes : manager seul, trois nouveaux diagnostics OK (1798223865–1798223869), zéro profil.
+- Ctrl+C : launch signale SIGINT, arrêt propre du PID 60759, sorties pgrep, node list et recherche service vides.
+- L'opérateur confirme tous les tests conformes. Aucun profil matériel n'a été activé ; disponibilité réelle Vision, MINIMAL et audio non qualifiée par cette étape.
+
 
 ## 7. Qualification finale prévisionnelle (non réalisée)
 
@@ -360,6 +370,6 @@ Pour chaque essai : objectif, état initial, conditions de sécurité, commandes
 | 2026-12-25 | 1B | Bringup Manager autonome et arrêt au repos validés |
 | 2026-12-25 | 2A | Branche et documentation initiale validées (546a2ee) |
 | 2026-12-25 | 2B | Retrait SMACH (ef16be6), compilation classique de 2 packages, aucun résidu détecté, manager autonome et arrêt au repos validés |
-| 2026-12-25 | 2C | Consolidation du point d'entrée et des dépendances ; contrôles simulés réussis, validation sur Qbo en attente |
+| 2026-12-25 | 2C | Consolidation du point d'entrée et des dépendances (9e4e157), refus et arrêt au repos validés sur Qbo |
 
 Les fichiers README, Systemd_setup et la documentation de tests seront consolidés progressivement en s'appuyant sur les étapes réellement validées. Le journal des évolutions est provisoirement centralisé ici afin de ne pas créer de documents redondants avant que l'architecture soit stabilisée.
