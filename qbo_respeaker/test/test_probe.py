@@ -284,5 +284,26 @@ class ProbeTests(unittest.TestCase):
         self.assertEqual(self.dev.writes, [12])
 
 
+    def test_guided_positions_and_restore(self):
+        initial = self.dev.ring
+        states = []
+        def measure(label, target):
+            states.append((label, target, self.dev.effect, self.dev.ring))
+        with patch.object(self.probe, "hold"), patch.object(self.probe, "measure_coexistence", side_effect=measure), contextlib.redirect_stdout(io.StringIO()):
+            self.probe.led_guided()
+        self.assertEqual(len(states), 8)
+        for i, target in enumerate((90, 180, 270, 0)):
+            self.assertEqual(states[2*i], ("GUIDE BLEU", target, 5, self.probe.guide_colors(target, 64)))
+            self.assertEqual(states[2*i+1], ("LED ETEINTES", target, 0, (0,) * 12))
+        self.assertEqual((self.dev.effect, self.dev.ring), (4, initial))
+
+    def test_guide_mapping(self):
+        for target, index in ((90, 9), (180, 0), (270, 3), (0, 6)):
+            colors = self.probe.guide_colors(target, 64)
+            self.assertEqual(colors[index], 64)
+            self.assertEqual(colors[(index+1)%12], 64)
+            self.assertEqual(sum(colors), 128)
+
+
 if __name__ == "__main__":
     unittest.main()

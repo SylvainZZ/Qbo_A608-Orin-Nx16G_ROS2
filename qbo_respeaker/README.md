@@ -95,3 +95,15 @@ Le CLI sera également utilisable après compilation du package via
 ROS 2 ni lancement automatique n'est introduit à ce stade.
 
 Référence protocole : [xvf_host.py officiel](https://github.com/respeaker/reSpeaker_XVF3800_USB_4MIC_ARRAY/blob/master/python_control/xvf_host.py).
+
+## B4 — guidage lumineux et extinction
+
+`python3 qbo_respeaker/tools/respeaker_probe.py led-guided` depuis ~/qbo_ws/src.
+Quatre positions fixes : avant, droite, arrière, gauche. Vert 5 s pour se placer,
+bleu 12 s pour parler (2 s stabilisation + 10 s mesure), orange 5 s pour se taire,
+puis deux clignotements bleus et 12 s de parole dans le noir (LED_EFFECT=0).
+Rester immobile jusqu'au prochain vert. Deux LED adjacentes indiquent le secteur.
+Les périodes orange ne sont pas mesurées. Comparer les statistiques VAD/DoA
+avec guide bleu et extinction. Restauration sous réserve de disponibilité USB
+et absence de mute. Aucun changement audio ni mouvement. Ne pas lancer en
+parallèle du futur contrôleur. Qualification matérielle en attente.

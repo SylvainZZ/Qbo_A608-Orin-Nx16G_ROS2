@@ -302,10 +302,46 @@ class Probe:
             print("Configuration initiale restauree")
 
 
+    @staticmethod
+    def guide_colors(target, color):
+        index = ((target - 180) % 360) // 30
+        return tuple(color if i in (index, (index + 1) % 12) else 0
+                     for i in range(12))
+
+    def led_guided(self):
+        """Four stationary targets, visual cues, then true effect-off acquisition."""
+        self.check_mute()
+        effect = self.read("LED_EFFECT")[0]
+        ring = self.read("LED_RING_COLOR")
+        print("VERT: placement 5 s; BLEU: parler; ORANGE: silence 5 s.", flush=True)
+        print("Deux clignotements bleus: parler ensuite 12 s dans le noir.", flush=True)
+        try:
+            for target in (90, 180, 270, 0):
+                print(f"POSITION {target} deg", flush=True)
+                self.write_led("LED_RING_COLOR", self.guide_colors(target, 0x004000))
+                self.write_led("LED_EFFECT", 5)
+                self.hold(5)
+                self.write_led("LED_RING_COLOR", self.guide_colors(target, 0x000040))
+                self.measure_coexistence("GUIDE BLEU", target)
+                self.write_led("LED_RING_COLOR", self.guide_colors(target, 0x402000))
+                self.hold(5)
+                for _ in range(2):
+                    self.write_led("LED_RING_COLOR", self.guide_colors(target, 0x000040))
+                    self.hold(0.5)
+                    self.write_led("LED_RING_COLOR", (0,) * 12)
+                    self.hold(0.5)
+                self.write_led("LED_EFFECT", 0)
+                self.measure_coexistence("LED ETEINTES", target)
+        finally:
+            self.write_led("LED_RING_COLOR", ring)
+            self.write_led("LED_EFFECT", effect)
+            print("Configuration initiale restauree", flush=True)
+
+
 def main(argv=None):
     """Run a single explicitly selected test; no ROS node or audio stream."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("test", choices=("status", "led-basic", "led-effects", "led-ring", "led-doa"))
+    parser.add_argument("test", choices=("status", "led-basic", "led-effects", "led-ring", "led-doa", "led-guided"))
     args = parser.parse_args(argv)
     dev = None
     try:
@@ -325,6 +361,8 @@ def main(argv=None):
             probe.led_effects()
         elif args.test == "led-ring":
             probe.led_ring()
+        elif args.test == "led-guided":
+            probe.led_guided()
         else:
             probe.led_doa()
         return 0
