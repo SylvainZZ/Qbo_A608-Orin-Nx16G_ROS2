@@ -1,6 +1,8 @@
 # Qbo ReSpeaker XVF3800
 
-Version 0.2.2 — contrôleur ROS 2 autonome (qualification de la reconnexion en cours).
+Version 0.2.2 — contrôleur ROS 2 autonome, qualification fonctionnelle sur Qbo terminée le 25/12/2026 (dont démarrage à froid, reconnexions USB et mute).
+
+Le lancement est volontairement indépendant du bringup général. Le package fournit les observations acoustiques et ne pilote ni la tête ni la base mobile ; la décision d'orientation relèvera de Qbo Social. La qualification ci-dessous ne constitue pas un essai d'endurance de plusieurs heures.
 
 Plateforme cible : A608 / Jetson Orin NX, Ubuntu 22.04, ROS 2 Humble.
 Firmware USB qualifié en phase A : 2.0.10. PyUSB système et règle UDEV
@@ -250,4 +252,90 @@ puis connected=true après retour et des directions valides pendant la
 parole. Sur un seul cycle, connections=2, reconnections=1 et
 logging_failures=0 sont attendus. Refaire les cycles suivants seulement
 si ce premier test réussit. La reprise matérielle DoA/VAD et la stabilité
-de la cadence restent à confirmer.
+de la cadence restaient à confirmer à cette étape ; les résultats matériels V0.2.2 ci-dessous clôturent cette qualification.
+
+
+### C1 — qualification matérielle finale V0.2.2 (25/12/2026)
+
+Matériel : A608 / Orin NX 16 Go, Ubuntu 22.04, JetPack 6.1, ROS 2 Humble,
+XVF3800 USB 2886:001a, firmware 2.0.10. Listen/Whisper actif, Qbo immobile,
+enceinte Sonos et environnement domestique habituels. Règle UDEV du hub
+Genesys 05e3:0610 conservée ; démarrage à froid et réénumération déjà
+confirmés par Sylvain. Le correctif ne nécessite aucun reset USB.
+
+**Premier cycle V0.2.2.** Sur 103,4 s, 1 035 messages SoundDirection à
+10,00 Hz, dont 147 pendant la perte USB (tous invalides, mute inconnu,
+angles NaN) et 122 directions valides après retour. P95 des intervalles
+101,6 ms, maximum 218,1 ms à la correction LED. Le node n'a pas redémarré ;
+Listen a retrouvé la capture et la reconnaissance. LED_EFFECT 4 -> 0
+confirmé ; acquisition active après les 2 s de stabilisation.
+
+**Dernier essai fonctionnel (~5 min).** Relancer seulement qbo_respeaker
+pour remettre ses compteurs à zéro, conserver Listen actif. Enregistrer
+simultanément les deux topics (depuis un terminal avec ROS et le workspace
+sourcés) :
+
+```bash
+mkdir -p ~/respeaker_test_final
+cd ~/respeaker_test_final
+PYTHONUNBUFFERED=1 timeout -s INT 300s ros2 topic echo /qbo_respeaker/doa > doa.log &
+PYTHONUNBUFFERED=1 timeout -s INT 300s ros2 topic echo /diagnostics --filter "m.status and m.status[0].name == 'qbo_respeaker: USB'" > diagnostics.log &
+wait
+```
+
+Conserver également les logs du lancement du contrôleur (controller.log).
+Deux débranchements/rebranchements du ReSpeaker, deux cycles de mute physique / réactivation manuelle,
+parole à proximité dans les quatre secteurs puis un temps de silence.
+Ne pas lancer les probes ni commander des mouvements en parallèle.
+
+| Indicateur issu des trois journaux | Résultat |
+| --- | --- |
+| SoundDirection | 2 988 messages sur 298,700 s, 10,00 Hz |
+| Intervalle de publication P95 / max | 100,85 / 216,91 ms ; 2 intervalles > 200 ms lors des retours USB, aucun > 0,5 s |
+| Diagnostics | 298 messages sur 297,000 s, ~1 Hz |
+| USB déconnecté | 2 x 189 messages, 378/378 invalides ; mute inconnu, angles NaN |
+| Mute physique | 129 + 131 messages, 260/260 invalides ; connected=true, mute_known=true, muted=true, VAD=false, angles NaN |
+| Toutes observations | 1 525 valides, 1 463 invalides ; aucune incohérence NaN/valid ni dans la conversion ROS de l'angle |
+| Connexions / reconnexions | 3 / 2 ; même processus (aucun crash) |
+| Durée entre perte et redétection USB | 18,92 s pour chacun des deux cycles (inclut le temps de débranchement volontaire) |
+| Redétection USB -> acquisition active | 2,215 s / 2,215 s |
+| Mute -> unmute | 12,94 s / 13,14 s |
+| LED | Deux corrections 4 -> 0 confirmées ; 230/230 diagnostics ready confirment LED_EFFECT=0 |
+| Tentatives / failures | 19 / 18 : deux pertes de session et 16 recherches sans périphérique pendant les coupures |
+| Erreurs de journalisation | 0 sur l'ensemble des diagnostics |
+| Listen/Whisper | Capture perdue puis retrouvée automatiquement deux fois, transcriptions après chaque reconnexion et réactivation manuelle |
+
+Répartition des diagnostics : 230 ready (OK), 38 disconnected (ERROR),
+4 settling (WARN), 26 muted (WARN). Dernier diagnostic : firmware=2.0.10,
+state=ready, connected=True, mute_known=True, muted=False,
+led_effect=0, led_off_confirmed=True, led_corrections=2,
+connections=3, reconnections=2, logging_failures=0. Les compteurs
+doa_samples=2859 et vad_samples=1748 sont cumulatifs depuis le lancement,
+donc incluent la période précédant l'enregistrement. last_usb_error
+conserve la dernière erreur historique, même lorsque le diagnostic est OK.
+
+**Localisation et limites.** Sur les portions de parole identifiables
+dans les journaux Listen (fenêtres indicatives, pas des positions
+horodatées avec précision), les secteurs bruts dominants par pas de
+30° étaient 90° (69/69 mesures VAD actives), 0° (92/114), 180° (77/98)
+et 270° (113/113). La correspondance nominale configurée est 90° avant,
+0° gauche, 180° droite et 270° arrière ; ROS = wrap(90° - azimut_brut),
+en radians. Le commentaire vocal pendant le dernier essai inverse les
+appellations gauche/droite à certains moments : confirmer le repère
+physique par rapport à la tête montée sur Qbo avant toute commande
+motrice. Les fenêtres ne sont pas un nouvel étalonnage angulaire ;
+la qualification de précision reste celle de B4. Dans la dernière
+fenêtre de 22,8 s capturée après l'annonce du silence, 35/228 observations
+étaient encore valides (Sonos allumée, environnement non silencieux).
+Le VAD ne garantit pas l'identité ni l'intention du locuteur. Aucune
+hypothèse de causalité n'est tirée de ces seuls relevés.
+
+**Décision :** V0.2.2 qualifiée pour fournir des observations acoustiques
+et diagnostics en fonctionnement autonome, avec reconnexion et mute.
+Le démarrage général, Talk/Listen, AIML, TTS, SBE et les commandes moteurs
+restent inchangés. Pour la future intégration SBE, contrôler connected,
+mute_known, muted, valid et la fraîcheur (0,5 s recommandée), appliquer
+les transformations de repère nécessaires et traiter séparément les
+sources concurrentes et la sélection de l'interlocuteur. Un essai
+d'endurance de plusieurs heures et les mouvements de la tête/base
+ne font pas partie de cette qualification.

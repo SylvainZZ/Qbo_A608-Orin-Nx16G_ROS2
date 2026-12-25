@@ -1,5 +1,10 @@
 # Configuration des règles UDEV pour Qbo
 
+Version 1.3 — 25/12/2026. Document de référence unique, fusionnant le guide
+initial et les compléments de la V1.2 (21/03/2026). Les règles série/caméra
+existantes sont conservées ; les règles ReSpeaker et hub Genesys sont ajoutées
+et qualifiées sur A608 / Orin NX.
+
 ## 🔄 Introduction
 Dans un projet robotique comme **Qbo**, il est crucial que les périphériques connectés en USB (Arduino, Lidar, interfaces série) aient des noms stables dans `/dev/`. Par défaut, Linux assigne des noms dynamiques tels que `/dev/ttyUSB0`, `/dev/ttyUSB1`, etc., qui peuvent changer à chaque redémarrage.
 
@@ -13,6 +18,38 @@ Pour éviter ce comportement, on utilise des **règles UDEV** permettant de cré
 
 ---
 
+## Principes UDEV et latence des ports série
+
+Les règles peuvent identifier un périphérique par idVendor/idProduct, numéro
+de série, chemin physique (KERNELS) et sous-système. Elles permettent de créer
+un lien symbolique (SYMLINK), régler les permissions (MODE/GROUP) et exécuter
+une action (RUN+=). Préférer un numéro de série unique lorsqu'il existe ; un
+chemin physique reste une solution lorsque les identifiants sont identiques.
+
+Les règles FTDI de Qbo règlent `latency_timer` à 1 ms au lieu du délai par
+défaut typiquement de 16 ms. Cela réduit le délai de vidage des petits
+paquets série, au prix d'une sollicitation CPU/USB potentiellement accrue.
+Le gain de bout en bout n'est pas garanti et l'attribut dépend du pilote
+(notamment FTDI ; ne pas supposer sa présence sur CP210x ou CH341).
+
+Vérifier sur les équipements réellement connectés :
+
+```bash
+ls /sys/bus/usb-serial/devices/
+for d in /sys/bus/usb-serial/devices/*; do
+  [ -d "$d" ] || continue
+  printf '%s: ' "$d"
+  cat "$d/latency_timer" 2>/dev/null || echo "NOT SUPPORTED"
+done
+```
+
+Les règles existantes sont conservées à l'identique ; pour un nouveau
+périphérique, contrôler la présence de l'attribut avant d'appliquer ce
+réglage. Le fichier est prévu pour les identifiants et chemins du robot Qbo,
+pas pour tous les systèmes USB.
+
+---
+
 ## ✍️ Étapes de configuration
 
 ### 1. Créer le fichier de règles en fonction des retours sur les commandes suivantes pour identifier les ports, KERNEL et ATTRS
@@ -20,7 +57,7 @@ Pour éviter ce comportement, on utilise des **règles UDEV** permettant de cré
 ```bash
 lsusb
 
-"Et sur le retour remplacer /dev/ttyUSB0 pour obtenir les informations"
+# Remplacer /dev/ttyUSB0 par le périphérique à identifier
 
 udevadm info -a -n /dev/ttyUSB0 | grep -E 'ATTRS{idVendor}|ATTRS{idProduct}|ATTRS{serial}'
 ```
@@ -105,7 +142,7 @@ Validation sur Qbo le 24/12/2026 :
 - Mise à jour vers le firmware USB officiel 2.0.10 : VERSION (2, 0, 10), les dix commandes de contrôle interrogées répondent correctement.
 - Test de coexistence avec Whisper : 600/600 lectures DOA_VALUE à 10 Hz sur 60 s, aucune erreur USB. Latences min/moyenne/P95/max : 0,61 / 0,82 / 1,04 / 1,65 ms.
 - Diagnostic Listen après essai : OK, source XVF3800 vérifiée, capture active, compteurs de reconnexions, trames perdues et erreurs d'inférence à zéro. Reconnaissance vocale observée pendant les essais.
-- Réserve : l'identifiant du flux était 1 lors du premier relevé et 3 au relevé final, avec un temps de chargement du modèle différent ; ces instantanés ne prouvent pas la continuité d'un même processus Listen entre tous les essais. L'endurance et la reconnexion seront qualifiées en phase D.
+- Réserve : l'identifiant du flux était 1 lors du premier relevé et 3 au relevé final, avec un temps de chargement du modèle différent ; ces instantanés ne prouvent pas la continuité d'un même processus Listen entre tous les essais. La reprise USB a depuis été qualifiée le 25/12/2026 avec la V0.2.2 (voir ci-dessous).
 
 ---
 
@@ -152,25 +189,84 @@ du hub, pas un numéro de port variable ; elle s'applique à tout hub
 les autres hubs, le firmware ou les paramètres de PulseAudio.
 
 Après redémarrage, vérifier le chemin avec lsusb -t si nécessaire,
-puis control=on et runtime_status=active. La persistance et les cycles
-répétés restent à qualifier. Pour revenir au comportement initial,
+puis control=on et runtime_status=active. Retour du 25/12/2026 : Sylvain confirme le fonctionnement après arrêt complet
+de la carte mère puis démarrage à froid, sans réapplication manuelle de la règle.
+Avec V0.2.2, un premier cycle puis deux cycles consécutifs sur un essai de cinq
+minutes ont rétabli le ReSpeaker, Listen/Whisper et le contrôle LED, sans
+redémarrage applicatif. Pendant l'essai final : 3 connexions, 2 reconnexions,
+0 erreur de journalisation et 10 Hz maintenus. Voir la qualification C1
+[dans qbo_respeaker/README.md](../qbo_respeaker/README.md).
+Ce test ne démontre ni l'absence de panne USB matérielle ni la fiabilité de
+longue durée ; conserver la vérification sysfs lors d'un changement de hub. Pour revenir au comportement initial,
 retirer uniquement la règle Genesys, recharger UDEV, puis remettre
 power/control à auto sur le hub correspondant (hors essais).
 Le maintien du hub actif peut augmenter légèrement sa consommation.
 
 ---
 
+## Gestion des caméras USB
+
+Une caméra UVC peut exposer plusieurs /dev/videoX (flux vidéo, métadonnées,
+etc.). Le filtre ATTR{index}=="0" de la webcam Qbo sélectionne son flux
+principal. Vérifier les index et le flux réellement utilisable avant de
+transposer la règle à une autre caméra.
+
+```bash
+v4l2-ctl --list-devices
+ls -l /dev/cam_usb
+ls -l /dev/v4l/by-id/
+ls -l /dev/v4l/by-path/
+```
+
+En dehors d'un autre accès caméra, vérifier les flux avec ffplay (adapter
+les chemins à la liste v4l2) :
+
+```bash
+ffplay /dev/cam_usb
+# Autres index si nécessaire : ffplay /dev/video6
+```
+
+La D435 expose plusieurs interfaces : conserver le driver ROS 2
+realsense2_camera (et ses règles constructeur), sans lui appliquer le lien
+personnalisé cam_usb. Vérifier la vitesse réellement négociée via
+`lsusb -t` (480M = USB 2.0 High Speed, 5000M = USB 3.0 SuperSpeed,
+10000M = SuperSpeedPlus). Pour identifier une caméra précise :
+`udevadm info -a -n /dev/video6 | grep speed` (adapter le numéro).
+
+---
+
 ## 🔄 Appliquer les changements
+
+Recharger les règles :
 
 ```bash
 sudo udevadm control --reload-rules
-sudo udevadm trigger
 ```
+
+Les règles sont appliquées aux événements suivants. Préférer un redémarrage
+planifié de Qbo ou une application ciblée hors utilisation du périphérique
+(voir la procédure ReSpeaker ci-dessus). Un `sudo udevadm trigger` global
+sollicite aussi les QBoards et les caméras : uniquement lors d'une installation
+ou maintenance, robot immobile et contrôleurs arrêtés. La règle ACTION=="add"
+du hub nécessite une nouvelle énumération ou l'application temporaire sysfs
+décrite plus haut.
 
 Vérifier les liens symboliques :
 ```bash
 ls -l /dev/ttyQboard*
 ls -l /dev/ttyDmx
+ls -l /dev/ttyLidar
+ls -l /dev/cam_usb
+cat /sys/bus/usb-serial/devices/ttyUSB0/latency_timer
+```
+
+Adapter ttyUSB0 au port FTDI identifié ; la valeur attendue est 1 ms.
+Dans les paramètres ROS 2, utiliser les liens stables plutôt que les noms
+dynamiques :
+
+```yaml
+port: /dev/ttyLidar
+video_device: /dev/cam_usb
 ```
 
 ---
@@ -199,5 +295,23 @@ ls -l /dev/ttyDmx
 
 ---
 
+## Diagnostic USB complémentaire
+
+```bash
+udevadm info -q all -n /dev/ttyUSB0
+ls -l /dev/tty* /dev/cam*
+lsusb -t
+sudo dmesg | grep -E 'tty|usb|serial'
+```
+
+Ces commandes permettent de retrouver les pilotes, les chemins physiques,
+la vitesse négociée et les événements de branchement. Adapter les noms aux
+périphériques réellement présents.
+
 ## 📄 Conclusion
-Avec ces règles en place, les composants du robot Qbo auront des noms stables, permettant un démarrage fiable et reproductible à chaque redémarrage de la machine.
+
+Utiliser des liens symboliques stables, vérifier les attributs avant
+d'adapter les règles, conserver les réglages de latence qualifiés et
+éviter les noms dynamiques dans les paramètres ROS 2. Les étapes
+ReSpeaker/hub sont spécifiques au matériel observé ; elles complètent les
+règles série et caméra sans remplacer le travail du contrôleur ROS 2.
