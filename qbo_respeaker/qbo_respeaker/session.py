@@ -1,4 +1,5 @@
 """ReSpeaker USB session and recovery policy, independent of ROS."""
+import logging
 import math
 import time
 
@@ -34,6 +35,8 @@ class ReSpeakerSession:
         self.state = 'disconnected'
         self.error = 'Waiting for USB'
         self.last_usb_error = ''
+        self.logging_failures = 0
+        self.last_logging_error = ''
         self.version = ''
         self.attempts = self.connections = self.failures = 0
         self.led_corrections = self.samples = self.vad_samples = 0
@@ -53,10 +56,26 @@ class ReSpeakerSession:
     def reconnects(self):
         return max(0, self.connections - 1)
 
-    def _state(self, state, message, level='info'):
-        if (state, message) != (self.state, self.error):
+    def _emit_log(self, level, message):
+        # Logging is observability, never a prerequisite for USB recovery.
+        try:
             self.log(level, message)
+        except Exception as exc:
+            self.logging_failures += 1
+            self.last_logging_error = str(exc)
+            try:
+                # Do not call the same ROS logger again on failure.
+                logging.getLogger(__name__).error(
+                    'Log callback failed (%s): %s; event: %s', level, exc, message)
+            except Exception:
+                # Even a failing fallback handler must not stop acquisition.
+                pass
+
+    def _state(self, state, message, level='info'):
+        changed = (state, message) != (self.state, self.error)
         self.state, self.error = state, message
+        if changed:
+            self._emit_log(level, message)
 
     def _forget_led(self):
         self.led_effect = None
@@ -69,7 +88,7 @@ class ReSpeakerSession:
             try:
                 self.dispose_device(self.dev)
             except Exception as exc:
-                self.log('warning', f'USB handle release: {exc}')
+                self._emit_log('warning', f'USB handle release: {exc}')
         self.dev = self.probe = None
         self.mute_known = False
         self.muted = True
@@ -100,9 +119,9 @@ class ReSpeakerSession:
             self.led_effect = 0
             self.led_corrections += 1
             if old == 0:
-                self.log('warning', f'LED mode drift ({mode} -> 0), corrected')
+                self._emit_log('warning', f'LED mode drift ({mode} -> 0), corrected')
             else:
-                self.log('info', f'LED mode {mode} -> 0, confirmed')
+                self._emit_log('info', f'LED mode {mode} -> 0, confirmed')
         self.last_led_check = self.clock()
         self.next_led_check = self.last_led_check + self.led_check_interval
 

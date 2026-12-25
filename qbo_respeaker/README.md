@@ -1,6 +1,6 @@
 # Qbo ReSpeaker XVF3800
 
-Version 0.2.1 — contrôleur ROS 2 autonome (qualification de la reconnexion en cours).
+Version 0.2.2 — contrôleur ROS 2 autonome (qualification de la reconnexion en cours).
 
 Plateforme cible : A608 / Jetson Orin NX, Ubuntu 22.04, ROS 2 Humble.
 Firmware USB qualifié en phase A : 2.0.10. PyUSB système et règle UDEV
@@ -196,3 +196,58 @@ Après arrêt propre des nodes et redémarrage de Qbo, vérifier le hub
 (power/control=on) puis refaire au moins un cycle.
 Ne pas confondre reprise USB et précision angulaire : les sources
 acoustiques concurrentes restent un sujet de Qbo Social.
+
+
+## C1 — V0.2.2 : correction de la journalisation ROS 2 Humble
+
+Essai matériel du 25/12/2026 sur V0.2.1 après démarrage à froid :
+le hub et le ReSpeaker sont détectés et Listen/Whisper reprend la capture
+après débranchement/rebranchement. Le correctif runtime PM du hub est
+conservé. Le node ReSpeaker démarre et confirme LED_EFFECT=0, mais
+s'arrête à la première perte USB (USBError Errno 5). Le fichier ROS
+contient 309 observations avant cet arrêt, dont 117 valides et 192
+avec VAD inactif. La seconde exception, fatale, apparaît dans
+rclpy/impl/rcutils_logger.py : ValueError('Logger severity cannot be
+changed between calls.'). La reconnexion du node n'a donc pas été
+effectivement testée jusqu'au bout.
+
+Cause : le logger de Humble mémorise le niveau par site d'appel.
+Le même appel dynamique getattr(self.get_logger(), level)(message)
+alternait INFO et WARN. Voir le code Humble :
+https://github.com/ros2/rclpy/blob/humble/rclpy/rclpy/impl/rcutils_logger.py
+
+Correction ciblée :
+
+- logging_adapter.py appelle info() et warning() depuis deux sites
+  distincts et fixes. Pas de changement des messages ROS ni du
+  protocole USB.
+- Dans session.py, l'état est mis à jour avant la journalisation.
+  Toutes les notifications passent par _emit_log : si le callback
+  lève une exception, le compteur logging_failures et le diagnostic
+  last_logging_error sont mis à jour. Un journal Python standard
+  de secours est utilisé sans re-solliciter le logger ROS. Une
+  erreur du journal ne peut plus interrompre une récupération USB.
+- Les paramètres de stabilisation, périodicité et reconnexion de la
+  V0.2.1 sont inchangés. Aucun changement de qbo_listen, de Whisper,
+  de qbo_msgs ou de la règle UDEV.
+
+Tests : 44 réussis sur 45, dont trois cycles USB simulés avec un logger
+reproduisant la contrainte de Humble et des pannes de journalisation/
+libération de handle. Le test du vrai logger rclpy a été ignoré dans
+l'environnement de développement dépourvu de ROS. Sur Qbo, après avoir
+sourcé l'environnement Humble, lancer :
+
+```bash
+cd ~/qbo_ws/src/qbo_respeaker
+python3 -m unittest discover -s test -v
+```
+
+Puis recompiler uniquement qbo_respeaker et reprendre la qualification
+V0.2.1 avec Listen actif, d'abord un seul cycle. Attendre la confirmation
+USB connected et Acoustic acquisition active; LED mode 0 confirmed.
+Le node doit rester vivant et publier connected=false pendant la coupure,
+puis connected=true après retour et des directions valides pendant la
+parole. Sur un seul cycle, connections=2, reconnections=1 et
+logging_failures=0 sont attendus. Refaire les cycles suivants seulement
+si ce premier test réussit. La reprise matérielle DoA/VAD et la stabilité
+de la cadence restent à confirmer.

@@ -10,6 +10,7 @@ from qbo_msgs.msg import SoundDirection
 import usb.core
 import usb.util
 
+from .logging_adapter import log_ros_message
 from .session import ReSpeakerSession, ros_azimuth_rad
 
 
@@ -51,10 +52,10 @@ class ReSpeakerNode(Node):
         )
         self.create_timer(1.0 / rate, self.poll)
         self.create_timer(1.0, self.diagnostics)
-        self.get_logger().info('ReSpeaker controller V0.2.1 started')
+        self.get_logger().info('ReSpeaker controller V0.2.2 started')
 
     def _log(self, level, message):
-        getattr(self.get_logger(), level)(message)
+        log_ros_message(self.get_logger(), level, message)
 
     def publish(self, angle=None, vad=False):
         session = self.session
@@ -97,7 +98,9 @@ class ReSpeakerNode(Node):
             ('connection_attempts', u.attempts), ('connections', u.connections),
             ('reconnections', u.reconnects), ('failures', u.failures),
             ('led_corrections', u.led_corrections), ('doa_samples', u.samples),
-            ('vad_samples', u.vad_samples), ('last_usb_error', u.last_usb_error))]
+            ('vad_samples', u.vad_samples), ('last_usb_error', u.last_usb_error),
+            ('logging_failures', u.logging_failures),
+            ('last_logging_error', u.last_logging_error))]
         a = DiagnosticArray()
         a.header.stamp = self.get_clock().now().to_msg()
         a.status = [s]
