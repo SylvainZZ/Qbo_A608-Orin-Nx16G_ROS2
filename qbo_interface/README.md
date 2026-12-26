@@ -3,8 +3,9 @@
 Version package **0.2.0** — phase 1 validée sur Qbo le 2026-12-26 ;
 phase 2A : réception ROS réelle de diagnostics synthétiques qualifiée sur
 Qbo (13/13, code 0, le 2026-12-26). Arrêt final sans résidu confirmé ;
-essais avec les contrôleurs réels à qualifier séparément. La version d'installation reste 0.2.0 pendant cette
-itération ; suivre le commit Git.
+phase 2B : panneaux de diagnostics repliables implémentés, qualification
+visuelle et avec MINIMAL sur Qbo en attente. La version d'installation
+reste 0.2.0 pendant cette itération ; suivre le commit Git.
 
 La base est le commit `6aa3a66` de `main`, après intégration du Bringup.
 La version historique de l'interface reste intacte dans `qbo_social`.
@@ -23,8 +24,8 @@ ne doit être lancé pour utiliser la page.
   commandes visibles, désactivées côté navigateur **et côté serveur**.
 - Les observations SBE historiques demeurent facultatives et provisoires.
   L'absence de données initiales est indiquée. La fraîcheur des diagnostics
-  natifs est implémentée en 2A ; les panneaux détaillés et les états des
-  profils seront qualifiés dans les phases 2B et 2C.
+  natifs est validée en 2A ; les panneaux détaillés sont implémentés en 2B.
+  L'interprétation des états des profils appartient à la phase 2C.
 
 ## Installation et premier test manuel
 
@@ -143,8 +144,8 @@ La table historique est une synthèse des diagnostics **reçus** : ERROR
 frais, puis WARN frais, puis STALE, INVALIDE, OK. Elle signale aussi les
 tâches STALE/invalides présentes. Ce n'est pas une preuve de couverture
 complète des contrôleurs ni d'arrêt volontaire. Les noms ROS d'origine
-restent intacts dans le snapshot. Les panneaux détaillés repliables
-sont prévus en 2B.
+restent intacts dans le snapshot. En phase 2B, l'ancienne table par
+hardware_id est remplacée par les panneaux décrits ci-dessous.
 
 Les mesures ne sont extraites que des tâches natives récentes et valides
 du Jetson et de QBoard3. Une mesure absente, invalide ou expirée vaut
@@ -224,6 +225,104 @@ unset ROS_DOMAIN_ID ROS_LOCALHOST_ONLY
 Le cache synthétique ne doit pas être conservé pour l'exploitation
 ordinaire. Aucun profil n'est à démarrer à ce stade. Les essais avec
 les vrais contrôleurs restent à définir/valider séparément.
+
+## Phase 2B — Panneaux repliables et diagnostics réels (lecture seule)
+
+Le Dashboard regroupe les diagnostics par familles (électronique, Pan &
+Tilt, Jetson, vision, audio/conversation, autres diagnostics découverts).
+Les familles sont ouvertes au départ et chaque contrôleur est replié ;
+les deux niveaux sont actionnables au clavier via details/summary natif.
+Les comptes des états observés restent visibles lorsqu'un panneau est
+replié. Les détails révèlent nom natif, hardware_id, état effectif,
+niveau ROS natif, âge en secondes, distinction STALE producteur /
+péremption locale, message et toutes les paires clé/valeur d'origine.
+Un diagnostic inconnu, y compris sans hardware_id, reste consultable.
+
+Le catalogue est une aide à la présentation basée sur les noms des tâches
+connues, pas une liste des nodes lancés. Les tâches connues non reçues
+restent explicitement « Non reçu », même à côté d'une tâche OK.
+Les diagnostics du manager/profils sont affichés tels que reçus dans
+« AUTRES DIAGNOSTICS » ; pas d'interprétation de profil avant 2C.
+Les valeurs désactivées annoncées par Arduqbo sont consultables dans
+System, sans déduire un état comportemental ni réimplémenter le manager.
+Le panneau technique affiche également CPU Load et les trois indicateurs
+d'alimentation réellement fournis par QBoard3 ; la jauge de charge sans
+mesure et le champ Runtime non publié ont été retirés. À la déconnexion
+WebSocket, la vue des diagnostics est atténuée et indiquée comme historique.
+
+### Qualification manuelle sur Qbo avec MINIMAL
+
+Domaine ROS 2 habituel uniquement (pas de variables de test 77).
+Le nouveau probe 2B ne publie aucun diagnostic, ne dépend pas de ROS et
+n'envoie aucune commande (lecture du snapshot WebSocket uniquement).
+N'exécuter aucun probe synthétique phase 2A en présence de MINIMAL
+ou du SBE. Les anciens services systemd restent inactifs ; se référer
+à [qbo_bringup/README.md](../qbo_bringup/README.md) et
+[Systemd_setup.md](../qbo_bringup/Systemd_setup.md). Ne rien activer
+automatiquement.
+
+1. Récupérer et compiler qbo_interface classiquement ; démarrer uniquement
+   l'interface, dans le domaine habituel et après avoir sourcé Humble
+   et les deux overlays habituels. Vérifier le graphe (seul node
+   qbo_interface_web). Faire une fois le probe_phase1.py sur cache vide
+   (18/18 attendu), ouvrir le navigateur via le tunnel SSH existant,
+   vérifier les familles/replis en absence de diagnostics. L'onglet
+   Actions reste bloqué.
+2. Après vérification que le manager n'est pas déjà démarré
+   (anciens services/timer inactifs), dans un terminal ROS sourcé
+   séparé, lancer uniquement le manager IDLE :
+```bash
+ros2 launch qbo_bringup qbo_startup.launch.py
+```
+3. Vérifier que les diagnostics du manager apparaissent dans AUTRES
+   DIAGNOSTICS, sans redémarrage de l'interface. Dans un troisième
+   terminal ROS sourcé :
+```bash
+profile() {
+  ros2 service call /qbo_bringup/manage_profile qbo_msgs/srv/ManageProfile \
+    "{profile_name: '$1', action: '$2', target_nodes: []}"
+}
+profile MINIMAL STATUS
+```
+4. Conditions physiques obligatoires avant START : Qbo sur support stable
+   (roues levées/libres, tête et environnement dégagés), opérateur
+   présent, alimentation stable/cohérente, aucun autre profil ou
+   contrôleur lancé séparément, aucun SBE. MINIMAL peut recentrer
+   la tête. Si un contrôle échoue, ne pas lancer. Ne pas débrancher
+   l'alimentation ou modifier QBoard3. Lancer explicitement seulement :
+```bash
+profile MINIMAL START
+profile MINIMAL STATUS
+```
+   Attendre les publications réelles ; RUNNING n'est pas une preuve de
+   disponibilité des contrôleurs. En cas d'anomalie arrêter le profil
+   par le manager, sans action matérielle depuis le navigateur.
+5. Avec MINIMAL stable, lancer le probe en lecture seule :
+```bash
+cd ~/qbo_ws/src/qbo_interface
+python3 scripts/probe_phase2b.py 2>&1 | tee /tmp/qbo_interface_phase2b_probe.log
+echo "Code retour : ${PIPESTATUS[0]}"
+```
+   8/8 attendu si les cinq identités de producteurs (manager, System,
+   qbo_dynamixel, orin-nx-16g, ReSpeaker 2886:001a) ont des données
+   récentes et valides au sens du contrat JSON. Le probe rapporte
+   tous les niveaux observés, y compris WARN/ERROR : réussite du
+   probe n'est pas une qualification de la santé physique des composants.
+   Noter les éventuelles sources manquantes, ne pas ajouter de lancement.
+   Ouvrir notamment Qboard_1, Qboard_3, System, qbo_dynamixel,
+   orin-nx-16g et ReSpeaker ; constater les tâches, messages, valeurs,
+   actualisation des âges, conservation des replis, mesures/carte batterie
+   et absence de commandes. Récupérer le log et les captures, vérifier
+   la console navigateur et la mise en page à la taille utilisée.
+6. Arrêter MINIMAL explicitement avec `profile MINIMAL STOP`, puis
+   vérifier `profile MINIMAL STATUS`. Attendre au moins le délai
+   de péremption après sa dernière publication. Observer que les
+   diagnostics des contrôleurs deviennent STALE et les mesures null,
+   alors que le manager continue de publier. À cette étape, ne pas
+   confondre STALE et profil volontairement arrêté (2C).
+   Ne pas répéter les probes 1 ou 2B après l'arrêt de MINIMAL : leurs
+   préconditions ne sont plus remplies. Arrêter ensuite le manager puis
+   l'interface proprement, vérifier le graphe et absence de résidus.
 
 ## Tests automatisés hors robot
 

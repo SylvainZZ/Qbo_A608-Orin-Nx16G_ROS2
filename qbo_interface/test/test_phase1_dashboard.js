@@ -9,26 +9,52 @@ const root = path.join(__dirname, '..', 'static');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map(match => match[1]);
 const script = fs.readFileSync(path.join(root, 'dashboard.js'), 'utf8');
+const diagnosticScript = fs.readFileSync(path.join(root, 'diagnostic_panels.js'), 'utf8');
+
+class FakeElement {
+    constructor() {
+        this.style = {};
+        this.dataset = {};
+        this.innerHTML = '';
+        this.textContent = '';
+        this.width = 300;
+        this.height = 300;
+        this.open = false;
+        this.children = [];
+        this.classList = {add() {}, remove() {}};
+    }
+    append(...children) {
+        for (const child of children) child.parent = this;
+        this.children.push(...children);
+    }
+    remove() {
+        if (this.parent) this.parent.children = this.parent.children.filter(c => c !== this);
+    }
+    addEventListener(name, callback) { this[name] = callback; }
+}
+function markup(element) {
+    return element.innerHTML + element.children.map(markup).join('');
+}
+
 
 function fixture() {
     const canvas = new Proxy({}, {get: (_, key) => key === 'measureText' ?
         () => ({width: 10}) : () => {}});
-    const elements = Object.fromEntries(ids.map(id => [id, {
-        style: {}, innerHTML: '', textContent: '', width: 300, height: 300,
-        getContext: () => canvas
-    }]));
+    const elements = Object.fromEntries(ids.map(id => [id, new FakeElement()]));
+    elements.mapCanvas.getContext = () => canvas;
     let socket;
     class FakeSocket {
         constructor(url) { this.url = url; socket = this; }
         send() { throw new Error('No command allowed in phase 1'); }
     }
     const context = vm.createContext({
-        document: {getElementById: id => elements[id]},
+        document: {getElementById: id => elements[id], createElement: () => new FakeElement()},
         window: {location: {protocol: 'http:', host: '127.0.0.1:8080'}, addEventListener() {}},
         WebSocket: FakeSocket,
         console: {error: error => { throw error instanceof Error ? error : Error(String(error)); }},
         setTimeout() {}, clearTimeout() {},
     });
+    vm.runInContext(diagnosticScript, context);
     vm.runInContext(script, context);
     return {elements, context, socket: () => socket};
 }
@@ -38,7 +64,7 @@ const snapshot = {
     mode: 'UNKNOWN', missing_nodes: null, profile: null,
     battery: {voltage: null, runtime_min: null, charging: null},
     thermal: {cpu_temp: null, gpu_temp: null, ram_pct: null, power_w: null},
-    nodes: {}, world: {}, world_received: false, social_received: false,
+    nodes: {}, diagnostics: {entries: [], stale_after_s: 10, evictions: 0}, world: {}, world_received: false, social_received: false,
     intent: {}, counters: {events: 0, intents: 0, blocked: 0},
     session: {active: false}, face_position: {timestamp: null}, log: []
 };
@@ -48,21 +74,39 @@ test('initial snapshot does not invent telemetry or SBE readiness', () => {
     context.updateDashboard(snapshot);
     assert.equal(elements.batteryV.textContent, '--');
     assert.equal(elements.cpuTemp.textContent, '--');
+    assert.equal(elements.externalPower.textContent, '--');
+    assert.equal(elements.powerPC.textContent, '--');
+    assert.equal(elements.powerQboard.textContent, '--');
     assert.equal(elements.face.textContent, '--');
     assert.equal(elements.mode.textContent, 'Non reçu');
     assert.equal(elements.profile.textContent, 'Non qualifié');
     assert.equal(elements.sessionStatus.textContent, 'En attente de données SBE');
 });
 
+function diagnostic(hw, name, state, extra = {}) {
+    return {
+        hardware_id: hw, name, state,
+        level: {OK: 0, WARN: 1, ERROR: 2, STALE: 3}[state] ?? null,
+        message: state, age_s: 1, expired: false, values: [], ...extra
+    };
+}
+
 test('native WARN and untrusted text remain distinct and escaped', () => {
     const {elements, context} = fixture();
+    const entries = [
+        diagnostic('Qboard_3', 'Battery Status', 'WARN', {
+            message: '<img src=x>', values: [{key:'<script>', value: '<svg onload=x>'}]
+        })
+    ];
     context.updateDashboard({...snapshot,
-        nodes: {'Qboard_3': 1, '<img src=x>': 2},
+        nodes: {Qboard_3: 1}, diagnostics: {entries, stale_after_s: 10},
         log: [{type: 'event', time: 'now', event_type: '<script>test</script>'}]
     });
-    assert.match(elements.nodesTable.innerHTML, /WARN/);
-    assert.match(elements.nodesTable.innerHTML, /&lt;img/);
-    assert.doesNotMatch(elements.nodesTable.innerHTML, /<img/);
+    assert.match(markup(elements.diagnosticPanels), /WARN/);
+    const groups = context.buildDiagnosticGroups(entries);
+    const detail = context.diagnosticDetails(groups[0].controllers.find(row => row.id === 'Qboard_3'));
+    assert.match(detail, /&lt;img/);
+    assert.doesNotMatch(detail, /<img|<svg|<script>/);
     assert.match(elements.logContainer.innerHTML, /&lt;script&gt;/);
     assert.doesNotMatch(elements.logContainer.innerHTML, /<script>/);
 });
@@ -80,18 +124,102 @@ test('typed command rejection is not rendered as a snapshot', () => {
     assert.match(f.elements.statusMsg.textContent, /désactivées/);
 });
 
-test('summary retains fresh severity and indicates stale and invalid tasks', () => {
+test('summary retains fresh severity, stale and invalid tasks', () => {
     const {elements, context} = fixture();
     context.updateDashboard({...snapshot,
         nodes: {'Qboard_1': 2, 'orin-nx-16g': null},
         diagnostics: {entries: [
-            {hardware_id: 'Qboard_1', state: 'ERROR'},
-            {hardware_id: 'Qboard_1', state: 'STALE'},
-            {hardware_id: 'orin-nx-16g', state: 'INVALID'}
+            diagnostic('Qboard_1', 'Base Status', 'ERROR'),
+            diagnostic('Qboard_1', 'Sensors Status', 'STALE', {expired:true, level:1}),
+            diagnostic('orin-nx-16g', 'A608 Temp', 'INVALID')
         ]}
     });
-    assert.match(elements.nodesTable.innerHTML, /ERROR/);
-    assert.match(elements.nodesTable.innerHTML, /1 périmé\(s\)/);
-    assert.match(elements.nodesTable.innerHTML, /INVALIDE/);
-    assert.match(elements.nodesTable.innerHTML, /1 invalide\(s\)/);
+    const text = markup(elements.diagnosticPanels);
+    assert.match(text, /ERROR/);
+    assert.match(text, /STALE/);
+    assert.match(text, /INVALIDE/);
+    assert.match(text, /Non reçu/);
+});
+
+test('native names and dynamic audio hardware ids survive grouping', () => {
+    const {context} = fixture();
+    const entries = [
+        diagnostic('Qboard_1', 'qbo_arduqbo: Base Status', 'OK'),
+        diagnostic('alsa_input.usb-long-source', 'qbo_listen', 'WARN'),
+        diagnostic('AIML', 'qbo_aiml: AIML V2 Status', 'OK'),
+        diagnostic('', 'Unknown task', 'ERROR'),
+        diagnostic('future_device', 'Future task', 'OK')
+    ];
+    const groups = context.buildDiagnosticGroups(entries);
+    const row = id => groups.flatMap(group => group.controllers).find(row => row.id === id);
+    assert.equal(row('Qboard_1').entries[0].name, entries[0].name);
+    assert.deepEqual(Array.from(row('Qboard_1').missing), ['Sensors Status']);
+    assert.equal(row('qbo_listen').entries[0].hardware_id, entries[1].hardware_id);
+    assert.equal(row('qbo_listen').missing.length, 0);
+    assert.equal(row('AIML').missing.length, 0);
+    assert.equal(row('other:').entries[0].name, 'Unknown task');
+    assert.equal(row('other:future_device').entries[0].name, 'Future task');
+    assert.equal(groups.at(-1).id, 'other');
+});
+
+test('opens disclosures once and preserves their identity across updates', () => {
+    const {elements, context} = fixture();
+    const entries = [diagnostic('Qboard_1', 'Base Status', 'OK')];
+    context.updateDashboard({...snapshot, diagnostics:{entries, stale_after_s:10}});
+    const family = elements.diagnosticPanels.children[0];
+    const controller = family.children[1].children.find(el => el.dataset.controller === 'Qboard_1');
+    assert.equal(controller.open, false);
+    controller.open = true;
+    controller.toggle();
+    assert.match(controller.children[1].innerHTML, /Base Status/);
+    family.open = false;
+    entries[0].state = 'ERROR';
+    context.updateDashboard({...snapshot, diagnostics:{entries, stale_after_s:10}});
+    assert.equal(elements.diagnosticPanels.children[0], family);
+    assert.equal(family.open, false);
+    assert.equal(controller.open, true);
+    assert.match(controller.children[1].innerHTML, /ERROR/);
+});
+
+test('native stale and local expiration remain distinguishable', () => {
+    const {context} = fixture();
+    const row = {missing: [], entries:[
+        diagnostic('Qboard_1', 'Base Status', 'STALE', {expired:true, level:2, age_s:11}),
+        diagnostic('Qboard_1', 'Sensors Status', 'STALE', {expired:false, level:3})
+    ]};
+    const detail = context.diagnosticDetails(row);
+    assert.match(detail, /Niveau natif : ERROR/);
+    assert.match(detail, /Périmé localement/);
+    assert.match(detail, /STALE émis par le producteur/);
+});
+
+test('battery flags and CPU load are rendered without fabricated values', () => {
+    const {elements, context} = fixture();
+    context.updateDashboard({...snapshot,
+        battery: {...snapshot.battery, external_power:false, power_pc:true, power_qboard:null},
+        thermal: {...snapshot.thermal, cpu_pct:12.5}
+    });
+    assert.equal(elements.externalPower.textContent, 'False');
+    assert.equal(elements.powerPC.textContent, 'True');
+    assert.equal(elements.powerQboard.textContent, '--');
+    assert.equal(elements.cpuPct.textContent, '12.5');
+});
+
+test('disconnect marks diagnostics historical and reconnect refresh preserves disclosure', () => {
+    const f = fixture();
+    f.context.connect();
+    const data = {...snapshot, diagnostics:{entries:[diagnostic('Qboard_1','Base Status','OK')], stale_after_s:10}};
+    f.socket().onmessage({data:JSON.stringify(data)});
+    const family = f.elements.diagnosticPanels.children[0];
+    const row = family.children[1].children.find(el => el.dataset.controller === 'Qboard_1');
+    row.open = true;
+    f.socket().onclose();
+    assert.match(f.elements.diagnosticNotice.textContent, /Déconnecté/);
+    f.context.connect();
+    f.socket().onopen();
+    assert.match(f.elements.diagnosticNotice.textContent, /En attente/);
+    f.socket().onmessage({data:JSON.stringify(data)});
+    assert.match(f.elements.diagnosticNotice.textContent, /Péremption/);
+    assert.equal(f.elements.diagnosticPanels.children[0], family);
+    assert.equal(row.open, true);
 });

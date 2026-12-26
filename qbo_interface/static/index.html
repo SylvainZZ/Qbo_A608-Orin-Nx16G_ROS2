@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Qbo Interface</title>
-    <link rel="stylesheet" href="/static/style.css?v=4">
+    <link rel="stylesheet" href="/static/style.css?v=5">
 </head>
 <body>
     <div class="container">
@@ -15,7 +15,7 @@
             </div>
         </header>
 
-        <p class="phase-banner" role="status">Phase 2A — Lecture seule. Diagnostics natifs ; données SBE historiques non qualifiées ;
+        <p class="phase-banner" role="status">Phase 2B — Lecture seule. Diagnostics natifs ; données SBE historiques non qualifiées ;
             commandes et gestion des profils désactivées. Accès local par tunnel SSH.</p>
 
         <!-- Navigation par onglets -->
@@ -29,198 +29,203 @@
         <!-- ONGLET DASHBOARD -->
         <!-- ============================================ -->
         <div id="tab-dashboard" class="tab-content active">
-            <div class="grid">
-            <!-- Système -->
-            <div class="panel">
-                <h2>⚙️ SYSTÈME (SBE optionnel)</h2>
-                <div class="stat-row">
-                    <span class="stat-label">Mode:</span>
-                    <span class="stat-value" id="mode">--</span>
-                </div>
-                <div class="stat-row">
-                    <span class="stat-label">Profils (phase 3):</span>
-                    <span class="stat-value" id="profile">--</span>
-                </div>
-                <div class="stat-row">
-                    <span class="stat-label">Nœuds manquants:</span>
-                    <span class="stat-value" id="missing">--</span>
-                </div>
-            </div>
-
-            <!-- Nœuds Hardware (à droite, peut s'étendre) -->
-            <div class="panel panel-tall">
-                <h2>🔌 DIAGNOSTICS (synthèse)</h2>
-                <table class="nodes-table">
-                    <thead>
-                        <tr>
-                            <th>Hardware ID</th>
-                            <th>Niveau actuel observé</th>
-                            <th>Description</th>
-                        </tr>
-                    </thead>
-                    <tbody id="nodesTable">
-                        <tr><td colspan="3" class="status-dim">En attente...</td></tr>
-                    </tbody>
-                </table>
-            </div>
-
-            <!-- Système Qbo (Thermique + Batterie) -->
-            <div class="panel">
-                <h2>🌡️ SYSTÈME (Qbo)</h2>
-                <div class="stat-row">
-                    <span class="stat-label">CPU:</span>
-                    <span class="stat-value">
-                        <span id="cpuTemp">--</span>°C
-                        <div class="progress-bar"><div class="progress-fill" id="cpuBar"></div></div>
-                    </span>
-                </div>
-                <div class="stat-row">
-                    <span class="stat-label">GPU:</span>
-                    <span class="stat-value">
-                        <span id="gpuTemp">--</span>°C
-                        <div class="progress-bar"><div class="progress-fill" id="gpuBar"></div></div>
-                    </span>
-                </div>
-                <div class="stat-row">
-                    <span class="stat-label">RAM:</span>
-                    <span class="stat-value">
-                        <span id="ramPct">--</span>%
-                        <div class="progress-bar"><div class="progress-fill" id="ramBar"></div></div>
-                    </span>
-                </div>
-                <div class="stat-row">
-                    <span class="stat-label">Power:</span>
-                    <span class="stat-value"><span id="power">--</span> W</span>
-                </div>
-                <div class="stat-row">
-                    <span class="stat-label">🔋 Batterie:</span>
-                    <span class="stat-value">
-                        <span id="batteryV">--</span> V
-                        <div class="progress-bar"><div class="progress-fill" id="batteryBar"></div></div>
-                    </span>
-                </div>
-                <div class="stat-row">
-                    <span class="stat-label">Runtime:</span>
-                    <span class="stat-value" id="runtime">--</span>
-                </div>
-                <div class="stat-row">
-                    <span class="stat-label">Charge:</span>
-                    <span class="stat-value" id="charging">--</span>
-                </div>
-            </div>
-
-            <!-- WorldState -->
-            <div class="panel">
-                <h2>🌍 WORLD STATE</h2>
-                <div class="stat-row">
-                    <span class="stat-label">Visage:</span>
-                    <span class="stat-value" id="face">--</span>
-                </div>
-                <div class="stat-row">
-                    <span class="stat-label">Personne:</span>
-                    <span class="stat-value" id="person">--</span>
-                </div>
-                <div class="stat-row">
-                    <span class="stat-label">Engagement:</span>
-                    <span class="stat-value">
-                        <span id="engagement">--</span>
-                        <div class="progress-bar"><div class="progress-fill" id="engagementBar"></div></div>
-                    </span>
-                </div>
-                <div class="stat-row">
-                    <span class="stat-label">Tracking:</span>
-                    <span class="stat-value" id="tracking">--</span>
-                </div>
-                <div class="stat-row">
-                    <span class="stat-label">Conversation:</span>
-                    <span class="stat-value" id="conversation">--</span>
-                </div>
-            </div>
-
-            <!-- Log (à droite, dynamique) -->
-            <div class="panel panel-tall">
-                <h2>📋 LOG (14 derniers événements)</h2>
-                <div style="margin-bottom: 10px;">
-                    <span class="stat-label">
-                        Events: <span id="eventCount">0</span> |
-                        Intents: <span id="intentCount">0</span> |
-                        Bloqués: <span id="blockedCount">0</span>
-                    </span>
-                </div>
-                <div class="log-container" id="logContainer">
-                    <div class="status-dim">En attente d'événements...</div>
-                </div>
-            </div>
-
-            <!-- Session Active -->
-            <div class="panel">
-                <h2>📊 SESSION ACTIVE</h2>
-                <div class="stat-row">
-                    <span class="stat-label">État:</span>
-                    <span class="stat-value" id="sessionStatus">
-                        <span class="status-dim">En attente de données SBE</span>
-                    </span>
-                </div>
-                <div class="stat-row">
-                    <span class="stat-label">Personne:</span>
-                    <span class="stat-value" id="sessionPerson">--</span>
-                </div>
-                <div class="stat-row">
-                    <span class="stat-label">Durée:</span>
-                    <span class="stat-value" id="sessionDuration">--</span>
-                </div>
-                <div class="stat-row">
-                    <span class="stat-label">Dernière vue:</span>
-                    <span class="stat-value" id="sessionLastSeen">--</span>
-                </div>
-                <div class="stat-row">
-                    <span class="stat-label">Timeout:</span>
-                    <span class="stat-value" id="sessionTimeout">--</span>
-                </div>
-            </div>
-
-            <!-- Position & Carte -->
-            <div class="panel">
-                <h2>📍 POSITION & CARTE</h2>
-                <canvas id="mapCanvas" width="300" height="300" style="border: 1px solid #334155; border-radius: 4px; background: #0f172a;"></canvas>
-                <div class="stat-row" style="margin-top: 10px;">
-                    <span class="stat-label">Position:</span>
-                    <span class="stat-value" id="posXYZ">--</span>
-                </div>
-                <div class="stat-row">
-                    <span class="stat-label">Distance:</span>
-                    <span class="stat-value" id="posDist">--</span>
-                </div>
-                <div class="stat-row">
-                    <span class="stat-label">Angle:</span>
-                    <span class="stat-value" id="posAngle">--</span>
-                </div>
-            </div>
-
-            <!-- Intent Pipeline -->
-            <div class="panel">
-                <h2>🎯 INTENT PIPELINE</h2>
-                <div class="intent-flow">
-                    <div>
-                        <div class="stat-label">Raw Intent</div>
-                        <div class="intent-box" id="rawIntent">---</div>
+            <div class="grid dashboard-grid">
+                <div class="dashboard-column">
+                    <!-- Système Qbo (Thermique + Batterie) -->
+                    <div class="panel qbo-system-panel">
+                        <h2>🌡️ SYSTÈME (Qbo)</h2>
+                        <div class="stat-row">
+                            <span class="stat-label">CPU:</span>
+                            <span class="stat-value">
+                                <span id="cpuTemp">--</span>°C
+                                <div class="progress-bar"><div class="progress-fill" id="cpuBar"></div></div>
+                            </span>
+                        </div>
+                        <div class="stat-row">
+                            <span class="stat-label">GPU:</span>
+                            <span class="stat-value">
+                                <span id="gpuTemp">--</span>°C
+                                <div class="progress-bar"><div class="progress-fill" id="gpuBar"></div></div>
+                            </span>
+                        </div>
+                        <div class="stat-row">
+                            <span class="stat-label">CPU Load:</span>
+                            <span class="stat-value"><span id="cpuPct">--</span>%</span>
+                        </div>
+                        <div class="stat-row">
+                            <span class="stat-label">RAM:</span>
+                            <span class="stat-value">
+                                <span id="ramPct">--</span>%
+                                <div class="progress-bar"><div class="progress-fill" id="ramBar"></div></div>
+                            </span>
+                        </div>
+                        <div class="stat-row">
+                            <span class="stat-label">Power:</span>
+                            <span class="stat-value"><span id="power">--</span> W</span>
+                        </div>
+                        <div class="stat-row">
+                            <span class="stat-label">🔋 Batterie:</span>
+                            <span class="stat-value">
+                                <span id="batteryV">--</span> V
+                            </span>
+                        </div>
+                        <div class="stat-row">
+                            <span class="stat-label">Charge:</span>
+                            <span class="stat-value" id="charging">--</span>
+                        </div>
+                        <div class="stat-row">
+                            <span class="stat-label">External Power:</span>
+                            <span class="stat-value" id="externalPower">--</span>
+                        </div>
+                        <div class="stat-row">
+                            <span class="stat-label">Power PC:</span>
+                            <span class="stat-value" id="powerPC">--</span>
+                        </div>
+                        <div class="stat-row">
+                            <span class="stat-label">Power Qboard:</span>
+                            <span class="stat-value" id="powerQboard">--</span>
+                        </div>
                     </div>
-                    <div class="intent-arrow">→</div>
-                    <div>
-                        <div class="stat-label">Filtered Intent</div>
-                        <div class="intent-box" id="filteredIntent">---</div>
+
+                    <!-- Système -->
+                    <div class="panel">
+                        <h2>⚙️ SYSTÈME (SBE optionnel)</h2>
+                        <div class="stat-row">
+                            <span class="stat-label">Mode:</span>
+                            <span class="stat-value" id="mode">--</span>
+                        </div>
+                        <div class="stat-row">
+                            <span class="stat-label">Profils (phase 3):</span>
+                            <span class="stat-value" id="profile">--</span>
+                        </div>
+                        <div class="stat-row">
+                            <span class="stat-label">Nœuds manquants:</span>
+                            <span class="stat-value" id="missing">--</span>
+                        </div>
                     </div>
-                    <div class="intent-arrow">→</div>
-                    <div>
-                        <div class="stat-label">Status</div>
-                        <div class="intent-box" id="intentStatus">---</div>
+
+                    <!-- WorldState -->
+                    <div class="panel">
+                        <h2>🌍 WORLD STATE</h2>
+                        <div class="stat-row">
+                            <span class="stat-label">Visage:</span>
+                            <span class="stat-value" id="face">--</span>
+                        </div>
+                        <div class="stat-row">
+                            <span class="stat-label">Personne:</span>
+                            <span class="stat-value" id="person">--</span>
+                        </div>
+                        <div class="stat-row">
+                            <span class="stat-label">Engagement:</span>
+                            <span class="stat-value">
+                                <span id="engagement">--</span>
+                                <div class="progress-bar"><div class="progress-fill" id="engagementBar"></div></div>
+                            </span>
+                        </div>
+                        <div class="stat-row">
+                            <span class="stat-label">Tracking:</span>
+                            <span class="stat-value" id="tracking">--</span>
+                        </div>
+                        <div class="stat-row">
+                            <span class="stat-label">Conversation:</span>
+                            <span class="stat-value" id="conversation">--</span>
+                        </div>
+                    </div>
+
+                    <!-- Session Active -->
+                    <div class="panel">
+                        <h2>📊 SESSION ACTIVE</h2>
+                        <div class="stat-row">
+                            <span class="stat-label">État:</span>
+                            <span class="stat-value" id="sessionStatus">
+                                <span class="status-dim">En attente de données SBE</span>
+                            </span>
+                        </div>
+                        <div class="stat-row">
+                            <span class="stat-label">Personne:</span>
+                            <span class="stat-value" id="sessionPerson">--</span>
+                        </div>
+                        <div class="stat-row">
+                            <span class="stat-label">Durée:</span>
+                            <span class="stat-value" id="sessionDuration">--</span>
+                        </div>
+                        <div class="stat-row">
+                            <span class="stat-label">Dernière vue:</span>
+                            <span class="stat-value" id="sessionLastSeen">--</span>
+                        </div>
+                        <div class="stat-row">
+                            <span class="stat-label">Timeout:</span>
+                            <span class="stat-value" id="sessionTimeout">--</span>
+                        </div>
+                    </div>
+
+                    <!-- Position & Carte -->
+                    <div class="panel">
+                        <h2>📍 POSITION & CARTE</h2>
+                        <canvas id="mapCanvas" width="300" height="300" style="border: 1px solid #334155; border-radius: 4px; background: #0f172a;"></canvas>
+                        <div class="stat-row" style="margin-top: 10px;">
+                            <span class="stat-label">Position:</span>
+                            <span class="stat-value" id="posXYZ">--</span>
+                        </div>
+                        <div class="stat-row">
+                            <span class="stat-label">Distance:</span>
+                            <span class="stat-value" id="posDist">--</span>
+                        </div>
+                        <div class="stat-row">
+                            <span class="stat-label">Angle:</span>
+                            <span class="stat-value" id="posAngle">--</span>
+                        </div>
+                    </div>
+
+                    <!-- Intent Pipeline -->
+                    <div class="panel">
+                        <h2>🎯 INTENT PIPELINE</h2>
+                        <div class="intent-flow">
+                            <div>
+                                <div class="stat-label">Raw Intent</div>
+                                <div class="intent-box" id="rawIntent">---</div>
+                            </div>
+                            <div class="intent-arrow">→</div>
+                            <div>
+                                <div class="stat-label">Filtered Intent</div>
+                                <div class="intent-box" id="filteredIntent">---</div>
+                            </div>
+                            <div class="intent-arrow">→</div>
+                            <div>
+                                <div class="stat-label">Status</div>
+                                <div class="intent-box" id="intentStatus">---</div>
+                            </div>
+                        </div>
+                        <div class="stat-row" style="margin-top: 15px;">
+                            <span class="stat-label">Raison:</span>
+                            <span class="stat-value" id="intentReason">--</span>
+                        </div>
                     </div>
                 </div>
-                <div class="stat-row" style="margin-top: 15px;">
-                    <span class="stat-label">Raison:</span>
-                    <span class="stat-value" id="intentReason">--</span>
+                <div class="dashboard-column">
+                    <!-- Diagnostics natifs -->
+                    <div class="panel diagnostic-panel">
+                        <h2>🔌 DIAGNOSTICS</h2>
+                        <p id="diagnosticNotice" class="diag-notice">En attente du serveur...</p>
+                        <div id="diagnosticPanels" class="diag-panels"></div>
+                    </div>
+
+                    <!-- Log (à droite, dynamique) -->
+                    <div class="panel">
+                        <h2>📋 LOG (14 derniers événements)</h2>
+                        <div style="margin-bottom: 10px;">
+                            <span class="stat-label">
+                                Events: <span id="eventCount">0</span> |
+                                Intents: <span id="intentCount">0</span> |
+                                Bloqués: <span id="blockedCount">0</span>
+                            </span>
+                        </div>
+                        <div class="log-container" id="logContainer">
+                            <div class="status-dim">En attente d'événements...</div>
+                        </div>
+                    </div>
+
                 </div>
-            </div>
             </div>
         </div>
         <!-- Fin onglet Dashboard -->
@@ -230,7 +235,7 @@
         <!-- ============================================ -->
         <div id="tab-actions" class="tab-content">
             <div class="actions-container">
-                <p class="phase-banner">Commandes bloquées par le serveur pendant la phase 2A.</p>
+                <p class="phase-banner">Commandes bloquées par le serveur pendant la phase 2B.</p>
                 
                 <!-- Tracking Actions -->
                 <div class="action-category">
@@ -492,6 +497,7 @@
 
     </div>
 
-    <script src="/static/dashboard.js?v=4"></script>
+    <script src="/static/diagnostic_panels.js?v=5"></script>
+    <script src="/static/dashboard.js?v=5"></script>
 </body>
 </html>

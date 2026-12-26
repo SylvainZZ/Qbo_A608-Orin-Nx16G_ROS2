@@ -47,6 +47,7 @@ function connect() {
     ws = new WebSocket(`${protocol}//${window.location.host}/ws`);
     ws.onopen = () => {
         document.getElementById('statusMsg').textContent = 'Connecté — lecture seule';
+        markDiagnosticsOffline('En attente d’un nouveau snapshot…');
     };
     ws.onmessage = event => {
         try {
@@ -62,9 +63,11 @@ function connect() {
     };
     ws.onerror = () => {
         document.getElementById('statusMsg').textContent = 'Erreur connexion';
+        markDiagnosticsOffline('Erreur de connexion — dernières données connues.');
     };
     ws.onclose = () => {
         document.getElementById('statusMsg').textContent = 'Déconnecté — dernières données affichées';
+        markDiagnosticsOffline('Déconnecté — derniers diagnostics connus, non actualisés.');
         reconnectTimeout = setTimeout(connect, 3000);
     };
 }
@@ -72,7 +75,7 @@ function connect() {
 // Even if a disabled button is re-enabled in browser developer tools,
 // the migrated frontend never sends a physical or behavioral command.
 function sendIntent() {
-    document.getElementById('statusMsg').textContent = 'Phase 2A : commandes désactivées';
+    document.getElementById('statusMsg').textContent = 'Phase 2B : commandes désactivées';
 }
 function sendCustomSpeech() { sendIntent(); }
 function sendCustomGreet() { sendIntent(); }
@@ -96,23 +99,24 @@ function updateDashboard(data) {
             'Non reçu';
 
     document.getElementById('batteryV').textContent = displayNumber(data.battery.voltage, 2);
-    // Voltage is not a state-of-charge percentage (LiFePO4).
-    updateBar('batteryBar', 0);
-    document.getElementById('runtime').textContent =
-        Number.isFinite(data.battery.runtime_min) && data.battery.runtime_min > 0 ?
-            `${data.battery.runtime_min.toFixed(0)} min` : '--';
+    // QBoard3 does not publish state of charge or runtime estimates.
+    const displayBool = value => value === true ? 'True' : value === false ? 'False' : '--';
     document.getElementById('charging').textContent = data.battery.charging ?? '--';
+    document.getElementById('externalPower').textContent = displayBool(data.battery.external_power);
+    document.getElementById('powerPC').textContent = displayBool(data.battery.power_pc);
+    document.getElementById('powerQboard').textContent = displayBool(data.battery.power_qboard);
 
     document.getElementById('cpuTemp').textContent = displayNumber(data.thermal.cpu_temp);
     updateBar('cpuBar', Number.isFinite(data.thermal.cpu_temp) ? data.thermal.cpu_temp / 80 : 0);
     document.getElementById('gpuTemp').textContent = displayNumber(data.thermal.gpu_temp);
     updateBar('gpuBar', Number.isFinite(data.thermal.gpu_temp) ? data.thermal.gpu_temp / 80 : 0);
+    document.getElementById('cpuPct').textContent = displayNumber(data.thermal.cpu_pct);
     document.getElementById('ramPct').textContent = displayNumber(data.thermal.ram_pct);
     updateBar('ramBar', Number.isFinite(data.thermal.ram_pct) ? data.thermal.ram_pct / 100 : 0);
     document.getElementById('power').textContent = displayNumber(data.thermal.power_w);
 
-    // Nœuds
-    updateNodesTable(data.nodes, data.diagnostics?.entries ?? []);
+    // Native diagnostic details, independent of SBE.
+    updateDiagnosticPanels(data.diagnostics);
 
     // Optional SBE observations, not a proof of SBE availability.
     if (data.world_received) {
@@ -156,65 +160,12 @@ function updateDashboard(data) {
     updateLog(data.log);
 }
 
-function updateBar(elementId, ratio, isBattery = false) {
+function updateBar(elementId, ratio) {
     const bar = document.getElementById(elementId);
     const percent = Math.max(0, Math.min(100, ratio * 100));
     bar.style.width = percent + '%';
 
-    let color;
-    if (isBattery) {
-        color = percent < 20 ? '#ef4444' : percent < 40 ? '#eab308' : '#22c55e';
-    } else {
-        color = percent >= 85 ? '#ef4444' : percent >= 65 ? '#eab308' : '#22c55e';
-    }
-    bar.style.background = color;
-}
-
-function updateNodesTable(nodes, entries = []) {
-    const knownNodes = {
-        "System": "qbo_arduqbo principal",
-        "Qboard_1": "base + capteurs",
-        "Qboard_3": "batterie",
-        "Qboard_4": "IMU",
-        "Qboard_5": "nez + bouche",
-        "LCD": "ecran LCD",
-        "qbo_dynamixel": "head_pan / head_tilt",
-        "orin-nx-16g": "Orin NX (diag syst.)",
-        "qbo_vision": "face_tracker"
-    };
-
-    // Summary of received task diagnostics, not a proof of availability.
-    const allNodes = new Map(Object.entries(knownNodes));
-    for (const hw of Object.keys(nodes)) {
-        if (!allNodes.has(hw)) allNodes.set(hw, 'découvert dynamiquement');
-    }
-    const labels = {
-        0: ['OK', 'status-ok'],
-        1: ['WARN', 'status-warning'],
-        2: ['ERROR', 'status-error'],
-        3: ['STALE', 'status-dim'],
-        null: ['INVALIDE', 'status-dim']
-    };
-    let html = '';
-    for (const [hw, desc] of allNodes) {
-        const [label, cls] = Object.hasOwn(nodes, hw) ?
-            (labels[nodes[hw]] || ['INVALIDE', 'status-dim']) :
-            ['Non reçu', 'status-dim'];
-        const tasks = entries.filter(entry => entry.hardware_id === hw);
-        const stale = tasks.filter(entry => entry.state === 'STALE').length;
-        const invalid = tasks.filter(entry => entry.state === 'INVALID').length;
-        const details = [
-            desc,
-            stale ? stale + ' périmé(s) / STALE' : '',
-            invalid ? invalid + ' invalide(s)' : ''
-        ].filter(Boolean).join(' — ');
-        html += `<tr>
-            <td>${escapeHtml(hw)}</td>
-            <td><span class="${cls}">${label}</span></td>
-            <td class="status-dim">${escapeHtml(details)}</td>
-        </tr>`;
-    }
-    document.getElementById('nodesTable').innerHTML = html;
+    bar.style.background = percent >= 85 ? '#ef4444' : percent >= 65 ? '#eab308' : '#22c55e';
 }
 
 function updateLog(logEntries) {

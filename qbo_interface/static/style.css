@@ -393,10 +393,6 @@ header {
     border: 1px solid #334155;
 }
 
-.panel-tall {
-    grid-row: span 3;
-}
-
 .panel h2 {
     color: #60a5fa;
     margin-bottom: 15px;
@@ -442,24 +438,6 @@ header {
 .status-warning { color: #eab308; }
 .status-error { color: #ef4444; }
 .status-dim { color: #64748b; }
-
-.nodes-table {
-    width: 100%;
-    border-collapse: collapse;
-    margin-top: 10px;
-}
-
-.nodes-table th,
-.nodes-table td {
-    padding: 8px;
-    text-align: left;
-    border-bottom: 1px solid #334155;
-}
-
-.nodes-table th {
-    color: #94a3b8;
-    font-size: 0.9em;
-}
 
 .full-width {
     grid-column: 1 / -1;
@@ -528,4 +506,194 @@ header {
     cursor: not-allowed;
     transform: none;
     box-shadow: none;
+}
+
+/* Phase 2B — native diagnostic disclosure panels */
+.dashboard-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+}
+.dashboard-column {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    min-width: 0;
+}
+.panel {
+    min-width: 0;
+}
+.diag-notice {
+    color: #b7c5d8;
+    font-size: .82em;
+    line-height: 1.5;
+    margin: -4px 0 12px;
+}
+.diag-panels {
+    display: grid;
+    gap: 12px;
+}
+.diag-offline {
+    opacity: .7;
+}
+.diag-family {
+    border: 1px solid #3b4b64;
+    border-radius: 6px;
+    background: #172235;
+    min-width: 0;
+}
+.diag-family > summary,
+.diag-controller > summary {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 11px 10px;
+    cursor: pointer;
+    list-style: none;
+    min-width: 0;
+}
+.diag-family > summary::-webkit-details-marker,
+.diag-controller > summary::-webkit-details-marker {
+    display: none;
+}
+.diag-family > summary::before,
+.diag-controller > summary::before {
+    content: '›';
+    flex-shrink: 0;
+    font-size: 1.15em;
+    font-weight: bold;
+    color: #94a3b8;
+    transition: transform .12s;
+}
+.diag-family[open] > summary::before,
+.diag-controller[open] > summary::before {
+    transform: rotate(90deg);
+}
+.diag-family > summary:focus-visible,
+.diag-controller > summary:focus-visible {
+    outline: 2px solid #60a5fa;
+    outline-offset: -2px;
+    border-radius: 4px;
+}
+.diag-family > summary:hover,
+.diag-controller > summary:hover {
+    background: #26364c;
+}
+.diag-title {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.diag-family > summary .diag-title {
+    color: #79b4ff;
+    font-size: .88em;
+    font-weight: bold;
+}
+.diag-controller > summary {
+    font-size: .85em;
+}
+.diag-family > .diag-body {
+    padding: 0 9px 9px;
+}
+.diag-controller {
+    background: #1e293b;
+    border-top: 1px solid #334155;
+    min-width: 0;
+}
+.diag-controller > .diag-body {
+    padding: 0 8px 8px;
+}
+.diag-badges {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 4px;
+    max-width: 58%;
+    flex-shrink: 0;
+}
+.diag-pill {
+    display: inline-block;
+    border-radius: 4px;
+    padding: 3px 6px;
+    font-size: 11px;
+    font-weight: bold;
+    line-height: 1.25;
+    white-space: nowrap;
+}
+.diag-ok { background: #133b30; color: #86efac; }
+.diag-warn { background: #49371a; color: #fde68a; }
+.diag-error { background: #4c2630; color: #fca5a5; }
+.diag-stale { background: #3a4351; color: #e2e8f0; }
+.diag-invalid { background: #42334d; color: #e9c2ff; }
+.diag-missing { background: #273448; color: #b9c9de; }
+.diag-task {
+    background: #111c2c;
+    padding: 10px;
+    border-radius: 4px;
+    margin: 0 0 8px;
+    overflow-wrap: anywhere;
+}
+.diag-task:last-child { margin-bottom: 0; }
+.diag-task-heading {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: .85em;
+    color: #e0e9f4;
+}
+.diag-task-heading strong {
+    min-width: 0;
+}
+.diag-meta {
+    color: #a7b9d1;
+    font-size: .78em;
+    line-height: 1.5;
+    margin-top: 5px;
+}
+.diag-message {
+    color: #e0e9f4;
+    font-size: .84em;
+    margin: 8px 0;
+    white-space: pre-wrap;
+}
+.diag-values {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+    font-size: .8em;
+}
+.diag-values th,
+.diag-values td {
+    border-top: 1px solid #293950;
+    text-align: left;
+    vertical-align: top;
+    padding: 6px 3px;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+.diag-values th {
+    width: 46%;
+    color: #a7b9d1;
+    font-weight: normal;
+}
+@media (max-width: 1200px) {
+    .dashboard-grid { grid-template-columns: minmax(0, 1fr); }
+    .dashboard-column { display: contents; }
+    .dashboard-grid .panel { order: 2; }
+    .dashboard-grid .qbo-system-panel { order: 0; }
+    .dashboard-grid .diagnostic-panel { order: 1; }
+}
+@media (max-width: 650px) {
+    body { padding: 10px; }
+    header { min-height: 150px; }
+    .tabs { flex-wrap: wrap; }
+    .status-msg { flex-basis: 100%; }
+    .panel { padding: 14px; }
+    .stat-row { gap: 8px; }
+    .stat-value { text-align: right; overflow-wrap: anywhere; min-width: 0; }
+    .progress-bar { width: 65px; }
+    .intent-flow { flex-wrap: wrap; }
+    #mapCanvas { max-width: 100%; height: auto; }
+    .diag-badges { max-width: 58%; }
+    .diag-family > summary, .diag-controller > summary { padding: 9px 6px; gap: 5px; }
 }

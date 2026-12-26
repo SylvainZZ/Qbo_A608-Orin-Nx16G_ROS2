@@ -435,3 +435,84 @@ Les diagnostics des véritables contrôleurs et leur cadence restent à
 qualifier séparément ; aucune action physique ni profil lancé.
 Phase 2B (panneaux repliables et présentation des données techniques)
 approuvée par l'opérateur.
+
+
+## 2B — Panneaux repliables et données techniques
+
+Base b5c99c8 : qualification 2A clôturée. Opérateur valide le principe
+des panneaux repliables et propose un essai avec manager puis MINIMAL.
+Pas de modification de node ROS, cache, protocole WebSocket, launch,
+configuration, dépendance, autres packages ou services systemd.
+
+### Réalisation
+
+- Nouveau static/diagnostic_panels.js : familles visuelles et tâches
+  connues selon les contrats des producteurs. Les identifiants et noms
+  exacts reçus restent exposés dans les détails. Les contrôleurs partagés
+  (Qboard_1/Qboard_5/Dynamixel/Jetson) affichent toutes leurs tâches et
+  leurs états sans recalculer la sévérité ; compte par état, y compris
+  tâches attendues non reçues. Le nom natif qbo_listen est utilisé pour
+  la famille audio même si son hardware_id PulseAudio varie. AIML
+  accepte les deux noms de tâche existants ; les diagnostics sans
+  hardware_id et les producteurs inconnus restent visibles.
+- Familles et contrôleurs repliables (details/summary natifs, familles
+  ouvertes et contrôleurs fermés au départ), noeuds DOM stables à 1 Hz ;
+  état des replis conservé lors des snapshots et reconnexions, pas de
+  commande réseau lors d'un clic. Les contenus ROS non fiables sont
+  échappés. Les détails ouverts montrent niveau natif et effectif,
+  âge, cause de STALE, message, paires clé/valeur sans fusion. Les
+  valeurs périmées restent consultables comme dernier diagnostic,
+  mais les mesures courantes restent null dans la carte technique.
+- Le catalogue n'est ni une liste des profils ni une preuve de la
+  disponibilité d'une capacité : une tâche non reçue n'est pas
+  déclarée arrêtée. Un flag Disabled réellement publié est visible
+  dans les valeurs System, sans interprétation anticipée. Le manager
+  et ses profils restent dans AUTRES DIAGNOSTICS (2C à venir).
+- Carte technique en tête de la colonne gauche, piles gauche/droite
+  indépendantes pour éviter de redimensionner les autres panneaux au
+  dépliage. Ajout des indicateurs CPU Load, External Power, Power PC,
+  Power Qboard ; suppression de la jauge batterie sans SoC publié
+  et du Runtime non publié. Style historique, bandeau, assets,
+  onglets et commandes désactivées préservés. En cas de coupure
+  WebSocket, les données conservées sont signalées non actualisées.
+  Reconnexion et sérialisation identiques à la phase précédente.
+- Nouveau probe_phase2b.py, exclusivement récepteur HTTP/WebSocket :
+  8 contrôles, dont inventaire natif et fraîcheur de réception
+  du manager et des 4 producteurs principaux du profil MINIMAL.
+  Ne lance rien, n'importe pas ROS, n'envoie aucun message WebSocket,
+  n'interprète pas WARN/ERROR comme une réussite matérielle. Utiliser
+  le domaine ROS habituel sur Qbo, sans probe synthétique durant
+  un profil. Le protocole suit le README de qbo_bringup ; MINIMAL
+  peut recentrer la tête, conditions physiques explicites et STOP
+  par le manager avant arrêt des launchs.
+
+### Vérifications hors robot
+
+- 34/34 tests Python : 31 précédemment qualifiés hors ROS + 3 nouveaux
+  contrôles du probe 2B sur transport HTTP/WS réel et données synthétiques.
+  Couverture complète avec WARN (8/8), producteur manquant (7/8 attendu,
+  code 1), contrat invalide refusé.
+- 9/9 tests JavaScript (DOM/WebSocket simulés) : détails natifs, données
+  non reçues et inconnues, sécurité des textes, conservation des replis,
+  différenciation STALE, affichage batterie et CPU et reconnexion.
+- Analyse syntaxique HTML (identifiants uniques, deux colonnes,
+  ordre de chargement), Python, JavaScript ; installation locale
+  sans réseau : diagnostic_panels.js installé dans le share ament.
+- Probes 1 et 2A 18/18 et 13/13, via substituts ROS locaux et transport
+  réseau réel, uniquement pour non-régression hors robot. Pas de nouveau
+  test Humble à ce stade. Le navigateur Chromium local a un wrapper
+  sans exécutable utilisable ; aucun rendu réel ni contrôle visuel
+  sur navigateur n'est revendiqué. La qualification des replis,
+  de la console et du rendu est à faire dans le navigateur opérateur.
+
+### Qualification matérielle et visuelle (en attente)
+
+Suivre la procédure README : serveur seul dans le domaine habituel et
+probe 1 (18/18), manager IDLE, puis MINIMAL explicitement autorisé et
+robot sur support, probe 2B (8/8 pour la couverture des sources).
+Récupérer logs, état STATUS, captures et observations de l'opérateur.
+Après STOP, vérifier l'expiration des diagnostics matériels, sans
+interpréter un profil arrêté avant 2C. Aucun autre profil ni SBE
+lancé et aucune commande physique dans l'interface. Arrêt du manager
+et de l'interface, absence de processus résiduels. Ne pas déduire la
+santé matérielle du seul succès du probe.
