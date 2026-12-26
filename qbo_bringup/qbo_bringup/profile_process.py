@@ -29,7 +29,9 @@ class ProfileProcess:
         self._pgid = None
 
     def _command(self):
-        return ['ros2', 'launch', self.launch_file_path]
+        # We signal the isolated launch leader, not the terminal's foreground
+        # group. In noninteractive mode ROS launch forwards SIGINT to its nodes.
+        return ['ros2', 'launch', '--noninteractive', self.launch_file_path]
 
     def _group_alive(self):
         # poll() reaps our direct child. Remember the group even if its

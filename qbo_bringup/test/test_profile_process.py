@@ -29,6 +29,12 @@ class FixtureProcess(ProfileProcess):
 
 
 class ProcessTests(unittest.TestCase):
+    def test_ros_launch_command_is_noninteractive(self):
+        proc = ProfileProcess('TEST', '/tmp/fixture.launch.py', Mock())
+        self.assertEqual(proc._command(), [
+            'ros2', 'launch', '--noninteractive', '/tmp/fixture.launch.py',
+        ])
+
     def make_process(self, source):
         proc = FixtureProcess(source)
         self.addCleanup(proc.stop)
