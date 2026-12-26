@@ -2,15 +2,20 @@
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
   <name>qbo_interface</name>
-  <version>0.1.1</version>
-  <description>
-    Reserved package for Qbo's independent human-machine interface and
-    technical supervision. The operational dashboard remains in qbo_social
-    until its migration is qualified.
-  </description>
+  <version>0.2.0</version>
+  <description>Independent web interface and technical supervision for Qbo.</description>
   <maintainer email="sylvain-zwolinski@orange.fr">qbo_ros2</maintainer>
   <author email="sylvain-zwolinski@orange.fr">zwolinski</author>
   <license>BSD-3-Clause</license>
+
+  <buildtool_depend>ament_python</buildtool_depend>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>ament_index_python</exec_depend>
+  <exec_depend>diagnostic_msgs</exec_depend>
+  <exec_depend>qbo_msgs</exec_depend>
+  <exec_depend>python3-aiohttp</exec_depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
 
   <test_depend>ament_copyright</test_depend>
   <test_depend>ament_flake8</test_depend>
