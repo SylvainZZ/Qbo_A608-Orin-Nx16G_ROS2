@@ -1,8 +1,8 @@
 # Audit et fiabilisation de qbo_bringup
 
-- Statut : **phase 3A — supervision des processus validée sur Qbo (essais techniques à vide) — phase 3B à venir**
-- Date de référence : 25 décembre 2026
-- Version du document : 0.4.1
+- Statut : **phase 3B.1 — unicité du manager et protection des commandes, validation sur Qbo en attente**
+- Date de référence : 26 décembre 2026
+- Version du document : 0.5.0
 - Version initiale du package : 0.1.1
 - Branche de travail : `feat/bringup-reliability`
 - Référence Git initiale : [39f56a4](https://github.com/SylvainZZ/Qbo_A608-Orin-Nx16G_ROS2/commit/39f56a4bceb9ffb8541de94081afe5681e76e543) — merge ReSpeaker V0.2.2.
@@ -421,6 +421,87 @@ Les listes active_nodes et failed_nodes sont vides dans les trois réponses de s
 
 **Décision : phase 3A validée sur Qbo dans son périmètre technique.** Les tests de processus réels Linux sont exécutés avec des fixtures Python, et les essais ROS sont réalisés à vide. Cela ne qualifie pas encore l'arrêt des contrôleurs matériels, la disponibilité effective des périphériques, ni la récupération des descendants ayant changé de groupe/session. Les limites de la section 3A restent ouvertes. Phase 3B reportée à la prochaine séance conformément à la décision de l'opérateur ; aucune modification fonctionnelle 3B dans le commit de clôture.
 
+## 6.4 Phase 3B — Unicité, dépendances et états
+
+### Décisions d'architecture approuvées par l'opérateur (26 décembre 2026)
+
+1. Verrou local Linux flock, acquis avant création du node, pour une seule instance du manager sous le compte Qbo.
+2. Conserver les dépendances techniques actuelles : tous les profils disponibles autres que MINIMAL exigent MINIMAL. NAVIGATION reste désactivé. Les dépendances conversationnelles additionnelles du SBE (VOICE_OUTPUT avant CONVERSATION_ENGINE, VOICE_OUTPUT et CONVERSATION_ENGINE avant VOICE_INPUT) ne sont pas imposées au bringup.
+3. Refuser un STOP de prérequis tant qu'un dépendant est suivi, y compris ERROR non nettoyé ; pas d'arrêt en cascade sur une demande volontaire.
+4. Appliquer les mêmes protections à RESTART et vérifier prérequis et launch avant tout STOP.
+5. En cas de perte inattendue d'un processus de lancement indispensable : arrêt contrôlé des dépendants, pas d'arrêt sur un simple diagnostic WARNING ou une déconnexion USB dont le contrôleur assure la reprise.
+6. Reprise explicite après ERROR par RESTART (ou STOP réussi puis START), aucun redémarrage automatique interne.
+7. Corriger la publication des profils RUNNING et distinguer profils suivis et erreurs, sans modifier les messages ROS ni les scripts SBE.
+8. Ne modifier aucun autre package, ni systemd ; conserver les interfaces.
+
+Les décisions 5–7 seront implémentées en 3B.2 après validation de 3B.1. Raison : l'adapter diagnostics du SBE consomme active_profiles et system_mode_manager les considère RUNNING ; aujourd'hui les entrées ERROR conservées font encore partie de cette liste. Le watchdog SBE pouvant demander START, la correction des diagnostics et le refus de START sur ERROR doivent être traités ensemble. En 3B.1, le START de reprise d'un profil ERROR sans dépendant reste inchangé (phase 3A).
+
+### Phase 3B.1 — Modifications
+
+- Module `manager_lock.py` (bibliothèque standard, Linux). Verrou non bloquant sur `~/.local/state/qbo_bringup/manager.lock`. Le descripteur est non héritable après exec ; le verrou est tenu avant rclpy.init et jusqu'à la fin du nettoyage. En cas d'occupation ou d'impossibilité d'ouvrir/verrouiller le fichier, le processus refuse de démarrer et sort avec le code 1. Le fichier n'est jamais supprimé par le manager : ne pas le supprimer manuellement pendant son exécution.
+- Portée : même compte Linux et même répertoire HOME sur Qbo, quel que soit ROS_DOMAIN_ID ; systemd futur devra utiliser le même compte et le même chemin. Ce n'est pas un verrou distribué, ni une protection contre les launches de contrôleurs directs. Si le manager est tué ou quitte après nettoyage incomplet, le verrou est libéré, mais les éventuels processus résiduels ne sont pas automatiquement supprimés. Qualification encore ouverte (3C et intégration système).
+- Fonctions communes de recherche des prérequis manquants et des dépendants suivis (directs ou indirects). Tout dépendant suivi est conservativement bloquant, y compris état ERROR ou STOPPED encore enregistré. Une simple absence de leader ne prouve pas le nettoyage. Un STOP réussi du dépendant retire l'entrée.
+- STOP et RESTART d'un prérequis avec dépendants suivis refusés avant tout appel à stop ou Popen ; message avec les profils bloquants et état actuel du profil demandé (STOPPED si absent). START d'un prérequis à récupérer avec dépendants encore suivis est aussi refusé, pour éviter de remplacer son processus.
+- RESTART vérifie les dépendances RUNNING et le fichier launch installé avant tout arrêt ; START les revérifie après le STOP réussi, puisqu'ils peuvent changer pendant l'arrêt. Un refus préalable conserve l'état du profil demandé, contrairement au code de réponse ERROR historique de START sans prérequis. Une demande directe NAVIGATION START/RESTART reste désactivée.
+- Arrêt global du manager inchangé (dépendants puis MINIMAL, vérification des résultats). Aucun nouveau mouvement, aucun lancement automatique, aucune évolution de diagnostic à cette étape.
+
+### Vérifications hors robot
+
+Syntaxe des fichiers Python vérifiée. 30 tests ciblés réussis :
+- 7 tests réels de processus Python Linux (non-régression 3A), 3,902 s ;
+- 5 tests de verrou Linux, 0,092 s : concurrence entre processus, reprise après libération normale et terminaison forcée de la fixture, échec d'ouverture, chemin stable, libération sur exception ;
+- 18 tests de politique manager (5 historiques + 13 nouveaux), 0,054 s, avec processus factices et types ROS simulés : protection dans tous les états suivis, refus sans STOP/Popen, reprise après nettoyage, contrôle préalable et revérification des dépendances, fichier manquant, NAVIGATION désactivé, refus du démarrage avant rclpy.init.
+Le test d'arrêt global imprime volontairement une erreur de nettoyage de VISION et le test de verrou occupé affiche une erreur volontaire. Aucun ROS launch matériel exécuté. Résultats sur Qbo en attente.
+
+### Protocole 3B.1 sur Qbo (sans profil matériel)
+
+Conditions initiales : robot au repos, systemd désactivé, aucun SBE, manager ou contrôleur actif, actionneurs en configuration sûre. Ne jamais lancer START MINIMAL ni un profil réel pour ces essais.
+
+```bash
+cd ~/qbo_ws/src
+git branch --show-current
+git pull --ff-only
+git log -1 --oneline
+cd ~/qbo_ws
+colcon build --packages-select qbo_bringup
+source install/setup.bash
+ros2 node list --no-daemon
+cd ~/qbo_ws/src/qbo_bringup/test
+python3 -m unittest -v test_profile_process test_manager_process_policy test_manager_lock 2>&1 | tee ~/qbo_phase3b1_tests.log
+echo "Code tests : ${PIPESTATUS[0]}"
+```
+
+Attendu : compilation classique sans erreur, aucun node initial, 30 tests OK et code 0. Les deux messages ERROR injectés, lock busy et Profile cleanup incomplete: ['VISION'], sont attendus. Les tests de terminaison forcée tuent uniquement leurs propres processus Python de test, jamais le manager réel.
+
+Terminal 1 : `source ~/qbo_ws/install/setup.bash`, puis `ros2 launch qbo_bringup qbo_startup.launch.py`. Terminal 2 : sourcer install/setup.bash, vérifier node unique et état IDLE, puis :
+```bash
+timeout 8s ros2 run qbo_bringup qbo_bringup_manager
+echo "Code deuxième manager : $?"
+ros2 node list --no-daemon
+ros2 service list --no-daemon | grep /qbo_bringup/manage_profile
+timeout 7s ros2 topic echo /diagnostics
+```
+Attendu : refus explicite already running, code 1 (124 serait un échec du test), aucun deuxième node ou service, manager initial seul IDLE. En cas d'échec du verrou, arrêter les lancements et ne pas activer de profil.
+
+Sans profil actif, contrôler les réponses suivantes :
+```bash
+ros2 service call /qbo_bringup/manage_profile qbo_msgs/srv/ManageProfile "{profile_name: 'MINIMAL', action: 'STATUS'}"
+ros2 service call /qbo_bringup/manage_profile qbo_msgs/srv/ManageProfile "{profile_name: 'VISION', action: 'START'}"
+ros2 service call /qbo_bringup/manage_profile qbo_msgs/srv/ManageProfile "{profile_name: 'VISION', action: 'RESTART'}"
+ros2 service call /qbo_bringup/manage_profile qbo_msgs/srv/ManageProfile "{profile_name: 'NAVIGATION', action: 'RESTART'}"
+```
+Attendu : MINIMAL STATUS success=true état 0 ; VISION START success=false état 4 (historique), VISION RESTART success=false état 0 (profil réellement STOPPED et prérequis manquant), NAVIGATION RESTART success=false état 0. Si une activation inattendue réussit, arrêter l'essai. Le manager reste seul avec zéro profil.
+
+Arrêter le terminal 1 (Ctrl+C), contrôler les trois recherches de résidus, puis relancer le manager par `ros2 run qbo_bringup qbo_bringup_manager`. Attendu : lancement possible malgré le fichier de verrou existant, service disponible, node unique, IDLE. Arrêter normalement et vérifier à nouveau pgrep, graphe et service. Ne pas supprimer manager.lock.
+
+- [ ] Compilation ciblée classique réussie.
+- [ ] 30 tests sur Jetson réussis.
+- [ ] Second manager refusé, premier toujours seul et IDLE.
+- [ ] Refus de profils et préconditions de RESTART conformes.
+- [ ] Libération du verrou après arrêt et nouveau lancement possible, aucun résidu.
+- [ ] Aucun profil matériel activé.
+- [ ] Validation de 3B.1 avant 3B.2.
+
 ## 7. Qualification finale prévisionnelle (non réalisée)
 
 Pour chaque essai : objectif, état initial, conditions de sécurité, commandes exactes, critères attendus, journaux, analyse et décision. Définir les seuils et délais au fil du développement, en fonction des mesures réelles.
@@ -448,5 +529,6 @@ Pour chaque essai : objectif, état initial, conditions de sécurité, commandes
 | 2026-12-25 | 2B | Retrait SMACH (ef16be6), compilation classique de 2 packages, aucun résidu détecté, manager autonome et arrêt au repos validés |
 | 2026-12-25 | 2C | Consolidation du point d'entrée et des dépendances (9e4e157), refus et arrêt au repos validés sur Qbo |
 | 2026-12-25 | 3A | Supervision Linux (7c6414f), 12/12 tests sur Qbo en 4,033 s ; non-régression ROS à vide et absence de résidus validées |
+| 2026-12-26 | 3B.1 | Décisions 3B approuvées ; verrou et commandes protégées ; 30 tests locaux OK, qualification Jetson en attente |
 
 Les fichiers README, Systemd_setup et la documentation de tests seront consolidés progressivement en s'appuyant sur les étapes réellement validées. Le journal des évolutions est provisoirement centralisé ici afin de ne pas créer de documents redondants avant que l'architecture soit stabilisée.

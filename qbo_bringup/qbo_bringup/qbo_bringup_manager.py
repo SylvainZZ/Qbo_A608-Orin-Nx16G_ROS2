@@ -29,11 +29,13 @@ Usage:
 """
 
 import os
+import sys
 from typing import Dict
 
 import rclpy
 from rclpy.node import Node
 from rclpy.executors import ExternalShutdownException
+from .manager_lock import ManagerLockError, manager_lock
 from .profile_process import (
     ProfileProcess, STATE_STOPPED, STATE_STARTING, STATE_RUNNING,
     STATE_STOPPING, STATE_ERROR,
@@ -79,6 +81,39 @@ DISABLED_PROFILES = {
 AVAILABLE_PROFILES = tuple(
     name for name in PROFILE_LAUNCH_FILES if name not in DISABLED_PROFILES
 )
+
+def missing_dependencies(profile, profiles):
+    """Return prerequisites not tracked in the RUNNING state."""
+    return [
+        dep for dep in PROFILE_DEPENDENCIES.get(profile, [])
+        if dep not in profiles or profiles[dep].get_state() != STATE_RUNNING
+    ]
+
+
+def tracked_dependents(profile, profiles):
+    """Return tracked direct or indirect dependents, including ERROR.
+
+    A retained entry cannot be assumed clean, even if its launch has died.
+    """
+    required = {profile}
+    while True:
+        expanded = required | {
+            name for name, deps in PROFILE_DEPENDENCIES.items()
+            if required.intersection(deps)
+        }
+        if expanded == required:
+            break
+        required = expanded
+    return [name for name in profiles if name != profile and name in required]
+
+
+def launch_path_for(profile, launch_dir):
+    """Resolve the installed launch file or return None."""
+    if not launch_dir:
+        return None
+    path = os.path.join(launch_dir, PROFILE_LAUNCH_FILES[profile])
+    return path if os.path.isfile(path) else None
+
 
 # =============================================================================
 # BRINGUP MANAGER NODE
@@ -245,14 +280,7 @@ class QboBringupManager(Node):
                 response.profile_state = STATE_RUNNING
                 return response
 
-        # ===== VÉRIFICATION DES DÉPENDANCES =====
-        required_deps = PROFILE_DEPENDENCIES.get(profile, [])
-        missing_deps = []
-
-        for dep in required_deps:
-            proc = self.active_profiles.get(dep)
-            if proc is None or proc.get_state() != STATE_RUNNING:
-                missing_deps.append(dep)
+        missing_deps = missing_dependencies(profile, self.active_profiles)
 
         if missing_deps:
             response.success = False
@@ -262,16 +290,17 @@ class QboBringupManager(Node):
             self.get_logger().error(response.message)
             return response
 
-        # Résoudre le chemin du launch file
-        launch_file = PROFILE_LAUNCH_FILES[profile]
-        launch_path = os.path.join(self.launch_dir, launch_file) if self.launch_dir else launch_file
-
-        if not self.launch_dir or not os.path.isfile(launch_path):
+        launch_path = launch_path_for(profile, self.launch_dir)
+        if launch_path is None:
             response.success = False
-            response.message = f"Launch file not found: {launch_path}"
+            response.message = f"Launch file not found: {PROFILE_LAUNCH_FILES[profile]}"
             response.active_nodes = list(self.active_profiles.keys())
             response.profile_state = STATE_ERROR
             self.get_logger().error(response.message)
+            return response
+
+        # Refuse recovery of a prerequisite while dependents are still tracked.
+        if self._refuse_if_dependents(profile, "START", response):
             return response
 
         # Ne jamais remplacer une instance en erreur avant son nettoyage.
@@ -301,7 +330,9 @@ class QboBringupManager(Node):
         return response
 
     def _handle_stop(self, profile: str, response):
-        """Arrête un profil."""
+        """Arrête un profil, sans arrêter implicitement ses dépendants."""
+        if self._refuse_if_dependents(profile, "STOP", response):
+            return response
         if profile not in self.active_profiles:
             response.success = False
             response.message = f"Profile {profile} is not running"
@@ -327,20 +358,54 @@ class QboBringupManager(Node):
         return response
 
     def _handle_restart(self, profile: str, response):
-        """Redémarre un profil."""
-        # Arrêter si actif
+        """Vérifie les préconditions avant tout arrêt."""
+        if self._refuse_if_dependents(profile, "RESTART", response):
+            return response
+
+        missing = missing_dependencies(profile, self.active_profiles)
+        if missing:
+            return self._refuse_operation(
+                profile, response,
+                f"Cannot restart {profile}: missing required dependencies: {missing}. Start them first."
+            )
+
+        if launch_path_for(profile, self.launch_dir) is None:
+            return self._refuse_operation(
+                profile, response,
+                f"Cannot restart {profile}: launch file not found: {PROFILE_LAUNCH_FILES[profile]}"
+            )
+
         if profile in self.active_profiles:
-            stop_resp = ManageProfile.Response()
-            self._handle_stop(profile, stop_resp)
+            stop_resp = self._handle_stop(profile, response)
             if not stop_resp.success:
                 return stop_resp
-
-        # Démarrer
+        # Recheck dependencies and file in START in case they changed during STOP.
         return self._handle_start(profile, response)
 
     # =========================================================================
     # HELPERS
     # =========================================================================
+
+    def _refuse_operation(self, profile, response, message):
+        """Refuse an operation without changing the tracked profile state."""
+        proc = self.active_profiles.get(profile)
+        response.success = False
+        response.message = message
+        response.active_nodes = list(self.active_profiles.keys())
+        response.profile_state = proc.get_state() if proc is not None else STATE_STOPPED
+        self.get_logger().warn(message)
+        return response
+
+    def _refuse_if_dependents(self, profile, action, response):
+        dependents = tracked_dependents(profile, self.active_profiles)
+        if not dependents:
+            return False
+        self._refuse_operation(
+            profile, response,
+            f"Cannot {action.lower()} {profile}: tracked dependent profiles: {dependents}. "
+            "Stop them first."
+        )
+        return True
 
     def _state_name(self, state: int) -> str:
         """Convertit un code d'état en nom lisible."""
@@ -466,7 +531,7 @@ class QboBringupManager(Node):
 # MAIN
 # =============================================================================
 
-def main(args=None):
+def _run_manager(args=None):
     rclpy.init(args=args)
     node = QboBringupManager()
 
@@ -483,6 +548,16 @@ def main(args=None):
                 rclpy.shutdown()
         if not clean:
             raise SystemExit(1)
+
+
+def main(args=None):
+    # Acquire before rclpy.init / Node creation; release after all cleanup.
+    try:
+        with manager_lock():
+            _run_manager(args)
+    except ManagerLockError as exc:
+        print(f"[ERROR] {exc}", file=sys.stderr, flush=True)
+        raise SystemExit(1) from None
 
 
 if __name__ == '__main__':
