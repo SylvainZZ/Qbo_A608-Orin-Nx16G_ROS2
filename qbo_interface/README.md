@@ -1,8 +1,9 @@
 # qbo_interface — Interface homme-machine Qbo
 
 Version package **0.2.0** — phase 1 validée sur Qbo le 2026-12-26 ;
-phase 2A (diagnostics natifs en lecture seule) implémentée, qualification ROS
-sur Qbo en attente. La version d'installation reste 0.2.0 pendant cette
+phase 2A : réception ROS réelle de diagnostics synthétiques qualifiée sur
+Qbo (13/13, code 0, le 2026-12-26). Arrêt final à consigner et essais
+avec les contrôleurs réels à qualifier séparément. La version d'installation reste 0.2.0 pendant cette
 itération ; suivre le commit Git.
 
 La base est le commit `6aa3a66` de `main`, après intégration du Bringup.
@@ -184,22 +185,45 @@ echo "Code retour : ${PIPESTATUS[0]}"
 ```
 
 Le graphe doit contenir seulement /qbo_interface_web et le premier probe
-doit obtenir 18/18, code 0. Uniquement dans ces conditions :
+doit obtenir 18/18 sur un **serveur fraîchement lancé** (cache vide),
+code 0. Exécuter ensuite le probe 2A une seule fois dans cette session :
 
 ```bash
 ROS_DOMAIN_ID=77 ROS_LOCALHOST_ONLY=1 python3 scripts/probe_phase2a.py 2>&1 | tee /tmp/qbo_interface_phase2a_probe.log
 echo "Code retour : ${PIPESTATUS[0]}"
 ```
 
-Attendu : 13/13, code 0. Aucune valeur de ce test n'est une mesure réelle
-du robot. Observer le Dashboard si souhaité ; après la fin des publications
-les diagnostics synthétiques deviennent STALE puis les mesures null.
-Arrêter le launch avec Ctrl+C et vérifier l'absence de processus résiduel.
-Avant de reprendre le domaine ROS habituel, relancer le serveur sans
-variables de test ; le cache est vide au démarrage. Pour répéter le
-probe 2A, relancer d'abord le serveur dans le domaine 77 afin de vider le
-cache. Les essais avec les vrais contrôleurs restent à définir/valider
-séparément.
+Attendu : 13/13, code 0, obtenu sur Qbo le 2026-12-26. Aucune valeur
+de ce test n'est une mesure réelle du robot.
+
+**Important :** le cache conserve les derniers diagnostics même après
+l'arrêt de leur publisher ; ils deviennent STALE et les mesures null.
+Le probe phase 1 lancé après le probe 2A doit donc refuser le contrôle
+"no hardware diagnoses" (17/18 observé). Le probe 2A répété sans redémarrage
+refuse également son état initial non vide. Ce sont des préconditions
+du protocole, pas des régressions. Il n'est pas nécessaire de répéter
+un probe réussi. Pour toute nouvelle séquence, relancer d'abord le
+serveur dans le domaine 77 ; suivre l'ordre phase 1 puis phase 2A.
+
+Le domaine 77 et ROS_LOCALHOST_ONLY=1 sont réservés aux essais
+synthétiques, pas à l'exploitation ordinaire. Les variables doivent
+être identiques pour le launch et le probe, et être fixées avant
+leur démarrage. En cas de graphe vide dans le domaine 77, vérifier
+l'environnement du processus serveur (PID relevé avec ss/pgrep) et
+la découverte avec ros2 node list --no-daemon --spin-time 5 dans le
+même domaine. Ne pas assouplir les protections du probe.
+
+En fin de test, arrêter le launch par Ctrl+C, vérifier l'absence de
+processus et d'écoute 8080. Si les variables de test ont été exportées
+dans les terminaux, les retirer (si elles étaient absentes avant le test) :
+
+```bash
+unset ROS_DOMAIN_ID ROS_LOCALHOST_ONLY
+```
+
+Le cache synthétique ne doit pas être conservé pour l'exploitation
+ordinaire. Aucun profil n'est à démarrer à ce stade. Les essais avec
+les vrais contrôleurs restent à définir/valider séparément.
 
 ## Tests automatisés hors robot
 

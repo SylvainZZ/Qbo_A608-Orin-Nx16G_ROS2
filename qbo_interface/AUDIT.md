@@ -294,7 +294,7 @@ Python 3.12.16 / aiohttp 3.14.5 / Node.js 24.24.0, sans installation ROS :
   tâches, niveaux réels, valeurs null, tableaux partiels, expiration
   indépendante, STALE natif et reprise.
 
-### 2A — Qualification sur Qbo (en attente)
+### 2A — Protocole de qualification sur Qbo
 
 Suivre le protocole README : arrêter le serveur précédent, compiler
 classiquement, lancer uniquement l'interface dans le domaine DDS de test
@@ -350,3 +350,74 @@ sans recompilation ni modification d'une unité systemd. Relancer le
 probe 2A avec le serveur seul dans le domaine 77 ; redémarrer d'abord
 le serveur si des diagnostics synthétiques sont encore présents.
 Qualification sur Qbo en attente du nouveau résultat.
+
+
+### 2A — Résultat sur Qbo et analyse des incidents (2026-12-26)
+
+Références : serveur compilé sur 4b95067, probe corrigé sur 1bf3d57.
+L'opérateur confirme la non-régression phase 1 de 18/18 (code 0) en
+conditions initiales, puis un résultat de 13/13, code retour 0, pour
+le probe 2A dans le domaine ROS 77/localhost avec ROS 2 Humble réel.
+
+**Découverte DDS.** Lors de l'essai corrigé initial, le probe voit
+uniquement son propre node et publisher : matched=0, aucun subscriber ;
+il refuse la publication. Le serveur PID 108181 est pourtant en écoute
+sur 127.0.0.1:8080. La vérification de /proc/108181/environ ne trouve
+ni ROS_DOMAIN_ID ni ROS_LOCALHOST_ONLY ; aucun node n'est visible
+dans le domaine 77. Le serveur n'était donc pas lancé dans le même
+environnement ROS de test. Après relancement dans ce domaine, le graphe
+contient /qbo_interface_web, le probe découvre les deux participants
+attendus et une subscription appariée.
+
+**Anomalie transitoire observée réellement.** Après le probe réussi,
+l'opérateur répète l'inspection sans publication : à l'observation 0,
+le subscriber est identifié par _NODE_NAME_UNKNOWN_ /
+_NODE_NAMESPACE_UNKNOWN_, alors que matched=1 et que le node interface
+n'est pas encore affiché dans la liste des nodes. Dès l'observation 1
+(une seconde plus tard) et jusqu'à l'observation 5, nom, namespace,
+deux nodes et endpoints sont corrects. La découverte peut donc effectivement
+être momentanément incomplète sur ce Jetson. Cette observation rend
+plausible la cause du premier refus, sans prouver que ce premier endpoint
+inattendu était exactement le même. L'attente de stabilisation est
+justifiée et le refus lorsque le graphe reste incomplet a fonctionné.
+
+**Qualification fonctionnelle du chemin ROS → WebSocket : 13/13, code 0.**
+Les contrôles réellement passés sont :
+1. Graphe ROS et endpoints isolés.
+2. État initial vide, sans SBE et lecture seule.
+3. Deux tâches distinctes sur Qboard_1.
+4. Conservation d'un ERROR frais malgré un OK sur le même hardware.
+5. Extraction des mesures synthétiques et indicateurs batterie.
+6. Remplacement des valeurs invalides ou omises.
+7. Conservation des tâches dans un tableau partiel.
+8. WARN frais et retour de la mesure.
+9. STALE indépendant, niveau WARN natif conservé.
+10. Péremption des mesures sans nouvelle publication.
+11. STALE natif distinct d'une expiration locale.
+12. Récupération sans redémarrer l'interface.
+13. Absence de SBE et d'éviction.
+
+**Répétition des probes sans réinitialisation.** Après ce succès, un
+second passage phase 1 donne 17/18, code 1, avec seul échec
+"no hardware diagnoses" ; la batterie et la température CPU sont
+redevenues inconnues. Puis le probe 2A refuse son état initial
+"empty initial diagnostics, no SBE and read-only", code 1, après
+validation du graphe. Ce résultat est cohérent avec le cache conçu
+en 2A : il conserve les diagnostics synthétiques reçus (qui deviennent
+STALE à expiration), sans conserver de valeur actuelle périmée.
+Aucune nouvelle publication du second probe 2A. Les conditions
+initiales de répétition n'étaient pas satisfaites ; ces deux passages
+ne remettent pas en cause les résultats obtenus sur cache vide.
+Le protocole README précise désormais l'ordre des essais et la
+réinitialisation seulement si l'on souhaite répéter la séquence.
+
+**Décision : réception, gestion et fraîcheur des diagnostics synthétiques
+validées sur ROS 2 Humble réel, sans dépendance au SBE.** Aucun besoin
+de répéter les deux probes réussis sur le même code. Le retour à
+l'environnement habituel par arrêt contrôlé du serveur de test et
+absence de résidus reste à confirmer par l'opérateur. Les fréquences
+réelles des producteurs, les états d'activation, les diagnostics
+physiques et les détails de la présentation attendent les étapes
+suivantes. Le domaine 77 est uniquement un outil d'isolation des
+essais synthétiques et n'est pas une nouvelle exigence d'exploitation
+du robot. Aucun changement de code dans ce commit documentaire.
