@@ -1,8 +1,8 @@
 # Audit et fiabilisation de qbo_bringup
 
-- Statut : **phase 3C.2 — MINIMAL nominal validé sur Qbo ; phase 3C.3.1 VISION en préparation**
+- Statut : **phase 3C.3.1 — intégration VISION + MINIMAL validée sur Qbo (sans visage ni follower) ; VOICE_OUTPUT à qualifier**
 - Date de référence : 26 décembre 2026
-- Version du document : 0.6.6
+- Version du document : 0.6.7
 - Version initiale du package : 0.1.1
 - Branche de travail : `feat/bringup-reliability`
 - Référence Git initiale : [39f56a4](https://github.com/SylvainZZ/Qbo_A608-Orin-Nx16G_ROS2/commit/39f56a4bceb9ffb8541de94081afe5681e76e543) — merge ReSpeaker V0.2.2.
@@ -911,7 +911,7 @@ Constat du dépôt : `profile_vision.launch.py` inclut `qbo_face_vision.launch.p
 
 Autres fichiers audités : `voice_output.launch.py` lance qbo_tts_pico ; `voice_input.launch.py` lance qbo_listen via /home/qbo-v2/venvs/whisper/bin/python -m qbo_driver.listen_whisper ; `conversation_engine.launch.py` lance qbo_aiml via /home/qbo-v2/venvs/aiml/bin/python -m qbo_driver.aiml. Vérifications séparées de ressources/interfaces et tests de coexistence à définir au fil des étapes, aucun lancement audio demandé maintenant. Le test de panne réelle et les scénarios de démarrage à froid restent pour des protocoles dédiés.
 
-#### Protocole 3C.3.1 — VISION avec MINIMAL, sans follower (non réalisé)
+#### Protocole 3C.3.1 — VISION avec MINIMAL, sans follower (réalisé)
 
 Périmètre : un démarrage et un arrêt de VISION via ManageProfile, sur MINIMAL nominal déjà disponible. Pas de modification de qbo_vision, pas de test de mouvement ou d'enrôlement de visage, pas de SBE, pas d'interface web, pas de profil audio ni de NAVIGATION. Maintenir les dispositions physiques déjà validées pour MINIMAL : support stable, roues et tête dégagées/soutenue si nécessaire, coupure de puissance accessible, aucun producteur tiers de commandes. Accepter le seul risque de recentrage au START MINIMAL déjà convenu ; si mouvement inattendu/danger, interrompre immédiatement et couper la puissance des actionneurs si nécessaire.
 
@@ -922,6 +922,59 @@ Terminal 1 : lancer le manager seul via qbo_startup.launch.py, sortie tee -i. Te
 START VISION manuellement, attendre environ 15–20 s puis contrôler : graphe attendu = 10 nodes MINIMAL/manager + /usb_cam, /qbo_face_tracker, /qbo_face_recognition (13 nodes ; aucun /qbo_face_following), deux profils RUNNING et aucun lancement doublé. Consulter les topics /camera_left/image_raw, /camera_left/camera_info, /qbo_face_tracking/face_observation et /qbo_face_recognition/result (inventaire / info, pas d'images, pas de collecte de données biométriques). Diagnostics attendus : manager/profil VISION, qbo_vision:face_tracker (tracker_active=true, video_stream=OK, publish_debug_image=false, frames_received/accepted en augmentation et aucun timeout persistant), face_recognition:*Face Recognition Status (SFace model loaded=Yes, Input/Embedding audit only=No, Private storage ready=Yes, Images/Observations received en augmentation, Inference errors à vérifier, Enrollment active=No). Un éventuel état SEARCH/NO_FACE sans visage est nominal si flux opérationnel. L'opérateur peut observer statiquement son visage dans le champ (repère ~1 m à hauteur de caméra, hors portée des actionneurs) pendant 10–15 s, sans déplacement de Qbo ; relever l'état du tracker et Identity state par les diagnostics uniquement, aucune commande de suivi ni capture d'image ou d'embeddings. Si avertissement calibration ou erreur de flux/ressource, conserver les journaux pour analyse ; ne pas modifier la configuration au cours de l'essai. Ne pas imposer 30 Hz exactement au tracker/reconnaissance ; les compteurs diagnostiques suffisent à qualifier la continuité de la chaîne dans cette phase.
 
 STOP VISION manuellement, vérifier STATUS VISION=STOPPED et MINIMAL=RUNNING, graphe 10 nodes, aucune tâche VISION ni caméra occupée affichée par fuser -v, manager et diagnostics MINIMAL restant présents. Observer encore environ 5 s. STOP MINIMAL, vérifier manager seul, diagnostic IDLE, pas de détenteur des trois ports série et caméra (fuser -v sans -k, limite permissions) ; Ctrl+C du manager, contrôle final combiné nodes/service/processus avec découverte directe de 5 s et noms vision inclus. Transmettre manager.log, diagnostics.log, commands.log, verification_finale.log et observations physiques. Analyser les délais et les diagnostics au démarrage, pendant coexistence, après arrêt VISION et après STOP MINIMAL avant suite. Aucune conclusion matérielle anticipée.
+
+##### Résultats 3C.3.1 sur Qbo — 26 décembre 2026
+
+Référence fonctionnelle inchangée `d805672`, documentation `44fc303`. Quatre journaux reçus et analysés : `manager(2).log`, `commands(1).log`, `diagnostics(2).log`, `verification_finale(1).log` ; fichiers bruts non ajoutés au dépôt. L'opérateur confirme Qbo à l'arrêt et avoir été derrière l'ordinateur pendant l'observation, donc aucun visage devant la caméra. Le test vérifie l'intégration et la continuité du flux sans visage, pas une nouvelle qualification de reconnaissance d'identité.
+
+MINIMAL PID launch 69721 et trois enfants, démarrés avant VISION. L'inventaire avant START VISION retrouve dix nodes attendus. START VISION reçu à 10:53:32,115 (heure locale, epoch 1798278812,115010289), launch PID 70435, enfants USB cam 70450, tracker 70507, recognition 70546. START/STATUS des deux profils success=true, RUNNING=2. Graphe attendu de 13 nodes obtenu : dix de MINIMAL/manager et /usb_cam, /qbo_face_tracker, /qbo_face_recognition. Aucun follower ni duplication MINIMAL ; les cinq topics attendus (image_raw, camera_info, face_observation, result, enrollment_progress) sont visibles, aucun debug_image. Logs caméra : /dev/video6 (alias résolu), 640×480, 30 FPS configurés, chemin calibration installé. Aucun avertissement de calibration constaté ; le WARN framerate 30 et le message swscaler conversion non accélérée sont journaux techniques sans défaillance observée. Ne pas déduire une cadence réelle de 30 Hz de la seule configuration.
+
+| Événement | Temps depuis réception START VISION (s) |
+|---|---:|
+| Launch RUNNING | 0,504 |
+| Journal démarrage USB cam 640×480 | 1,804 |
+| Face tracker ready | 3,563 |
+| Base privée chargée (30 embeddings) | 4,005 |
+| Exact frame recognition input ready | 4,015 |
+| Premier diagnostic profil VISION RUNNING | 1,181 |
+| Premier diagnostic face_tracker opérationnel | 4,535 |
+| Premier diagnostic face_recognition opérationnel | 4,871 |
+
+START CLI VISION 2,580 s (inclut DDS). Tous les diagnostics MINIMAL avaient été observés à START MINIMAL+13,121 s, cohérents avec les trois cycles 3C.2. VISION a été demandé 41,810 s après réception START MINIMAL. Les temps de disponibilité sont des observations de première publication, non un seuil contractuel.
+
+Capture : 1535 DiagnosticArray, 2556 statuts, tous niveau OK=0, dont 9 annonces de démarrage sans ID à exclure de la disponibilité. 20 couples significatifs (hardware_id,name), 13 hardware_id non vides : 17 couples MINIMAL de référence et 3 nouveaux (vision:qbo_bringup/profile/VISION, qbo_vision:face_tracker, face_recognition:qbo_face_recognition: Face Recognition Status). Les 53 tableaux values du tracker contiennent un marqueur de troncature CLI « ... » après 128 entrées. Le parseur a ignoré ce marqueur sans perdre le niveau ou les champs observés ; certains champs finaux, dont publish_debug_image, ne figurent pas dans le journal tronqué. L'absence du topic debug_image et les arguments launch false sont constatés séparément. Pour les captures suivantes, utiliser `ros2 topic echo --no-daemon --full-length /diagnostics diagnostic_msgs/msg/DiagnosticArray` (option présente dans ros2topic Humble) afin de conserver tous les champs.
+
+| Élément | Dernière mesure / état observé |
+|---|---|
+| Face tracker | 53/53 diagnostics Operating normally, tracker_active=true, video_stream=OK, état SEARCH sur tous les échantillons |
+| Images tracker | 1458 reçues, 1455 acceptées, 3 rejetées (99,79 % acceptées), 0 stream_timeouts, 0 tracking_losses, 0 loss_calibration |
+| Journal d'avertissement tracker | 1 WARN « Video unavailable: Stale, future or non-monotonic frame » à START VISION+29,042 s ; les 3 rejets apparaissent au diagnostic +29,536 s, dernier champ last_frame_error=None ; aucun niveau WARN/ERROR/STALE observé sur les diagnostics périodiques ; flux valide ensuite |
+| Face recognition | 53/53 diagnostics opérationnels, modèle SFace chargé, stockage privé disponible, 2 personnes et 30 embeddings, audit input/embedding désactivé |
+| Réception recognition | 1447 images, 1454 observations, 0 input timeout ; NO_FACE, 0 inférences tentées, 0 erreurs ; aucun enrôlement |
+| Détection d'identité | Non exercée : l'opérateur confirme être resté derrière l'ordinateur. Pas de preuve de nouvelle performance en reconnaissance ; aucune régression de la disponibilité de la chaîne observée |
+
+Le rejet ponctuel des images est cohérent avec le garde-fou de contrat d'entrée du tracker déjà qualifié. La catégorie exacte parmi stale/future/non-monotonic n'est pas isolée par le log, ne pas l'attribuer à un défaut du bringup. La chaîne est restée en état opérationnel aux mesures à 1 Hz et les compteurs ont progressé. Aucune modification du package Vision. Réévaluer seulement si des rejets, timeouts ou erreurs persistants se reproduisent lors de la coexistence.
+
+Coexistence : MINIMAL ne redémarre pas (même PID launch et enfants du début à la fin) ; tous ses diagnostics restent OK, environ 1 Hz pour les contrôleurs, 2 s manager/profils. CPU / RAM / puissance VDD_IN du Jetson, plages d'échantillons par période :
+
+| Mesure | MINIMAL avant VISION | MINIMAL + VISION | MINIMAL après VISION |
+|---|---|---|---|
+| CPU % | 3,6–18,1 | 7,8–53,1 | 5,3–20,3 |
+| RAM % | 13,2–13,5 | 13,5–14,9 | 13,3–13,5 |
+| VDD_IN W | 6,7–7,8 | 7,3–11,8 | 6,8–9,2 |
+| Température CPU °C | 51,2–52,5 | 51,6–57,6 | 52,9–55,8 |
+
+GPU déclaré 0 % sur toute la capture ; consommation et température retombent progressivement après STOP VISION. Ces plages sont des observations sur ce test, non des seuils ni une mesure de charge isolée de Vision. QBoards opérationnelles (feedback tête frais), batterie 12,70–12,90 V pendant coexistence, Dynamixel couple désactivé et Moving=False sur toutes les mesures. Le test ne valide aucune capacité de mouvement.
+
+STOP VISION reçu à 10:54:28,987, confirmation STOP à 10:54:29,290 (0,303 s interne ; CLI 4,212 s incluant DDS). SIGINT relayé aux 3 enfants, tous terminés proprement ; aucun SIGTERM/SIGKILL ni escalade. STATUS VISION=STOPPED et MINIMAL=RUNNING ; graphe revient à 10 nodes, fuser -v /dev/cam_usb sans détenteur affiché (limite permissions). Diagnostic manager redevient MINIMAL seul 0,005 s après confirmation STOP (coïncidence de la période d'émission), aucun diagnostic de VISION estampillé après STOP confirmé. MINIMAL reste opérationnel environ 56,7 s supplémentaires (jusqu'à réception STOP MINIMAL). STOP MINIMAL interne 0,854 s, CLI 1,920 s, trois enfants SIGINT sortis proprement. Diagnostic IDLE (0 profils suivis/actifs/erreurs none) 0,468 s après confirmation STOP MINIMAL, manager seul et fuser sans détenteur affiché pour les quatre ports. Ctrl+C manager, sortie propre. `verification_finale(1).log` confirme les trois sections vides (nodes, processus, service).
+
+**Décision : phase 3C.3.1 validée sur le robot pour l'intégration technique nominale de VISION avec MINIMAL, démarrage, flux sans visage, diagnostics, arrêt indépendant, maintien MINIMAL et nettoyage final.** Pas de nouvelle validation d'identité ni de mouvement, et pas de qualification de défaillance/reconnexion. Aucun changement de code indiqué. Passer à VOICE_OUTPUT, VISION restant arrêté.
+
+#### Préparation 3C.3.2 — VOICE_OUTPUT seul en complément de MINIMAL (non réalisé)
+
+Les sources `qbo_bringup/launch/voice_output.launch.py`, `qbo_driver/config/qbo_tts_pico.yaml`, `qbo_driver/qbo_driver/tts_pico.py` et `qbo_msgs/srv/Text2Speach.srv` montrent un node qbo_tts_pico, service /qbo_driver/say_to_TTS (Text2Speach : string sentence, bool success), topic /tts_active (Bool), diagnostic PicoTTS:qbo_tts_pico: TTS Status. Config source : langue fr-FR, backend PulseAudio, sink alsa_output.platform-sound.analog-stereo, force_default_pulse_sink=true, volume demandé 80 %, block_on_call=true, mouth_animation_enabled=false. Vérifier les fichiers réellement installés, les exécutables pico2wave/sox/paplay/pactl et la disponibilité du sink avant START ; relever le sink par défaut et le niveau existants avant/après, car le lancement peut modifier le sink par défaut et le volume PulseAudio. Ne pas modifier le contrôleur ni les réglages pendant la mesure ; si un changement global est constaté, documenter et décider avec l'opérateur de sa restauration si nécessaire.
+
+Conditions : support et sécurité MINIMAL reconfirmés, absence de SBE, Vision, Listen, AIML, ReSpeaker et autres producteurs de commandes ; bouche animée désactivée. START MINIMAL et disponibilité nominale, puis START VOICE_OUTPUT. Attendre diagnostics TTS et présence du service (11 nodes attendus au total). Capturer /diagnostics sans troncature et /tts_active avec QoS compatible, effectuer une seule demande vocale courte en français par service, volume acceptable confirmé par l'opérateur. Relever success=true, son audible selon opérateur, transition false/true/false, métriques Accepted/Completed/Failed/Rejected, Last result, temps de synthèse/lecture, état idle après réponse, bouche désactivée. STOP VOICE_OUTPUT sans interrompre MINIMAL, absence du node/service et processus de lecture résiduels, puis STOP MINIMAL, IDLE et contrôles finaux. Préparer les commandes exactes avec l'opérateur avant START ; aucun appel de parole ni lancement matériel réalisé à ce stade. Ne pas qualifier TTS interrompu en lecture ou coexistence audio tant que leurs protocoles ne sont pas convenus.
 
 ## 7. Qualification finale prévisionnelle (non réalisée)
 
@@ -956,5 +1009,6 @@ Pour chaque essai : objectif, état initial, conditions de sécurité, commandes
 | 2026-12-26 | 3C.1 bis | Option non interactive (d805672), 42/42 tests en 5,471 s, 3/3 scénarios réels ROS Launch, arrêt nominal 5,116 s → 0,101 s, aucun résidu ; validée sur Qbo sans contrôleur matériel |
 | 2026-12-26 | 3C.2 premier cycle | MINIMAL nominal sur Qbo : 1557 statuts OK, disponibilité complète observée à 13,212 s, STOP interne 1,055 s, aucun processus résiduel ; répétabilité, découverte directe et diagnostic IDLE post-STOP à compléter |
 | 2026-12-26 | 3C.2.3 | Deux cycles supplémentaires nominaux sous le même manager, 4041 statuts OK sur trois cycles, disponibilité 13,122–13,212 s, STOP interne 0,553–1,055 s, graphe 10/1, IDLE post-STOP confirmé ; contrôle final indépendant vide reçu, phase 3C.2 nominale validée |
+| 2026-12-26 | 3C.3.1 | VISION + MINIMAL : 13 nodes, 2556 statuts OK, disponibilité VISION 4,871 s, arrêt interne 0,303 s sans interruption MINIMAL, aucun résidu ; aucun visage visible et pas d'inférence, intégration nominale validée |
 
 Les fichiers README, Systemd_setup et la documentation de tests seront consolidés progressivement en s'appuyant sur les étapes réellement validées. Le journal des évolutions est provisoirement centralisé ici afin de ne pas créer de documents redondants avant que l'architecture soit stabilisée.
