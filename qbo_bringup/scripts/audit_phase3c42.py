@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Phase 3C.4.2: bounded, on-robot voice question/answer test without SBE."""
+"""Phases 3C.4.2/3: bounded on-robot voice exchanges, optionally with VISION, without SBE."""
 import argparse
 import statistics
 
@@ -9,24 +9,94 @@ from qbo_msgs.srv import GenerateText, Text2Speach
 from audit_phase3c41 import Probe, LISTEN, TALK, USB
 
 AIML = "qbo_aiml: AIML Status"
+TRACKER = "face_tracker"
+RECOGNITION = "qbo_face_recognition: Face Recognition Status"
+BATTERY = "battery_ctrl: Battery Status"
 PROFILES = {"MINIMAL", "VOICE_OUTPUT", "VOICE_INPUT", "CONVERSATION_ENGINE"}
 QUESTIONS = ("Qui es-tu ?", "Tu viens d'où ?", "Quelle est ta maison ?")
 
 
 class ConversationProbe(Probe):
-    def __init__(self, log_stream):
-        super().__init__(log_stream, node_name="qbo_phase3c42_probe",
-                         expected_profiles=PROFILES, extra_diagnostics=(AIML,))
+    def __init__(self, log_stream, vision=False):
+        self.vision = vision
+        profiles = PROFILES | {"VISION"} if vision else PROFILES
+        extra = (AIML, TRACKER, RECOGNITION, BATTERY) if vision else (AIML,)
+        super().__init__(log_stream, node_name="qbo_phase3c43_probe" if vision else "qbo_phase3c42_probe",
+                         expected_profiles=profiles, extra_diagnostics=extra)
+        self.power_guard = False
         self.aiml = self.create_client(GenerateText, "/aiml/generate_text")
 
     def ready(self):
         row = self.latest.get(AIML)
         v = self.values(AIML)
-        return (super().ready() and row is not None
+        audio_ready = (super().ready() and row is not None
                 and self.now() - row[0] <= 4 and row[2] == 0
                 and v.get("Mode") == "v2" and v.get("Ready") == "True"
                 and v.get("State") == "READY" and v.get("Bank passages") == "688"
                 and self.aiml.service_is_ready())
+        return audio_ready and (not self.vision or self.vision_ready())
+
+    def power_ok(self):
+        v = self.values(BATTERY)
+        return (BATTERY in self.latest and self.now() - self.latest[BATTERY][0] <= 4
+                and self.latest[BATTERY][2] == 0
+                and v.get("Power PC") == "True" and v.get("Power Qboard") == "True"
+                and v.get("External Power") == "True")
+
+    def vision_ready(self):
+        tracker, recognition = self.values(TRACKER), self.values(RECOGNITION)
+        return (all(n in self.latest and self.now() - self.latest[n][0] <= 4
+                    and self.latest[n][2] == 0 for n in (TRACKER, RECOGNITION))
+                and tracker.get("tracker_active") == "true"
+                and tracker.get("video_stream") == "OK"
+                and recognition.get("SFace model loaded") == "Yes"
+                and recognition.get("Private storage ready") == "Yes"
+                and recognition.get("Database present") == "Yes"
+                and recognition.get("Enrollment active") == "No"
+                and self.count_publishers("/camera_left/image_raw") == 1
+                and self.count_publishers("/qbo_face_tracking/face_observation") == 1
+                and "qbo_face_following" not in self.get_node_names()
+                and self.power_ok())
+
+    def on_diag(self, msg):
+        super().on_diag(msg)
+        if self.power_guard and not self.power_ok():
+            raise RuntimeError("Battery/power diagnostic unsafe or stale; stop the profiles safely")
+
+    def vision_snapshot(self):
+        return {name: dict(self.values(name)) for name in (TRACKER, RECOGNITION)}
+
+    def vision_checks(self, before, since):
+        current = self.vision_snapshot()
+        def delta(name, key):
+            try:
+                return int(current[name][key]) - int(before[name][key])
+            except (KeyError, ValueError):
+                return None
+
+        def grew(name, key):
+            value = delta(name, key)
+            return value is not None and value > 0
+
+        checks = {
+            "vision_and_power_ready": self.vision_ready(),
+            "vision_frames_accepted": grew(TRACKER, "frames_accepted"),
+            "vision_images_received": grew(RECOGNITION, "Images received"),
+            "vision_observations_received": grew(RECOGNITION, "Observations received"),
+            "vision_inference_exercised": grew(RECOGNITION, "Inference attempts"),
+            "vision_usable_embeddings": grew(RECOGNITION, "Usable embeddings"),
+            "vision_no_inference_error": delta(RECOGNITION, "Inference errors") == 0,
+            "vision_no_stream_timeout": delta(TRACKER, "stream_timeouts") == 0,
+            "vision_no_input_timeout": delta(RECOGNITION, "Input timeouts") == 0,
+            "vision_diagnostics_ok": all(level == 0 for t, name, level, _ in self.diags
+                                         if t >= since and name in (TRACKER, RECOGNITION, BATTERY)),
+        }
+        self.log("vision_result", checks=checks,
+                 frames_delta=delta(TRACKER, "frames_accepted"),
+                 inference_delta=delta(RECOGNITION, "Inference attempts"),
+                 embeddings_delta=delta(RECOGNITION, "Usable embeddings"),
+                 identity_state=current[RECOGNITION].get("Identity state"))
+        return checks
 
     def hear_question(self, number, expected):
         for attempt in (1, 2):
@@ -116,8 +186,13 @@ class ConversationProbe(Probe):
         return checks
 
     def run(self):
-        self.until(self.ready, 120, "four profiles, AIML V2 and audio ready")
-        self.log("ready", profiles=sorted(PROFILES))
+        self.until(self.ready, 120, "expected profiles, AIML V2, audio and optional vision/power ready")
+        self.log("ready", profiles=sorted(self.expected_profiles))
+        self.power_guard = self.vision
+        if self.vision:
+            self.log("vision_baseline", values=self.vision_snapshot())
+            print("Reste face à la caméra, à hauteur du visage, pendant les trois échanges. "
+                  "Aucun follower ni mouvement demandé. Ne débranche pas l'alimentation.", flush=True)
         before_usb = dict(self.values(USB))
         before_listen = dict(self.values(LISTEN))
         before_talk = dict(self.values(TALK))
@@ -126,6 +201,8 @@ class ConversationProbe(Probe):
         checks = {}
         completed = 0
         for number, expected in enumerate(QUESTIONS, 1):
+            vision_start = self.now()
+            vision_before = self.vision_snapshot() if self.vision else None
             question = self.hear_question(number, expected)
             checks[f"turn{number}.question_received"] = question is not None
             if question is None:
@@ -133,6 +210,8 @@ class ConversationProbe(Probe):
             # Forward the actual transcript unchanged, not the expected test phrase.
             response = self.answer(number, question)
             turn_checks = self.speak_answer(number, response)
+            if self.vision:
+                turn_checks.update(self.vision_checks(vision_before, vision_start))
             checks.update({f"turn{number}.{k}": v for k, v in turn_checks.items()})
             if turn_checks["tts_success"]:
                 completed += 1
@@ -166,6 +245,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--on-robot", action="store_true",
                         help="Confirm Qbo is on its support and the audio test is authorized.")
+    parser.add_argument("--vision", action="store_true",
+                        help="Phase 3C.4.3: require VISION, live face inference and safe external power.")
     parser.add_argument("--log-file", required=True, help="New JSON-lines log file.")
     args = parser.parse_args()
     if not args.on_robot:
@@ -174,7 +255,7 @@ def main():
         rclpy.init()
         probe = None
         try:
-            probe = ConversationProbe(log_stream)
+            probe = ConversationProbe(log_stream, vision=args.vision)
             return probe.run()
         except (Exception, KeyboardInterrupt) as exc:
             if probe:
