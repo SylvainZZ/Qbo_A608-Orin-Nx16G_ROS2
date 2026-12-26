@@ -113,9 +113,9 @@ Vérifications effectuées hors Qbo (Python 3.12.16, aiohttp 3.14.5, setuptools
 
 Ces tests ne valident pas Humble, colcon sur le Jetson, ses versions de
 dépendances, les contrôleurs ou le SBE. La qualification de l'interface et
-du cycle de vie réel ROS reste à faire sur Qbo, puis à consigner ici.
+du cycle de vie réel ROS a ensuite été vérifiée sur Qbo (voir 1E).
 
-### 1D — Protocole de qualification opérateur (en attente)
+### 1D — Protocole de qualification opérateur
 
 Conditions : anciennes unités systemd inactives, aucun profil ni SBE ni
 manager ni ancien serveur web lancé, robot immobile et en sécurité.
@@ -138,3 +138,68 @@ commandes exactes de compilation classique et de démarrage.
 
 Aucun changement systemd pendant cette phase. Ne pas lancer le manager ou
 le SBE pour satisfaire un test. Ne pas effectuer de coupure QBoard3.
+
+### 1E — Résultats de qualification sur Qbo (2026-12-26)
+
+Référence de code réellement compilée et testée : `b3e96a8`
+(`feat/interface-independence`), package 0.2.0. Plateforme réelle :
+A608 / Jetson Orin NX 16 Go, Ubuntu 22.04, JetPack 6.1, ROS 2 Humble.
+Résultats rapportés par l'opérateur (sorties terminal et captures dans
+la discussion de qualification).
+
+| Contrôle | Résultat observé |
+|---|---|
+| Dépendance Python | aiohttp 3.13.5 |
+| Compilation classique ciblée | 1 package terminé ; qbo_interface 2,07 s, total 2,43 s, aucune erreur |
+| Exécutable installé | qbo_interface qbo_interface_web |
+| Premier lancement | Échec StopIteration du wrapper console_scripts ; résolution ci-dessous |
+| Lancement après correction | Node démarré sans erreur rapportée ; PID initial 70419 |
+| Graphe ROS 2 | Seul /qbo_interface_web, sans manager, profil ni SBE |
+| Listener | 127.0.0.1:8080, port ROS 8080 |
+| Probe initial HTTP / WebSocket | 18/18, code retour 0 |
+| Affichage navigateur | Dashboard et Actions conservés, connecté / lecture seule ; commandes grisées, valeurs inconnues non inventées |
+| Arrêt contrôlé | Absence de processus résiduel confirmée par l'opérateur |
+| Relance | Reconnexion automatique du navigateur confirmée |
+| Probe après relance | 18/18, code retour 0 |
+
+**Anomalie d'installation résolue.** Les métadonnées Python
+`qbo_interface-0.1.1-py3.10.egg-info` et
+`qbo_interface-0.2.0-py3.10.egg-info` étaient simultanément présentes
+dans `install/qbo_interface/lib/python3.10/site-packages`. Le wrapper
+utilisait /usr/bin/python3 ; importlib.metadata sélectionnait 0.1.1,
+sans entry point, alors que 0.2.0 déclarait correctement
+`qbo_interface_web = qbo_interface.app_qbo:main`. L'ancien egg-info a
+été écarté de l'installation ; la sélection de 0.2.0 et le démarrage ont
+été confirmés par l'opérateur. Aucun changement de code ni de dépendance
+n'a été nécessaire. Procédure de diagnostic et sauvegarde dans README.
+
+**Graphe ROS observé.** Six abonnements : /diagnostics (DiagnosticArray)
+et les cinq topics SBE /qbo_social/decision_trace, /events, /intent,
+/intent_raw, /world_state (tous sous /qbo_social). Deux publishers
+standard ROS /parameter_events et /rosout, six services standard de
+paramètres, aucun client de service, aucun serveur/client d'action.
+Aucun publisher ou service applicatif de pilotage du robot.
+
+**Détail du probe (18 contrôles, deux exécutions réussies).**
+HTTP /, bannière lecture seule, CSS, JS, cinq images (QboAvatar.png,
+QboAvatar2.png, faceRecog.png, objRecog.png, qbo_webi.png) ;
+snapshot lecture seule, absence de données SBE et de diagnostics matériels,
+tension batterie inconnue, température CPU non inventée, second client,
+rafraîchissement du snapshot ROS, rejet des commandes et reconnexion.
+Les deux résultats sont 18/18, code retour 0 : il s'agit de deux passages
+du même scénario, pas de 36 contrôles distincts.
+
+**Décision : phase 1 validée sur Qbo dans son périmètre.** Le serveur
+seul est utilisable sans SBE et sans Bringup, les assets historiques
+s'affichent, la lecture seule et le cycle arrêt/relance sont confirmés.
+La durée d'arrêt, la sortie détaillée du launch à l'arrêt et l'inspection
+de la console JavaScript n'ont pas fait l'objet de mesures ou résultats
+transmis. Les essais SIGTERM hors Qbo restent des essais hors matériel.
+
+Aucune qualification de la réception des diagnostics matériels, de la
+gestion des profils, des commandes physiques, du SBE en fonctionnement,
+des services systemd ou de l'accès réseau direct n'est déduite de cette
+phase. Le loopback et la lecture seule restent en vigueur. Aucun
+profil matériel n'a été lancé ; aucun autre package ni firmware n'a
+été modifié. La prochaine étape est la supervision native en lecture
+seule (phase 2).
