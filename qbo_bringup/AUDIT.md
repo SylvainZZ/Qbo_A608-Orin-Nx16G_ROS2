@@ -1,8 +1,8 @@
 # Audit et fiabilisation de qbo_bringup
 
-- Statut : **phase 3C.1 bis — lancement non interactif implémenté ; validation sur Qbo en attente avant 3C.2**
+- Statut : **phase 3C.1 bis validée sur Qbo (harnais ROS 2 Launch) ; phase 3C.2 MINIMAL à qualifier**
 - Date de référence : 26 décembre 2026
-- Version du document : 0.6.2
+- Version du document : 0.6.3
 - Version initiale du package : 0.1.1
 - Branche de travail : `feat/bringup-reliability`
 - Référence Git initiale : [39f56a4](https://github.com/SylvainZZ/Qbo_A608-Orin-Nx16G_ROS2/commit/39f56a4bceb9ffb8541de94081afe5681e76e543) — merge ReSpeaker V0.2.2.
@@ -781,6 +781,39 @@ pgrep -af 'qbo-phase3c1-.*(fixture.launch.py|fixture_child.py)' || true
 
 Critères : code audit 0, trois scénarios réussis et aucun résidu avant le nettoyage indépendant et après 2 s. Les arrêts nominal et child_exit doivent être comparés aux 5,116 s et 5,164 s initiaux : rechercher la disparition de l'escalade à 5 s pour les enfants coopératifs. Le cas leader_exit doit conserver la détection ERROR et le nettoyage du groupe, sans exiger une durée identique à 0,062 s. L'état RUNNING éventuel après perte d'un enfant est une observation attendue de la supervision du leader, et non une disponibilité fonctionnelle. Transmettre les deux logs complets et les contrôles finaux ; résultat matériel en attente. En cas d'échec ne démarrer aucun profil réel.
 
+#### Résultats mesurés sur Qbo — 26 décembre 2026
+
+Référence `d805672`. Journaux opérateur `qbo_phase3c1bis_tests.log` et `qbo_phase3c1bis_launch.log` analysés (non ajoutés au dépôt).
+
+- 42/42 tests unittest réussis en 5,471 s, dont test_ros_launch_command_is_noninteractive. Les messages ERROR de verrou occupé et de nettoyage incomplet injectés dans les tests sont attendus.
+- L'option `-n, --noninteractive` est disponible sur Humble ; opérateur confirme la compilation et les contrôles finaux vides.
+- Trois scénarios ROS 2 Launch réussis (summary : nominal=true, child_exit=true, leader_exit=true). Tous les profile_stop et fixture_cleanup sont vrais. Aucun enfant vivant au retour du STOP ni après 2 s. Les deux enfants de chaque scénario partagent le PGID/SID du leader. Aucun node ROS actif ni processus de fixture résiduel selon les contrôles de l'opérateur. Le code de sortie numérique du harnais n'est pas recopié dans les journaux fournis ; le summary et les résultats de chaque cas sont observés.
+
+| Scénario | Temps prêt (s) | STOP 3C.1 (s) | STOP 3C.1 bis (s) | Gain absolu (s) | Enfants vivants au retour / après 2 s |
+|---|---:|---:|---:|---:|---|
+| nominal | 0,603 | 5,116 | 0,101 | 5,015 | 0 / 0 |
+| child_exit | 0,552 | 5,164 | 0,101 | 5,063 | 0 / 0 |
+| leader_exit | 0,553 | 0,062 | 0,053 | 0,009 | 0 / 0 |
+
+En nominal, ROS Launch transmet explicitement SIGINT aux deux enfants et ils se terminent proprement sans SIGTERM à 5 s. Réduction de 98,0 % du temps d'arrêt nominal (environ 50,7 fois plus rapide sur cette fixture). En child_exit, sortie volontaire code 7 ; parent RUNNING=2 et frère vivant ; SIGINT relayé au frère, arrêt propre sans escalade. La limite de la supervision du seul leader reste donc confirmée. En leader_exit, sortie forcée code -9, ERROR=4 et deux enfants encore présents ; escalade du manager vers SIGTERM sur le groupe et nettoyage en 0,053 s. Pas de conclusion statistique sur la différence de 9 ms avec 3C.1, une mesure par cas.
+
+**Décision : phase 3C.1 bis validée sur Qbo dans le périmètre du harnais ROS 2 Launch réel.** Aucun changement de délai ni de politique d'arrêt/reprise requis. La durée d'arrêt, la libération des ressources et le comportement de sûreté des contrôleurs physiques restent à qualifier. Les durées de ce harnais ne sont pas des objectifs de performance imposés aux contrôleurs matériels.
+
+### Phase 3C.2 — MINIMAL nominal (protocole proposé, non réalisé)
+
+Objectif : mesurer un démarrage et un arrêt de MINIMAL via le manager, sans SBE, sans interface web, sans autre profil et sans ordre de mouvement. Ce premier essai nominal ne comporte ni débranchement ni injection de panne ni redémarrage automatique. Les trois exécutables inclus dans les deux launch files sont `qbo_arduqbo`, `qbo_dynamixel` et `OrinA608Diag` (node OrinA608Diag_node). ReSpeaker est prévu dans MINIMAL ultérieurement (phase 5), pas dans ce test. RUNNING=2 est une preuve de survie du launch et non de disponibilité effective.
+
+Conditions à revérifier immédiatement avant START : support stable, roues dégagées, tête dégagée et soutenue si nécessaire (risque de chute lors de la désactivation du couple), opérateur à proximité, accès à la coupure de puissance, absence d'autres producteurs de commandes y compris SBE/interface web et démarrage systemd désactivé. L'opérateur a accepté le recentrage de tête éventuel au démarrage (condition du couple déjà actif dans initialize()). Aucun ordre de mouvement, activation de couple, modification de paramètre ni action LED de test. En cas de mouvement inattendu, bruit, blocage ou danger, interrompre l'essai et couper l'alimentation des actionneurs si nécessaire : ne pas attendre une réponse ROS. Un arrêt ROS ou l'absence de processus ne prouve pas une mise hors tension physique ; ne pas supposer que auto_torque_off garantit un arrêt d'urgence.
+
+Premier protocole, sur un seul cycle :
+
+1. Mettre à jour la documentation (`git pull --ff-only` sur feat/bringup-reliability ; aucune reconstruction nécessaire si d805672 déjà compilé). Vérifier que le graphe ROS est vide, qu'aucun contrôleur/manager n'est lancé et que les trois alias de ports existent et sont lisibles/inscriptibles pour l'utilisateur (tests de permission sans ouverture).
+2. Terminal 1 : `ros2 launch qbo_bringup qbo_startup.launch.py 2>&1 | tee -i ~/qbo_phase3c2_manager.log`. Attendre le manager seul. Terminal 2 : sourcer install/setup.bash, vérifier node/service et STATUS MINIMAL=STOPPED.
+3. Démarrer une capture passive bornée de /diagnostics (90 s, avant START) : `timeout 90s ros2 topic echo --no-daemon /diagnostics diagnostic_msgs/msg/DiagnosticArray > ~/qbo_phase3c2_diagnostics.log 2>&1 &`. Noter l'heure avec `date -Is`. Après confirmation physique, appeler explicitement `ros2 service call /qbo_bringup/manage_profile qbo_msgs/srv/ManageProfile "{profile_name: 'MINIMAL', action: 'START'}"`. Relever la réponse, les logs de launch, le délai de disponibilité des diagnostics. Si erreur ou danger, arrêter le test immédiatement.
+4. Si démarrage nominal et robot immobile hormis recentrage accepté, observer environ 30 s après la réponse START ; relever grappes de diagnostics (manager, profil MINIMAL, Arduqbo et QBoards, batterie/IMU/base/LCD/tête selon configuration, Dynamixel deux axes et Orin). Vérifier le graphe (attendu : manager et trois nodes du profil), puis STATUS. Les diagnostics WARNING/ERROR/STALE doivent être expliqués avant validation ; un état normal "Torque disabled (idle)" n'est pas un défaut. Ne pas déduire qu'une absence de mouvement valide les actionneurs.
+5. Appeler STOP explicitement, chronométrer la requête (temps CLI inclut la découverte DDS). Conserver le manager actif pour contrôler STATUS=STOPPED et IDLE, vérifier le retour du graphe au manager seul. Observer les logs de fin de processus et relever les éventuels descripteurs de ports ouverts par une inspection non invasive (fuser -v si disponible, sans -k). Ctrl+C au terminal 1 ; vérifier graphe vide et absence de processus (pgrep -af qbo_bringup_manager, qbo_arduqbo, qbo_dynamixel, OrinA608Diag). La capture bornée s'arrête seule (timeout 124 normal). Ne jamais tuer un processus non identifié ni tenter de relancer avant analyse.
+6. Transmettre journal manager, diagnostics complets, réponses START/STATUS/STOP, contrôles finaux et observations physiques. Déterminer après analyse les critères de disponibilité, les délais de démarrage/arrêt réels et le protocole de répétition nominale ou de correction. La qualification de la reconnexion, des profils dépendants, du démarrage à froid et des autres composants est hors de ce premier cycle.
+
 ## 7. Qualification finale prévisionnelle (non réalisée)
 
 Pour chaque essai : objectif, état initial, conditions de sécurité, commandes exactes, critères attendus, journaux, analyse et décision. Définir les seuils et délais au fil du développement, en fonction des mesures réelles.
@@ -811,6 +844,6 @@ Pour chaque essai : objectif, état initial, conditions de sécurité, commandes
 | 2026-12-26 | 3B.1 | Décisions 3B approuvées ; 30/30 sur Qbo en 4,293 s ; double lancement refusé, commandes et réacquisition du verrou conformes (0738369) |
 | 2026-12-26 | 3B.2 | Cascade, reprise explicite et diagnostics (725255f) ; 41 tests sur Qbo confirmés, nouvelles clés IDLE observées, incident daemon CLI résolu sans changement de code |
 | 2026-12-26 | 3C.1 | Harnais réel ROS 2 Launch (0790c9d), 3/3 scénarios, code 0, groupes communs et aucun résidu ; escalade nominale à 5 s à traiter ; sécurité MINIMAL à valider |
-| 2026-12-26 | 3C.1 bis | Option non interactive, test de commande, frontière SBE confirmée ; validation sur Qbo en attente |
+| 2026-12-26 | 3C.1 bis | Option non interactive (d805672), 42/42 tests en 5,471 s, 3/3 scénarios réels ROS Launch, arrêt nominal 5,116 s → 0,101 s, aucun résidu ; validée sur Qbo sans contrôleur matériel |
 
 Les fichiers README, Systemd_setup et la documentation de tests seront consolidés progressivement en s'appuyant sur les étapes réellement validées. Le journal des évolutions est provisoirement centralisé ici afin de ne pas créer de documents redondants avant que l'architecture soit stabilisée.
