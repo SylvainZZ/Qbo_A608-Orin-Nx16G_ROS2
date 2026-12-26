@@ -28,25 +28,64 @@ def guard_environment():
         raise RuntimeError('Use ROS_DOMAIN_ID=77 and ROS_LOCALHOST_ONLY=1, standalone interface only')
 
 
-def graph_ready(node):
-    # Reject any unexpected participant, not just known SBE node names.
-    found = node.get_node_names_and_namespaces()
-    nodes = set(found)
-    if len(found) != len(nodes):
-        raise RuntimeError('Duplicate ROS node names; refusing synthetic publication')
-    if nodes - EXPECTED:
-        raise RuntimeError(f'Unexpected ROS nodes: {nodes - EXPECTED}')
-    subscribers = {
-        (info.node_name, info.node_namespace)
-        for info in node.get_subscriptions_info_by_topic(TOPIC)
+def graph_state(node, publisher):
+    """Observe the graph without using sets that could hide duplicate endpoints."""
+    return {
+        'nodes': sorted(node.get_node_names_and_namespaces()),
+        'subscribers': sorted(
+            (info.node_name, info.node_namespace)
+            for info in node.get_subscriptions_info_by_topic(TOPIC)
+        ),
+        'publishers': sorted(
+            (info.node_name, info.node_namespace)
+            for info in node.get_publishers_info_by_topic(TOPIC)
+        ),
+        'matched': publisher.get_subscription_count(),
     }
-    publishers = {
-        (info.node_name, info.node_namespace)
-        for info in node.get_publishers_info_by_topic(TOPIC)
-    }
-    if subscribers - {INTERFACE} or publishers - {PROBE}:
-        raise RuntimeError('Unexpected /diagnostics endpoint; refusing synthetic publication')
-    return nodes == EXPECTED and subscribers == {INTERFACE} and publishers == {PROBE}
+
+
+EXPECTED_GRAPH = {
+    'nodes': sorted(EXPECTED),
+    'subscribers': [INTERFACE],
+    'publishers': [PROBE],
+    'matched': 1,
+}
+
+
+async def wait_for_graph(node, publisher, timeout=8.0, settle_s=1.0, poll_s=.2):
+    """Wait for a continuously valid discovery graph; never publish here."""
+    deadline = time.monotonic() + timeout
+    stable_since = None
+    previous = None
+    last = None
+    while time.monotonic() < deadline:
+        last = graph_state(node, publisher)
+        now = time.monotonic()
+        if last != previous:
+            print(f'DDS discovery: {last}', flush=True)
+            previous = last
+        if last == EXPECTED_GRAPH:
+            if stable_since is None:
+                stable_since = now
+            if now - stable_since >= settle_s:
+                return
+        else:
+            stable_since = None
+        await asyncio.sleep(poll_s)
+    raise RuntimeError(
+        f'DDS discovery did not stabilize; refusing synthetic publication. '
+        f'Last graph: {last}; expected: {EXPECTED_GRAPH}'
+    )
+
+
+def require_graph(node, publisher):
+    """Recheck immediately before each publication; no retry on mismatch."""
+    current = graph_state(node, publisher)
+    if current != EXPECTED_GRAPH:
+        raise RuntimeError(
+            f'ROS graph changed; refusing synthetic publication. '
+            f'Observed: {current}; expected: {EXPECTED_GRAPH}'
+        )
 
 
 def status(hw, name, level, **values):
@@ -99,16 +138,11 @@ async def run(node):
         print(f'OK: {label}', flush=True)
 
     publisher = node.create_publisher(DiagnosticArray, TOPIC, 10)
-    deadline = time.monotonic() + 8.0
-    while not graph_ready(node) or publisher.get_subscription_count() != 1:
-        if time.monotonic() >= deadline:
-            raise RuntimeError('Standalone interface not discovered in domain 77')
-        await asyncio.sleep(.2)
+    await wait_for_graph(node, publisher)
     check('isolated ROS graph and diagnostic endpoints', True)
 
     def publish(*statuses):
-        if not graph_ready(node) or publisher.get_subscription_count() != 1:
-            raise RuntimeError('ROS graph changed; refusing synthetic publication')
+        require_graph(node, publisher)
         message = DiagnosticArray(status=list(statuses))
         message.header.stamp = node.get_clock().now().to_msg()
         publisher.publish(message)

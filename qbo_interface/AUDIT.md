@@ -305,3 +305,48 @@ contrôleurs physiques. L'interface reste accessible sans le SBE, et toute
 action demeure bloquée. Aucun test de profil, démarrage automatique ni
 modification d'un autre package. La cadence réelle des producteurs et
 les comportements physiques seront vérifiés lors d'un protocole distinct.
+
+
+### 2A — Premier essai ROS et durcissement du probe (2026-12-26)
+
+Sur le commit 4b95067, l'opérateur confirme une compilation classique
+sans erreur et une non-régression phase 1 de 18/18. Le probe phase 2A
+échoue immédiatement avec « Unexpected /diagnostics endpoint; refusing
+synthetic publication », code 1. Le garde-fou a refusé la publication
+synthétique ; la réception de diagnostics n'est donc pas qualifiée.
+
+Contre-vérification dans le domaine 77/localhost : un node temporaire
+du même nom crée le publisher sans jamais publier. Six observations
+à une seconde d'intervalle, toutes identiques dès la première :
+- nodes : qbo_interface_phase2a_probe et qbo_interface_web,
+  tous deux dans le namespace / ;
+- unique subscriber /diagnostics : qbo_interface_web (/).
+- unique publisher /diagnostics : qbo_interface_phase2a_probe (/).
+- subscriptions appariées : 1.
+
+Ces résultats ne montrent ni endpoint étranger persistant ni erreur de
+namespace. Une incohérence transitoire de découverte DDS lors du
+premier lancement est plausible mais non démontrée : l'ancien message
+d'erreur ne contenait pas l'identité de l'endpoint refusé.
+
+Correction limitée à scripts/probe_phase2a.py : attendre le graphe exact
+pendant au moins une seconde (observations toutes les 0,2 s, délai
+maximal 8 s), journaliser les identités à chaque changement et afficher
+les observations en cas de refus. Zéro publication pendant cette
+attente. Vérification stricte immédiatement avant chaque publication,
+sans réessai, y compris nombre d'endpoints (les doublons ne sont plus
+masqués par les ensembles) et une seule subscription appariée.
+L'isolation du domaine et les autres vérifications restent inchangées.
+Ce contrôle du graphe observé ne constitue pas un mécanisme d'isolation
+DDS supplémentaire ni une preuve de l'absence de participant non découvert.
+
+Six tests supplémentaires du garde-fou hors ROS : découverte transitoire,
+graphe instable, endpoint étranger persistant, doublons, changement
+après stabilisation et absence du node attendu. 31/31 tests Python au
+total, 4/4 JS ; probes 18/18 et 13/13 avec substituts ROS locaux et sockets
+réels. Aucun code du serveur ou package matériel modifié.
+Requalification : récupérer le commit du probe depuis la branche,
+sans recompilation ni modification d'une unité systemd. Relancer le
+probe 2A avec le serveur seul dans le domaine 77 ; redémarrer d'abord
+le serveur si des diagnostics synthétiques sont encore présents.
+Qualification sur Qbo en attente du nouveau résultat.

@@ -159,7 +159,13 @@ Bringup, SBE ou ancien serveur ne doit être lancé ; robot immobile et en
 sécurité. Utiliser uniquement le domaine DDS de test 77, en localhost,
 dans les deux terminaux. Le probe refuse de publier si les variables ne
 sont pas correctes ou si le graphe ne correspond pas au serveur seul et
-au probe. Les diagnostics sont synthétiques, sans action matérielle.
+au probe. La découverte DDS doit converger vers le graphe exact pendant
+au moins une seconde (observations toutes les 0,2 s, délai maximal 8 s).
+Le probe journalise les nodes, subscribers, publishers et nombre de
+subscriptions appariées à chaque changement pendant cette attente.
+Aucune publication durant l'attente, puis contrôle strict avant chaque
+publication (doublons et endpoints inattendus refusés). Les diagnostics
+sont synthétiques, sans action matérielle.
 
 Après récupération Git et compilation classique ciblée (voir ci-dessus),
 lancer depuis un premier terminal sourcé :
