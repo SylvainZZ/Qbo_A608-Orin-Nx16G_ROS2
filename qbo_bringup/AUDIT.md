@@ -1,8 +1,8 @@
 # Audit et fiabilisation de qbo_bringup
 
-- Statut : **phase 3C.1 bis validée sur Qbo (harnais ROS 2 Launch) ; phase 3C.2 MINIMAL à qualifier**
+- Statut : **phase 3C.2 premier cycle nominal MINIMAL réussi sur Qbo ; répétabilité et contrôle graphe/IDLE à compléter**
 - Date de référence : 26 décembre 2026
-- Version du document : 0.6.3
+- Version du document : 0.6.4
 - Version initiale du package : 0.1.1
 - Branche de travail : `feat/bringup-reliability`
 - Référence Git initiale : [39f56a4](https://github.com/SylvainZZ/Qbo_A608-Orin-Nx16G_ROS2/commit/39f56a4bceb9ffb8541de94081afe5681e76e543) — merge ReSpeaker V0.2.2.
@@ -799,7 +799,7 @@ En nominal, ROS Launch transmet explicitement SIGINT aux deux enfants et ils se 
 
 **Décision : phase 3C.1 bis validée sur Qbo dans le périmètre du harnais ROS 2 Launch réel.** Aucun changement de délai ni de politique d'arrêt/reprise requis. La durée d'arrêt, la libération des ressources et le comportement de sûreté des contrôleurs physiques restent à qualifier. Les durées de ce harnais ne sont pas des objectifs de performance imposés aux contrôleurs matériels.
 
-### Phase 3C.2 — MINIMAL nominal (protocole proposé, non réalisé)
+### Phase 3C.2 — MINIMAL nominal (premier cycle réalisé)
 
 Objectif : mesurer un démarrage et un arrêt de MINIMAL via le manager, sans SBE, sans interface web, sans autre profil et sans ordre de mouvement. Ce premier essai nominal ne comporte ni débranchement ni injection de panne ni redémarrage automatique. Les trois exécutables inclus dans les deux launch files sont `qbo_arduqbo`, `qbo_dynamixel` et `OrinA608Diag` (node OrinA608Diag_node). ReSpeaker est prévu dans MINIMAL ultérieurement (phase 5), pas dans ce test. RUNNING=2 est une preuve de survie du launch et non de disponibilité effective.
 
@@ -813,6 +813,57 @@ Premier protocole, sur un seul cycle :
 4. Si démarrage nominal et robot immobile hormis recentrage accepté, observer environ 30 s après la réponse START ; relever grappes de diagnostics (manager, profil MINIMAL, Arduqbo et QBoards, batterie/IMU/base/LCD/tête selon configuration, Dynamixel deux axes et Orin). Vérifier le graphe (attendu : manager et trois nodes du profil), puis STATUS. Les diagnostics WARNING/ERROR/STALE doivent être expliqués avant validation ; un état normal "Torque disabled (idle)" n'est pas un défaut. Ne pas déduire qu'une absence de mouvement valide les actionneurs.
 5. Appeler STOP explicitement, chronométrer la requête (temps CLI inclut la découverte DDS). Conserver le manager actif pour contrôler STATUS=STOPPED et IDLE, vérifier le retour du graphe au manager seul. Observer les logs de fin de processus et relever les éventuels descripteurs de ports ouverts par une inspection non invasive (fuser -v si disponible, sans -k). Ctrl+C au terminal 1 ; vérifier graphe vide et absence de processus (pgrep -af qbo_bringup_manager, qbo_arduqbo, qbo_dynamixel, OrinA608Diag). La capture bornée s'arrête seule (timeout 124 normal). Ne jamais tuer un processus non identifié ni tenter de relancer avant analyse.
 6. Transmettre journal manager, diagnostics complets, réponses START/STATUS/STOP, contrôles finaux et observations physiques. Déterminer après analyse les critères de disponibilité, les délais de démarrage/arrêt réels et le protocole de répétition nominale ou de correction. La qualification de la reconnexion, des profils dépendants, du démarrage à froid et des autres composants est hors de ce premier cycle.
+
+#### Résultats du premier cycle sur Qbo — 26 décembre 2026
+
+Référence fonctionnelle `d805672`, documentation `083a008`. Journaux opérateur `manager.log`, `commands.log`, `diagnostics(1).log` analysés (non ajoutés au dépôt). L'opérateur confirme les conditions physiques avant le START et Qbo à l'arrêt après le cycle. Aucun ordre de mouvement dans le protocole ; pas de compte rendu détaillé de mouvement/recentrage, ni de qualification mécanique.
+
+Le manager reçoit START à 10:04:20,967 (heure locale +01:00, epoch 1798275860,966934259). Réponse START success=true, RUNNING=2, avec message explicite « hardware readiness not checked ». Le chronométrage CLI comprend la découverte DDS et la réponse du service. Les temps ci-dessous sont relatifs à la réception de START dans le manager (et les durées STOP aux logs de début/fin de STOP).
+
+| Événement | Temps depuis START (s) |
+|---|---:|
+| Manager annonce launch RUNNING (PID 49392) | 0,505 |
+| DynamixelController ready (IDs 1 et 8 détectés) | 0,683 |
+| OrinA608Diag_node start (log) | 1,013 |
+| Premier diagnostic opérationnel Dynamixel (2 axes) | 1,664 |
+| Premiers diagnostics opérationnels Orin (6 tâches) | 1,989 |
+| Communication QBoard1 active, ID 0 V5 | 12,043 |
+| Communication QBoard2 active, ID 1 V3 | 12,173 |
+| Arduqbo operational (premier diagnostic) | 12,222 |
+| Première publication des 6 contrôleurs Arduqbo (dernière : Mouth) | 13,212 |
+
+Temps START CLI 1,678 s, depuis son lancement. Le profil RUNNING est donc une indication de survie du leader, pas un état fonctionnel. La première publication de l'ensemble des diagnostics opérationnels est observée 12,707 s après l'annonce RUNNING.
+
+Explication du délai matériel : dans `qbo_arduqbo/src/drivers/qboduino_driver.cpp` (constructeur QboDuinoDriver, lignes 32–76), les ports sont ouverts et sondés successivement, avec `usleep(5500000)` pour le boot Arduino après chaque tentative d'ouverture. `qbo_arduqbo/src/cereal_port/CerealPort.cpp` (CerealPort::open, ligne 70) ajoute 200 ms de stabilisation par port. Soit 11,4 s d'attentes fixes avec deux ports, cohérentes avec 11,419 s mesurées entre log BAUD/TIMEOUT et communication base active. Aucun changement de délai ni de contrôleur pour l'audit bringup.
+
+Diagnostic capture : 900 DiagnosticArray, 1557 status, tous niveau OK=0, dont 8 annonces « Node starting up » (hardware_id vide, à exclure de la disponibilité). 17 couples significatifs (hardware_id, name) avec 10 hardware_id non vides. Les compteurs et premiers horodatages sont mesurés dans les en-têtes ROS du journal, pas à l'instant de réception par un observateur indépendant.
+
+| hardware_id | name(s) | Première publication opérationnelle depuis START (s) | Observations |
+|---|---|---:|---|
+| qbo_bringup_manager | qbo_bringup/manager | Avant START | 59 messages, 8 IDLE puis 51 running, aucune erreur |
+| minimal | qbo_bringup/profile/MINIMAL | 0,518 | 51 messages RUNNING |
+| qbo_dynamixel | qbo_dynamixel: head_pan_joint ; qbo_dynamixel: head_tilt_joint | 1,664 | 101 par axe, Torque disabled (idle), Moving=False, IDs 1/8, 33/32 °C, alimentation mesurée 9,1 V pour les deux axes |
+| orin-nx-16g | OrinA608Diag_node: A608 Power, Temp, Fan/RAM/CPU, Network, Storage, System | 1,989 | 101 par tâche, jtop frais, CPU 3,8–18,4 %, RAM 13,1–13,5 %, GPU 0 %, VDD_IN 6,7–8,8 W, CPU 51,1–52,7 °C, TJ 54,3–54,8 °C |
+| System | qbo_arduqbo: Arduqbo Status | 12,222 | 91 messages, deux cartes reconnues, firmware tête V3, feedback frais (38–43 ms), watchdog/rejets=0 |
+| Qboard_3 | battery_ctrl: Battery Status | 13,061 | 90 messages, 12,90 V, Battery OK, alimentation batterie |
+| Qboard_1 | base_ctrl: Base Status | 13,065 | 90 messages, deux moteurs OK, aucune commande en échec ni arrêt en attente |
+| Qboard_4 | imu_ctrl: IMU Status | 13,097 | 90 messages, gyro/accéléromètre présents, IMU calibrée |
+| LCD | lcd_ctrl: LCD Status | 13,133 | 90 messages, LCD présent |
+| Qboard_5 | nose_ctrl: Nose Status ; mouth_ctrl: Mouth Status | 13,193 / 13,212 | 90 par tâche, feedback firmware, nez Off et bouche IDLE, aucun échec de commande |
+
+Plus grand intervalle observé entre en-têtes consécutifs : environ 1,026 s pour les contrôleurs et 2,001 s pour le manager/profil. À conserver comme référence nominale, pas comme seuil imposé. L'absence de diagnostic peut être un défaut de publication, pas nécessairement la mort d'un node. Le même hardware_id peut couvrir plusieurs statuts (ex. Qboard_5 pour Nose/Mouth, qbo_dynamixel pour les deux axes et orin-nx-16g pour six tâches). Le futur contrôle de disponibilité côté SBE devra distinguer les couples (hardware_id, name) attendus selon le profil/configuration et ignorer les annonces d'initialisation sans ID ; cela évite qu'un émetteur masque l'absence d'une autre tâche. Le délai de 10 s de DiagnosticsInspector actuel ne peut pas être utilisé comme grâce de démarrage globale pour les QBoards. Aucune modification du SBE ni ajout de watchdog ROS au bringup.
+
+Graphe ROS : `ros2 node list --no-daemon` a rendu une liste vide alors que STATUS MINIMAL=RUNNING et le journal montre des diagnostics continus. Une requête via le daemon immédiatement ensuite a listé 10 nodes : /qbo_bringup_manager, /OrinA608Diag_node, /qbo_dynamixel, /qbo_arduqbo et ses 6 nodes /qbo_arduqbo/{base_ctrl,battery_ctrl,imu_ctrl,lcd_ctrl,mouth_ctrl,nose_ctrl}. Trois exécutables de profil ne signifient donc pas seulement trois nodes ROS ; correction de l'attendu initial. Le code Humble de [DirectNode](https://github.com/ros2/ros2cli/blob/humble/ros2cli/ros2cli/node/direct.py) attend par défaut 0,5 s pour la découverte DDS sans daemon, ce qui explique plausiblement un inventaire incomplet ; la cause exacte sur Qbo reste à confirmer. Tester `ros2 node list --no-daemon --spin-time 5` et comparer au daemon, ainsi que l'option équivalente de service list. Ne pas considérer une liste vide isolée comme preuve d'arrêt.
+
+Arrêt : requête STOP reçue à 10:06:16,396, STOP commencé à 10:06:16,397, « Profile MINIMAL stopped successfully » à 10:06:17,453. Durée interne 1,055 s ; CLI 4,375 s (comprend découverte DDS, indiquer séparément). Les trois exécutables reçoivent SIGINT et se terminent proprement sans SIGTERM/SIGKILL ni escalade à 5 s. STATUS STOPPED=0, graphe revient au manager seul, fuser -v sans détenteur affiché pour les trois ports (limite : visibilité des permissions). Ctrl+C au manager, sortie propre. Inventaire final sans node, processus ni service résiduel ; confirmer en répétabilité avec délai de découverte augmenté. Aucun constat mécanique détaillé fourni et aucune preuve d'absence de tension sur actionneurs.
+
+Limite du protocole : capture passive de 120 s achevée normalement par timeout 124 avant STOP, dernier diagnostic à START+102,212 s, STOP reçu à START+115,429 s. Aucun diagnostic IDLE post-STOP dans ce fichier ; STATUS et logs STOP sont cependant conformes. Porter la capture à 300 s par cycle (ou l'arrêter manuellement après le diagnostic IDLE et le STOP du manager). Ne pas prolonger l'activation matérielle pour remplir le journal.
+
+**Décision : premier cycle nominal de démarrage et d'arrêt du profil MINIMAL réussi ; disponibilité diagnostique nominale et arrêt propre confirmés sur Qbo. Phase 3C.2 encore ouverte pour confirmer la répétabilité, l'observation du graphe direct et la transition diagnostique IDLE après STOP.** Les tests de mouvement, du démarrage à froid, de périphérique indisponible et de panne réelle ne sont pas inclus. Aucun changement fonctionnel.
+
+#### Suite proposée — Répétabilité nominale (3C.2.3, non réalisée)
+
+Deux cycles START / observation / STOP supplémentaires, manuels, avec le même manager, sans autres profils, SBE ou interface web. Reconfirmer à chaque START les conditions physiques et l'accord de recentrage énoncés ci-dessus. Ne jamais enchaîner automatiquement. Après un premier STOP réussi, vérifier absence de contrôleurs, STATUS STOPPED et diagnostic IDLE avant le START suivant. Relancer les captures passives bornées (300 s) avant chaque START, conserver des noms de logs distincts et attendre les diagnostics opérationnels réels avant l'observation de 30 s. Comparer les 10 nodes attendus via `ros2 node list --no-daemon --spin-time 5` et `ros2 node list`, avant/durant/après ; vérifier aussi la présence/absence du service avec un délai direct augmenté, si nécessaire. Si divergence persistante, relever RMW_IMPLEMENTATION, ROS_DOMAIN_ID et ROS_DISCOVERY_SERVER, sans modification de l'environnement ou des contrôleurs avant analyse. Relever les temps séparés CLI/manager et la disponibilité des 17 statuts (16 après exclusion du manager seul ; 15 pour les contrôleurs seuls, profil MINIMAL séparé). Arrêter le test en cas de défaut ou mouvement inattendu ; ne pas relancer en masquant l'anomalie.
 
 ## 7. Qualification finale prévisionnelle (non réalisée)
 
@@ -845,5 +896,6 @@ Pour chaque essai : objectif, état initial, conditions de sécurité, commandes
 | 2026-12-26 | 3B.2 | Cascade, reprise explicite et diagnostics (725255f) ; 41 tests sur Qbo confirmés, nouvelles clés IDLE observées, incident daemon CLI résolu sans changement de code |
 | 2026-12-26 | 3C.1 | Harnais réel ROS 2 Launch (0790c9d), 3/3 scénarios, code 0, groupes communs et aucun résidu ; escalade nominale à 5 s à traiter ; sécurité MINIMAL à valider |
 | 2026-12-26 | 3C.1 bis | Option non interactive (d805672), 42/42 tests en 5,471 s, 3/3 scénarios réels ROS Launch, arrêt nominal 5,116 s → 0,101 s, aucun résidu ; validée sur Qbo sans contrôleur matériel |
+| 2026-12-26 | 3C.2 premier cycle | MINIMAL nominal sur Qbo : 1557 statuts OK, disponibilité complète observée à 13,212 s, STOP interne 1,055 s, aucun processus résiduel ; répétabilité, découverte directe et diagnostic IDLE post-STOP à compléter |
 
 Les fichiers README, Systemd_setup et la documentation de tests seront consolidés progressivement en s'appuyant sur les étapes réellement validées. Le journal des évolutions est provisoirement centralisé ici afin de ne pas créer de documents redondants avant que l'architecture soit stabilisée.
