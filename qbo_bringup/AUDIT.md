@@ -1,8 +1,8 @@
 # Audit et fiabilisation de qbo_bringup
 
-- Statut : **phase 3B.2 — perte de dépendance, reprise explicite et diagnostics ; validation sur Qbo en attente**
+- Statut : **phase 3B.2 — supervision des dépendances et diagnostics validés sur Qbo à vide ; phase 3C à venir**
 - Date de référence : 26 décembre 2026
-- Version du document : 0.5.2
+- Version du document : 0.5.3
 - Version initiale du package : 0.1.1
 - Branche de travail : `feat/bringup-reliability`
 - Référence Git initiale : [39f56a4](https://github.com/SylvainZZ/Qbo_A608-Orin-Nx16G_ROS2/commit/39f56a4bceb9ffb8541de94081afe5681e76e543) — merge ReSpeaker V0.2.2.
@@ -596,11 +596,22 @@ ros2 service call /qbo_bringup/manage_profile qbo_msgs/srv/ManageProfile "{profi
 ```
 Attendu : True/0, False/4, False/0, False/0, refus explicites et listes vides. Relire diagnostics : demeurent IDLE OK, aucun profil suivi ni en erreur (le refus START ne crée pas de défaut suivi). Si une activation inattendue réussit, arrêter l'essai. Ctrl+C au terminal 1 ; contrôler les trois recherches de résidus habituelles. Fournir le log et les sorties.
 
-- [ ] Compilation ciblée classique réussie.
-- [ ] 41 tests ciblés réussis sur Qbo, y compris cascade de vrais processus Python de test.
-- [ ] Diagnostics à vide comportant les nouvelles clés, refus historiques et état IDLE préservés.
-- [ ] Aucun profil matériel/SBE lancé et aucun résidu à l'arrêt.
-- [ ] Validation de 3B.2 avant phase 3C.
+- [x] Compilation ciblée classique réussie selon confirmation opérateur (sortie colcon non transmise).
+- [x] 41 tests ciblés réussis sur Qbo selon confirmation opérateur (log unittest non transmis, durée Jetson non mesurée ici).
+- [x] Diagnostics à vide comportant les nouvelles clés et état IDLE observés ; autres résultats conformes selon l'opérateur.
+- [x] Aucun profil matériel/SBE lancé pendant le protocole à vide rapporté ; arrêt sans résidu conforme selon l'opérateur (sorties finales non recopiées).
+- [x] Validation de 3B.2 avant phase 3C.
+
+### Résultats sur Qbo — 26 décembre 2026
+
+Référence `725255f`. L'opérateur rapporte 41/41 tests réussis, puis une anomalie lors de l'interrogation du graphe : `ros2 topic echo /diagnostics` et `ros2 topic list` échouent côté client XML-RPC avec `RuntimeError: !rclpy.ok()`. Ce traceback ne prouve pas une défaillance de la publication du manager ; le daemon ROS 2 CLI est en cause dans l'accès au graphe (origine précise de son contexte invalide non déterminée).
+
+Contournement : depuis le même environnement sourcé, `ros2 node list --no-daemon`, `ros2 topic list --no-daemon`, `timeout 9s ros2 topic echo --no-daemon /diagnostics diagnostic_msgs/msg/DiagnosticArray`. Redémarrage du daemon CLI avec `ros2 daemon stop` puis `ros2 daemon start` ; l'opérateur confirme le rétablissement des diagnostics et des résultats conformes, sans modification de code.
+
+Preuve fournie : seul node applicatif `/qbo_bringup_manager` ; topics `/diagnostics`, `/parameter_events`, `/rosout`. Diagnostic à 1798271444.831754752 : niveau OK (0), IDLE, active_profiles_count=0, active_profiles=none, tracked_profiles=none, error_profiles=none, cinq profils disponibles, NAVIGATION désactivé. Les nouvelles clés sont effectivement publiées. Pour les futurs audits, privilégier les interrogations directes `--no-daemon` lorsque supportées, et ne réinitialiser que le daemon CLI si besoin.
+
+**Décision : phase 3B.2 validée dans son périmètre technique à vide**, sur confirmation opérateur et diagnostic fourni. Le fichier unittest, la durée mesurée sur Jetson, les réponses finales aux services et les contrôles de résidus ne sont pas joints à ce message ; ne pas inventer ces mesures. Aucun essai de profil réel ou de SBE actif ; les protections et l'état RUNNING doivent encore être confrontés au lancement effectif et à la disponibilité des composants en phase 3C.
+
 
 ## 7. Qualification finale prévisionnelle (non réalisée)
 
@@ -630,6 +641,6 @@ Pour chaque essai : objectif, état initial, conditions de sécurité, commandes
 | 2026-12-25 | 2C | Consolidation du point d'entrée et des dépendances (9e4e157), refus et arrêt au repos validés sur Qbo |
 | 2026-12-25 | 3A | Supervision Linux (7c6414f), 12/12 tests sur Qbo en 4,033 s ; non-régression ROS à vide et absence de résidus validées |
 | 2026-12-26 | 3B.1 | Décisions 3B approuvées ; 30/30 sur Qbo en 4,293 s ; double lancement refusé, commandes et réacquisition du verrou conformes (0738369) |
-| 2026-12-26 | 3B.2 | Cascade sur perte de prérequis, reprise explicite, diagnostics distincts ; 41 tests locaux OK, qualification Jetson en attente |
+| 2026-12-26 | 3B.2 | Cascade, reprise explicite et diagnostics (725255f) ; 41 tests sur Qbo confirmés, nouvelles clés IDLE observées, incident daemon CLI résolu sans changement de code |
 
 Les fichiers README, Systemd_setup et la documentation de tests seront consolidés progressivement en s'appuyant sur les étapes réellement validées. Le journal des évolutions est provisoirement centralisé ici afin de ne pas créer de documents redondants avant que l'architecture soit stabilisée.
