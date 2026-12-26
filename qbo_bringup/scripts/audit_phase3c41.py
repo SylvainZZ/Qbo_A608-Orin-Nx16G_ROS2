@@ -30,8 +30,11 @@ CASES = (
 
 
 class Probe(Node):
-    def __init__(self, log_stream):
-        super().__init__("qbo_phase3c41_probe")
+    def __init__(self, log_stream, node_name="qbo_phase3c41_probe",
+                 expected_profiles=None, extra_diagnostics=()):
+        super().__init__(node_name)
+        self.expected_profiles = EXPECTED if expected_profiles is None else set(expected_profiles)
+        self.diag_names = (LISTEN, TALK, USB, MANAGER, *extra_diagnostics)
         self.log_stream = log_stream
         self.start = time.monotonic()
         self.latest = {}
@@ -70,7 +73,7 @@ class Probe(Node):
 
     def on_diag(self, msg):
         for status in msg.status:
-            if status.name not in (LISTEN, TALK, USB, MANAGER):
+            if status.name not in self.diag_names:
                 continue
             level = status.level[0] if isinstance(status.level, bytes) else int(status.level)
             v = {item.key: item.value for item in status.values}
@@ -110,7 +113,7 @@ class Probe(Node):
         listen, talk = self.values(LISTEN), self.values(TALK)
         profiles = {p.strip() for p in self.values(MANAGER).get("active_profiles", "").split(",")}
         usb = self.values(USB)
-        return (profiles == EXPECTED and self.active is False
+        return (profiles == self.expected_profiles and self.active is False
                 and self.count_publishers("/tts_active") == 1
                 and self.count_publishers("/listen") == 1
                 and self.client.service_is_ready()
