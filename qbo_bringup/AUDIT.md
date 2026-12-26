@@ -1,13 +1,13 @@
 # Audit et fiabilisation de qbo_bringup
 
-- Statut : **audit Bringup manuel nominal clôturé le 26/12/2026 ; 3C.4.3 validée sur Qbo (70/70, cinq profils, arrêt global 3,124 s) ; qualification système/dégradée et fusion encore à valider**
+- Statut : **audit Bringup manuel nominal clôturé le 26/12/2026 ; 3C.4.3 validée sur Qbo (70/70, cinq profils, arrêt global 3,124 s) ; intégration sur main autorisée pour le périmètre manuel nominal ; qualification système/dégradée reportée**
 - Date de référence : 26 décembre 2026
 - Version du document : 1.0.0 (documentation ; version logicielle inchangée 0.1.1)
 - Version initiale du package : 0.1.1
 - Branche de travail : `feat/bringup-reliability`
 - Référence Git initiale : [39f56a4](https://github.com/SylvainZZ/Qbo_A608-Orin-Nx16G_ROS2/commit/39f56a4bceb9ffb8541de94081afe5681e76e543) — merge ReSpeaker V0.2.2.
 
-Ce document est le journal de référence de l'audit. Il doit être actualisé à chaque étape, en distinguant les constats du code, les observations sur Qbo, les choix validés et les tests encore à effectuer. Les documents historiques redondants sont archivés, préservés intégralement, lors de la clôture documentaire ; [README.md](README.md) est le guide d'exploitation actuel. Ne fusionner la branche vers main qu'après qualification finale et accord explicite de l'opérateur.
+Ce document est le journal de référence de l'audit. Il doit être actualisé à chaque étape, en distinguant les constats du code, les observations sur Qbo, les choix validés et les tests encore à effectuer. Les documents historiques redondants sont archivés, préservés intégralement, lors de la clôture documentaire ; [README.md](README.md) est le guide d'exploitation actuel. La qualification et l'accord de l'opérateur conditionnent l'intégration. Le 26/12/2026, l'opérateur a explicitement autorisé la fusion du périmètre nominal manuel validé ; les scénarios système/dégradés restent des chantiers non qualifiés.
 
 ## 1. Objectifs et contraintes
 
@@ -237,7 +237,7 @@ Le serveur actuel écoute sur 0.0.0.0:8080 ; aucun mécanisme d'authentification
 | 4 | Interface web indépendante et maintenance | Reportée au chantier interface/SBE ; pas d'interface de maintenance indépendante validée |
 | 5 | Intégration des composants qualifiés | Intégration nominale ReSpeaker et cinq profils validée (5A anticipée et 3C.4.3) ; périphériques indisponibles/reconnexion via Bringup restant à qualifier |
 | 6 | Démarrage autonome SBE et systemd | Reporté au chantier intégration système, démarrage actuel manuel ; aucune activation systemd pendant l'audit |
-| 7 | Qualification finale et documentation | Documentation consolidée, nominal manuel qualifié ; protocole dégradé et démarrage à froid/système non qualifiés ; fusion en attente d'accord et critères restants |
+| 7 | Qualification finale et documentation | Documentation consolidée, nominal manuel qualifié ; protocole dégradé et démarrage à froid/système non qualifiés ; intégration manuelle nominale autorisée ; critères système/dégradés reportés |
 
 La documentation initiale a été validée par l'opérateur (branche feat/bringup-reliability, commit 546a2ee). La phase 2B est validée par l'opérateur sur Qbo ; passage à la phase 2C autorisé. La migration du dashboard et les changements de systemd ne relèvent pas de la phase 2A.
 
@@ -1203,7 +1203,7 @@ Durant la seconde session complète 3C.4.3 (288 échantillons Orin, chargements 
 | Coexistence nominale | 70/70 sur les cinq profils, précédés de 40/40 audio, mesures détaillées ci-dessus ; précision ASR/AIML, reconnaissance faciale et mouvement ne sont pas requalifiés. |
 | Sécurité de mouvement | NAVIGATION réservé, follower non lancé, tests sur support ; MINIMAL peut recentrer la tête, protection physique nécessaire ; pas de qualification du déplacement. |
 | Documentation | README opérationnel, AUDIT (historique/mesures) et Systemd_setup actualisés ; anciennes versions conservées intégralement dans docs/archive, documentation matérielle et D435 préservées. |
-| Revue du diff et fusion | Diff depuis 39f56a4 au commit testé f5f05a6 : 28 commits, 31 fichiers, périmètre qbo_bringup et nettoyage SMACH qbo_interface autorisé. Aucun changement dans les contrôleurs, driver, vision, respeaker, SBE ou interfaces messages. Clôture documentaire seule ensuite. Aucune fusion automatique ; qualification restante et approbation explicite requises. |
+| Revue du diff et fusion | Diff depuis 39f56a4 au commit testé f5f05a6 : 28 commits, 31 fichiers, périmètre qbo_bringup et nettoyage SMACH qbo_interface autorisé. Aucun changement dans les contrôleurs, driver, vision, respeaker, SBE ou interfaces messages. Clôture documentaire seule ensuite. Fusion nominale explicitement autorisée le 26/12/2026 ; les qualifications restantes sont reportées et ne sont pas assimilées à des succès. |
 
 ### Suite recommandée (hors clôture du noyau nominal)
 
@@ -1211,7 +1211,7 @@ Durant la seconde session complète 3C.4.3 (288 échantillons Orin, chargements 
 2. Préparer l'interface web de maintenance indépendante et sa sécurité d'accès ; utiliser le service Bringup, pas un double orchestrateur. Revoir la consommation des diagnostics par SBE (absence/fraîcheur/ERROR des contrôleurs et états du launch).
 3. Qualifier les scénarios dégradés sur Qbo, périphérique absent, panne de node/launch et récupération USB ; arrêter les dépendants en cas de perte du prérequis technique ; ne pas déclencher de redémarrage implicite. Ne pas masquer les anomalies QBoard3, IMU, démarrage Vision ou intégrité AIML ; les traiter dans leur package si nécessaire.
 4. Versionner et tester systemd (environnement réellement sourcé, HOME, overlay usb_cam, audio utilisateur, accès USB, journaux persistants et stop ordonné) et démarrage à froid sans SBE/mouvement automatique ; valider ensuite séparation interface/SBE.
-5. Convenir du périmètre de la fusion avec l'opérateur, vérifier le diff final et les essais restants. La version logicielle reste 0.1.1, la documentation est versionnée 1.0.0 ; une éventuelle nouvelle version logicielle sera décidée séparément.
+5. L'opérateur autorise l'intégration du périmètre nominal manuel sur main ; conserver explicitement les essais restants pour les chantiers suivants. La version logicielle reste 0.1.1, la documentation est versionnée 1.0.0 ; une éventuelle nouvelle version logicielle sera décidée séparément.
 
 ## 8. Journal des évolutions
 
@@ -1239,6 +1239,8 @@ Durant la seconde session complète 3C.4.3 (288 échantillons Orin, chargements 
 | 2026-12-26 | 3C.4.1 | Talk/Listen/ReSpeaker : 25/26 contrôles, code 1 (dernière phrase non prononcée, contrôle reporté), 5057 OK + 1 WARN settling, 2 TTS OK et END ACK, 884 trames inhibées, 812 DoA à 10 Hz, zéro erreur USB/inférence, arrêts 0,405/0,705/0,404 s, contrôle final vide ; coexistence technique validée |
 | 2026-12-26 | 3C.4.2 | Retry cc3d2a4 : 40/40, 3 échanges (1 réponse pertinente, 2 abstentions), 548 trames inhibées, 685 DoA 10 Hz, réponse TTS active 314–345 ms après Listen, 3 END ACK, aucun résidu ; coupure batterie / état QBoard3 et refus initial d'intégrité AIML documentés, reprise technique validée ; 3C.4.3 préparée avec option --vision |
 | 2026-12-26 | 3C.4.3 | f5f05a6 : 70/70, 5 profils / 17 nodes, 79 inférences/embeddings sur 3 tours, 516 trames inhibées, 395 DoA à 10 Hz, 972 statuts OK pendant le dialogue ; 4 ERROR Vision transitoires au démarrage ; arrêt global 3,124 s, aucun résidu détecté ; nominal manuel validé |
-| 2026-12-26 | Clôture documentaire | Guide d'exploitation actualisé, historiques archivés, bilan et limites explicités ; aucune fusion ni changement de code de production |
+| 2026-12-26 | Clôture documentaire | Guide d'exploitation actualisé, historiques archivés, bilan et limites explicités ; aucune fusion à cette étape ni changement de code de production |
+
+| 2026-12-26 | Autorisation d'intégration | Accord explicite de l'opérateur pour fusionner feat/bringup-reliability sur main ; comparaison 39f56a4 → 0bed500 : 29 commits, 43 fichiers, exclusivement qbo_bringup et qbo_interface. Depuis f5f05a6, uniquement documentation ; système/dégradé restent non qualifiés. |
 
 Le journal des évolutions et les protocoles détaillés sont centralisés dans ce document. Voir [README.md](README.md) pour l'exploitation actuelle, [Systemd_setup.md](Systemd_setup.md) pour le futur chantier système, et [docs/archive/README.md](docs/archive/README.md) pour les anciennes procédures conservées.

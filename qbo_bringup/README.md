@@ -1,6 +1,6 @@
 # qbo_bringup — gestionnaire technique de Qbo
 
-**Statut au 26 décembre 2026 : exploitation manuelle nominale qualifiée sur Qbo.** Version logicielle actuelle : 0.1.1 ; version documentaire : 1.0.0. Référence matérielle testée : [f5f05a6](https://github.com/SylvainZZ/Qbo_A608-Orin-Nx16G_ROS2/commit/f5f05a6eee3ebf0abd36b9c20fb5fc7d0d64ff87), branche `feat/bringup-reliability`. La qualification dégradée/système et la décision de fusion restent ouvertes.
+**Statut au 26 décembre 2026 : exploitation manuelle nominale qualifiée sur Qbo.** Version logicielle actuelle : 0.1.1 ; version documentaire : 1.0.0. Référence matérielle testée : [f5f05a6](https://github.com/SylvainZZ/Qbo_A608-Orin-Nx16G_ROS2/commit/f5f05a6eee3ebf0abd36b9c20fb5fc7d0d64ff87), branche `feat/bringup-reliability`. Intégration sur main autorisée par l'opérateur pour le périmètre nominal manuel ; la qualification dégradée/système reste ouverte.
 
 Voir [AUDIT.md](AUDIT.md) pour l'inventaire d'origine, les décisions, mesures, protocoles et résultats. Ce README remplace les anciennes procédures d'installation et d'intégration.
 
@@ -186,7 +186,7 @@ python3 -m unittest -v test_profile_process test_manager_process_policy \
 | 3C.4.3 + VISION | 70/70 ; 17 nodes, 79 inférences visuelles dans les tours, 516 trames inhibées ; 972 statuts OK pendant le dialogue |
 | Arrêt global cinq profils | 3,124 s interne, sortie propre, aucun résidu détecté |
 
-La coexistence technique est qualifiée, indépendamment de la précision ASR/AIML et biométrique. L'audit technique manuel est clôturé ; **démarrage à froid/systemd, périphériques absents, pannes matérielles, bascule QBoard3, SBE et future interface web restent à qualifier**. Navigation/mouvement hors périmètre, pas de qualification complète ni fusion automatique.
+La coexistence technique est qualifiée, indépendamment de la précision ASR/AIML et biométrique. L'audit technique manuel est clôturé ; **démarrage à froid/systemd, périphériques absents, pannes matérielles, bascule QBoard3, SBE et future interface web restent à qualifier**. Navigation/mouvement hors périmètre, pas de qualification complète. L'intégration nominale manuelle sur main a été autorisée ; les qualifications restantes sont reportées.
 
 ## 7. Documentation complémentaire
 
