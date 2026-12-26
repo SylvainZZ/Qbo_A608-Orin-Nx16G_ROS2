@@ -1,8 +1,8 @@
 # Audit et fiabilisation de qbo_bringup
 
-- Statut : **phase 3B.1 — unicité du manager et protection des commandes, validation sur Qbo en attente**
+- Statut : **phase 3B.1 — unicité du manager et protection des commandes validées sur Qbo (à vide) — phase 3B.2 à venir**
 - Date de référence : 26 décembre 2026
-- Version du document : 0.5.0
+- Version du document : 0.5.1
 - Version initiale du package : 0.1.1
 - Branche de travail : `feat/bringup-reliability`
 - Référence Git initiale : [39f56a4](https://github.com/SylvainZZ/Qbo_A608-Orin-Nx16G_ROS2/commit/39f56a4bceb9ffb8541de94081afe5681e76e543) — merge ReSpeaker V0.2.2.
@@ -494,13 +494,26 @@ Attendu : MINIMAL STATUS success=true état 0 ; VISION START success=false état
 
 Arrêter le terminal 1 (Ctrl+C), contrôler les trois recherches de résidus, puis relancer le manager par `ros2 run qbo_bringup qbo_bringup_manager`. Attendu : lancement possible malgré le fichier de verrou existant, service disponible, node unique, IDLE. Arrêter normalement et vérifier à nouveau pgrep, graphe et service. Ne pas supprimer manager.lock.
 
-- [ ] Compilation ciblée classique réussie.
-- [ ] 30 tests sur Jetson réussis.
-- [ ] Second manager refusé, premier toujours seul et IDLE.
-- [ ] Refus de profils et préconditions de RESTART conformes.
-- [ ] Libération du verrou après arrêt et nouveau lancement possible, aucun résidu.
-- [ ] Aucun profil matériel activé.
-- [ ] Validation de 3B.1 avant 3B.2.
+- [x] Compilation ciblée classique (installation sous le workspace confirmée par le log, sortie colcon non transmise).
+- [x] 30 tests sur Jetson réussis.
+- [x] Second manager refusé, premier toujours seul et IDLE.
+- [x] Refus de profils et préconditions de RESTART conformes.
+- [x] Libération du verrou après arrêt et nouveau lancement possible, aucun résidu.
+- [x] Aucun profil matériel activé.
+- [x] Validation de 3B.1 avant 3B.2.
+
+### Résultats mesurés sur Qbo — 26 décembre 2026
+
+Référence de code : `0738369`. Log `qbo_phase3b1_tests.log` analysé (non ajouté au dépôt) : **30/30 tests réussis en 4,293 s**. Les deux erreurs injectées `lock busy` et `Profile cleanup incomplete: ['VISION']` sont suivies de `ok` ; les tests de nettoyage, de refus avant STOP/Popen et de verrou réel sont tous conformes.
+
+- Premier manager lancé par qbo_startup (PID 13461, launch installé sous le workspace). Deuxième lancement via ros2 run refusé avant création du node, message explicite, **code 1**.
+- Graphe : manager seul et service manage_profile présent. Trois diagnostics OK espacés de 2 s (1798270037, 1798270039, 1798270041), IDLE, zéro profil actif, cinq profils disponibles, NAVIGATION désactivé.
+- MINIMAL STATUS : True, état 0 ; VISION START : False, état 4 ; VISION RESTART : False, état 0 ; NAVIGATION RESTART : False, état 0 ; listes active_nodes et failed_nodes vides. Les logs du manager confirment les refus.
+- Ctrl+C : PID 13461 terminé proprement ; pgrep, node list et recherche du service vides. Fichier manager.lock toujours présent (0 octet, permissions 0600, propriétaire qbo-v2).
+- Nouveau lancement par ros2 run réussi sans supprimer le fichier ; second arrêt par Ctrl+C et les trois contrôles de résidus de nouveau vides.
+
+**Décision : phase 3B.1 validée sur Qbo dans son périmètre à vide.** Les tests de politique utilisent des processus de test ; aucune activation d'un contrôleur matériel. La sortie colcon et le code shell du unittest ne sont pas inclus dans le message, mais le unittest indique OK, l'exécutable installé a fonctionné et l'opérateur confirme la réussite. Les limites concernant les descendants d'autres groupes et la récupération après disparition du manager restent ouvertes.
+
 
 ## 7. Qualification finale prévisionnelle (non réalisée)
 
@@ -529,6 +542,6 @@ Pour chaque essai : objectif, état initial, conditions de sécurité, commandes
 | 2026-12-25 | 2B | Retrait SMACH (ef16be6), compilation classique de 2 packages, aucun résidu détecté, manager autonome et arrêt au repos validés |
 | 2026-12-25 | 2C | Consolidation du point d'entrée et des dépendances (9e4e157), refus et arrêt au repos validés sur Qbo |
 | 2026-12-25 | 3A | Supervision Linux (7c6414f), 12/12 tests sur Qbo en 4,033 s ; non-régression ROS à vide et absence de résidus validées |
-| 2026-12-26 | 3B.1 | Décisions 3B approuvées ; verrou et commandes protégées ; 30 tests locaux OK, qualification Jetson en attente |
+| 2026-12-26 | 3B.1 | Décisions 3B approuvées ; 30/30 sur Qbo en 4,293 s ; double lancement refusé, commandes et réacquisition du verrou conformes (0738369) |
 
 Les fichiers README, Systemd_setup et la documentation de tests seront consolidés progressivement en s'appuyant sur les étapes réellement validées. Le journal des évolutions est provisoirement centralisé ici afin de ne pas créer de documents redondants avant que l'architecture soit stabilisée.
