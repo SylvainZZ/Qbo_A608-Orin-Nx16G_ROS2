@@ -1,217 +1,197 @@
-# QBO Bringup Manager
+# qbo_bringup — gestionnaire technique de Qbo
 
-> **Phases 2C et 3A validées sur Qbo (supervision technique à vide) ; phase 3B.1 validée sur Qbo à vide ; phase 3B.2 validée à vide ; phase 3C.1 mesurée et validée sans matériel ; optimisation 3C.1 bis validée sur Qbo sans contrôleur matériel (42 tests, arrêt nominal du harnais 0,101 s) ; trois cycles MINIMAL nominaux réussis en 3C.2 (diagnostics complets en 13,122–13,212 s, arrêt interne 0,553–1,055 s), contrôle indépendant final vide, MINIMAL nominal validé ; intégration nominale VISION + MINIMAL validée (3C.3.1, sans visage ni follower, disponibilité diagnostique 4,871 s, arrêt interne 0,303 s) ; intégration nominale VOICE_OUTPUT + MINIMAL validée (3C.3.2, 2214 statuts OK, parole audible, arrêt interne 0,303 s, animation bouche désactivée), overlay tête V3 validé sur Qbo (3C.3.2 bis, 115/119 trames ACK, END ACK, retour IDLE, contrôle final vide) ; ReSpeaker V0.2.2 dans MINIMAL nominal validé sur Qbo (5A anticipée, 429 messages à 10 Hz, zéro erreur USB, STOP 1,105 s, contrôle final vide) ; intégration nominale VOICE_INPUT + MINIMAL/ReSpeaker validée (3C.3.3, 107/107 Listen OK, 3 transcriptions acceptées, 50 rejets à surveiller, DoA 9,99 Hz, STOP interne 0,754 s, contrôle final vide ; précision ASR non requalifiée) ; intégration nominale CONVERSATION_ENGINE validée (3C.3.4, 77/77 AIML OK, service à 16,790 s, 4 requêtes traitées dont 1 abstention sémantique, STOP 1,355 s, contrôle final vide) ; tous les profils disponibles qualifiés individuellement, coexistence technique Talk/Listen/ReSpeaker 3C.4.1 validée (25/26 contrôles, code 1 : dernière phrase non prononcée, reprise de transcription reportée ; 5057 OK et 1 WARN settling, 2 TTS OK, DoA 10 Hz, contrôle final vide) ; échanges vocaux AIML 3C.4.2 techniquement validés (40/40, 3 échanges, 1 réponse pertinente et 2 abstentions, 548 trames inhibées, aucun résidu). Refus initial de la banque AIML et anomalie QBoard3 documentés ; essai cinq profils 3C.4.3 à qualifier avec scripts/audit_phase3c42.py --vision (branche feat/bringup-reliability), alimentation externe stable, diagnostic batterie OK et ampli allumé.**
-> Le point d'entrée technique est maintenant `ros2 launch qbo_bringup qbo_startup.launch.py` : il lance uniquement le Bringup Manager, sans profil matériel ni SBE. Un verrou Linux local interdit désormais un deuxième manager sous le même compte et HOME ; ne pas supprimer le fichier manager.lock. Les protections des commandes, la reprise explicite après ERROR et la supervision des dépendances sont détaillées dans AUDIT.md. active_profiles ne publie désormais que les profils RUNNING au sens du processus launch ; tracked_profiles et error_profiles distinguent les entrées suivies et les défauts. `qbo_system.launch.py` est une activation explicite du SBE qui peut ensuite demander des profils ; ne pas l'utiliser en mode maintenance. Le profil NAVIGATION est réservé et indisponible ; VISION délègue au launch nominal Vision sans follower. MINIMAL élargi contient aussi qbo_respeaker (contrôle USB, DoA/VAD et mute indépendants de VOICE_INPUT) ; l'intégration nominale est validée, la coexistence nominale avec Whisper est validée ; les scénarios USB dégradés restent à qualifier ; coexistence nominale avec TTS et AIML validée. Ne pas lancer MINIMAL avant accord sur les conditions de sécurité (centrage Dynamixel possible si couple déjà activé).
->
-> La procédure actuelle et les limitations sont consignées dans [AUDIT.md](AUDIT.md). Les sections ci-dessous sont historiques jusqu'à leur consolidation ; elles ne constituent pas une procédure de démarrage à appliquer. Ne pas suivre les anciennes instructions d'installation/copie de fichiers, d'activation systemd ou de lancement FULL.
+**Statut au 26 décembre 2026 : exploitation manuelle nominale qualifiée sur Qbo.** Version logicielle actuelle : 0.1.1 ; version documentaire : 1.0.0. Référence matérielle testée : [f5f05a6](https://github.com/SylvainZZ/Qbo_A608-Orin-Nx16G_ROS2/commit/f5f05a6eee3ebf0abd36b9c20fb5fc7d0d64ff87), branche `feat/bringup-reliability`. La qualification dégradée/système et la décision de fusion restent ouvertes.
 
-Ce dossier contient tous les fichiers nécessaires pour implémenter le **QBO Bringup Manager**, une solution robuste de gestion des profils de nœuds qui mimique le comportement des Lifecycle Nodes.
+Voir [AUDIT.md](AUDIT.md) pour l'inventaire d'origine, les décisions, mesures, protocoles et résultats. Ce README remplace les anciennes procédures d'installation et d'intégration.
 
-## 📋 Contenu du dossier
+## 1. Rôle et architecture
 
-```
-qbo_bringup_implementation/
-├── ManageProfile.srv                  # Service message definition
-├── qbo_bringup_manager.py             # Node manager principal
-├── launch/
-│   ├── profile_minimal.launch.py      # Profil base
-│   ├── profile_vision.launch.py       # + vision
-│   ├── profile_navigation.launch.py   # + navigation
-│   └── profile_full.launch.py         # Complet
-├── test_bringup_manager.py            # Suite de tests automatisés
-├── INTEGRATION_GUIDE.md               # Guide complet d'installation
-└── README.md                          # Ce fichier
-```
+Le manager supervise des **profils de processus ROS 2 Launch**, pas des Lifecycle Nodes. Il n'interprète pas les diagnostics des contrôleurs pour décider du comportement et n'active aucun profil à son démarrage.
 
-## 🎯 Objectif
-
-Permettre le démarrage/arrêt dynamique de profils de nœuds via un service ROS 2, orchestré par `system_mode_manager` et `behavior_engine`, et exécuté via `action_executor`.
-
-## 🏗️ Architecture
-
-```
-system_mode_manager → behavior_engine → action_executor
-                                            ↓
-                                    (service call)
-                                            ↓
-                                  qbo_bringup_manager
-                                            ↓
-                            ┌───────────────┼───────────────┐
-                            ↓               ↓               ↓
-                      MINIMAL          VISION            FULL
-                   (launch files)   (launch files)  (launch files)
+```mermaid
+flowchart TD
+    O["Opérateur / future interface indépendante"] -->|ManageProfile| B["qbo_bringup_manager"]
+    S["SBE (activation distincte)"] -->|ManageProfile via Action Executor| B
+    B --> M["MINIMAL : Orin, QBoards, Dynamixel, ReSpeaker"]
+    B --> V["VISION"]
+    B --> I["VOICE_INPUT"]
+    B --> T["VOICE_OUTPUT"]
+    B --> A["CONVERSATION_ENGINE"]
+    M -. prérequis .-> V
+    M -. prérequis .-> I
+    M -. prérequis .-> T
+    M -. prérequis .-> A
+    B --> D["/diagnostics : états techniques"]
+    M --> D
+    V --> D
+    I --> D
+    T --> D
+    A --> D
+    D --> S
+    D --> O
 ```
 
-## 🚀 Installation rapide
+- **Bringup** : comment lancer/arrêter, vérifier les dépendances, superviser le processus launch et son groupe, publier l'état technique, nettoyer les processus.
+- **SBE** : quand et pourquoi utiliser les capacités, interpréter les diagnostics des contrôleurs (y compris absence/fraîcheur), décider d'une reprise ou d'un mode. Intégration SBE à requalifier.
+- **Interface web** : future maintenance indépendante du SBE, commandes techniques via le service, sans shell arbitraire ; pas de serveur de maintenance indépendant livré par cet audit.
+- **systemd** : supervision du service système, futur chantier ; ne pas activer l'ancien service/timer pendant la qualification manuelle.
 
-### 1. Copier les fichiers aux bons emplacements
+## 2. Profils
+
+| Profil | Launch installé | Responsabilité | Prérequis |
+|---|---|---|---|
+| MINIMAL | profile_minimal.launch.py | Orin/A608 diagnostics, ArduQbo, Dynamixel, ReSpeaker V0.2.2 (DoA/VAD, mute, USB) | Aucun |
+| VISION | profile_vision.launch.py | Caméra USB /dev/cam_usb, tracker YuNet, SFace ; follower et debug_image désactivés | MINIMAL |
+| VOICE_OUTPUT | voice_output.launch.py | PicoTTS, sortie PulseAudio, overlay animation de la bouche QBoard2 V3 | MINIMAL |
+| VOICE_INPUT | voice_input.launch.py | Listen/Faster-Whisper via venv whisper | MINIMAL |
+| CONVERSATION_ENGINE | conversation_engine.launch.py | AIML V2 via venv aiml, service de génération | MINIMAL |
+| NAVIGATION | profile_navigation.launch.py | Réservé, stub désactivé ; START/RESTART refusés | Non disponible |
+
+Pas de profil FULL. Les cinq profils disponibles sont indépendants hormis le prérequis MINIMAL : aucune inclusion récursive de celui-ci. MINIMAL n'active pas Whisper ; AIML seul ne relie pas automatiquement Listen et TTS sans orchestrateur.
+
+## 3. Préparer l'environnement (Qbo existant)
+
+Plateforme qualifiée : A608 / Orin NX 16 Go, Ubuntu 22.04, JetPack 6.1 (L4T R36.4.0), ROS 2 Humble, utilisateur qbo-v2. Workspace `~/qbo_ws`, dépôt `~/qbo_ws/src`. Conserver l'overlay caméra `~/qbo_usb_cam_ws/install`, les venv dédiés `~/venvs/whisper` et `~/venvs/aiml`, modèles/configurations et données privées déjà installés. Ne pas copier ou recréer les interfaces ROS existantes.
+
+Arrêter les nodes et vérifier le dépôt avant mise à jour ; ne jamais faire de nettoyage global des modifications locales.
 
 ```bash
-# Service message
-cp ManageProfile.srv ~/qbo_ws/src/qbo_msgs/srv/
-
-# Node manager
-cp qbo_bringup_manager.py ~/qbo_ws/src/qbo_bringup/qbo_bringup/
-
-# Launch files
-cp launch/*.launch.py ~/qbo_ws/src/qbo_bringup/launch/
-
-# Script de test
-cp test_bringup_manager.py ~/qbo_ws/src/qbo_bringup/test/
+cd ~/qbo_ws/src
+git status
+git branch --show-current
+git log -1 --oneline
+# Si la branche de travail est bien feat/bringup-reliability :
+git pull --ff-only origin feat/bringup-reliability
 ```
 
-### 2. Modifier les CMakeLists.txt / setup.py
-
-**qbo_msgs/CMakeLists.txt** :
-```cmake
-rosidl_generate_interfaces(${PROJECT_NAME}
-  "srv/ManageProfile.srv"
-  # ... autres messages ...
-)
-```
-
-**qbo_bringup/setup.py** :
-```python
-entry_points={
-    'console_scripts': [
-        'qbo_bringup_manager = qbo_bringup.qbo_bringup_manager:main',
-    ],
-},
-```
-
-### 3. Rebuild
+Quand le code a changé (pas nécessaire pour une modification documentaire seule), compilation ciblée dans un terminal propre :
 
 ```bash
+source /opt/ros/humble/setup.bash
+source ~/qbo_usb_cam_ws/install/setup.bash
 cd ~/qbo_ws
-colcon build --packages-select qbo_msgs qbo_bringup qbo_social
-source install/setup.bash
+colcon build --packages-select qbo_bringup qbo_interface
+source ~/qbo_ws/install/setup.bash
+ros2 pkg executables qbo_bringup
+ros2 interface show qbo_msgs/srv/ManageProfile
 ```
 
-### 4. Tester
+La compilation classique est celle validée sur Qbo. `--symlink-install` a échoué avec `option --editable not recognized` dans l'environnement étudié. Une installation intégrale depuis zéro n'est pas qualifiée ici : vérifier que les dépendances ROS (rclpy, launch, launch_ros, ament_index_python, diagnostic_msgs, qbo_msgs) et les packages qbo_driver, qbo_arduqbo, qbo_respeaker, qbo_vision/usb_cam sont effectivement résolus. qbo_social n'est requis que pour son lancement distinct. Les métadonnées actuelles ne déclarent pas exhaustivement tous les prérequis d'exécution ; ne pas considérer rosdep seul comme une installation complète.
+
+Conditions avant toute activation matérielle : Qbo sur support stable, roues/tête libres et possibilité d'arrêter l'alimentation ; MINIMAL peut recentrer la tête. Vérifier les liens UDEV `/dev/ttyQboard1`, `/dev/ttyQboard2`, `/dev/ttyDmx`, `/dev/cam_usb` (si Vision), droits du compte, alimentation logique en cohérence avec QBoard3, micro non muet et ampli allumé pour l'audio. Ne pas débrancher l'alimentation externe pendant l'essai. Ne pas démarrer un deuxième manager, ni lancer les mêmes contrôleurs à la main.
+
+## 4. Utiliser le Bringup manuellement
+
+Dans un premier terminal, sourcer ROS et workspace puis :
 
 ```bash
-# Terminal 1
-ros2 run qbo_bringup qbo_bringup_manager
-
-# Terminal 2
-ros2 service call /qbo_bringup/manage_profile qbo_msgs/srv/ManageProfile \
-  "{profile_name: 'MINIMAL', action: 'START'}"
+source ~/qbo_ws/install/setup.bash
+ros2 launch qbo_bringup qbo_startup.launch.py
 ```
 
-## 📖 Documentation complète
+Attendu : **manager seul, IDLE**, aucune capacité activée. Équivalent technique : `ros2 run qbo_bringup qbo_bringup_manager`. Un verrou local Linux sous le même compte/HOME interdit les doublons ; conserver le fichier `~/.local/state/qbo_bringup/manager.lock`. Son existence ne signifie pas que le verrou est détenu.
 
-Consultez [INTEGRATION_GUIDE.md](INTEGRATION_GUIDE.md) pour :
-- Instructions d'installation détaillées
-- Guide d'utilisation
-- Tests et debugging
-- Personnalisation
-
-## 🧪 Tests automatisés
+Second terminal :
 
 ```bash
-# Démarrer le manager
-ros2 run qbo_bringup qbo_bringup_manager
+source ~/qbo_ws/install/setup.bash
+ros2 node list --no-daemon --spin-time 5
+ros2 service list --no-daemon --spin-time 5 | grep /qbo_bringup
+timeout 8s ros2 topic echo --no-daemon /diagnostics diagnostic_msgs/msg/DiagnosticArray
 
-# Dans un autre terminal, lancer les tests
-python3 test_bringup_manager.py
+profile() {
+  ros2 service call /qbo_bringup/manage_profile qbo_msgs/srv/ManageProfile \
+    "{profile_name: '$1', action: '$2', target_nodes: []}"
+}
+profile MINIMAL STATUS
 ```
 
-## 📦 Profils disponibles
+Seulement après validation des conditions physiques, démarrer MINIMAL et attendre les diagnostics matériels OK, puis demander **uniquement** les autres profils nécessaires, séparément :
 
-| Profil       | Nœuds inclus                                           |
-|--------------|--------------------------------------------------------|
-| **MINIMAL**  | qbo_arduqbo, qbo_driver, qbo_audio                     |
-| **VISION**   | MINIMAL + qbo_vision, qbo_dynamixel, face_follower     |
-| **NAVIGATION**| MINIMAL + qbo_navigation, qbo_lidar, qbo_slam         |
-| **FULL**     | VISION + NAVIGATION (tous nœuds)                       |
-
-## 🔧 Personnalisation
-
-### Adapter les launch files
-
-Les fichiers `launch/profile_*.launch.py` sont fournis comme templates.
-**Vous devez les adapter** selon votre configuration :
-
-- Ports série (`/dev/ttyUSB0`, `/dev/ttyUSB1`, etc.)
-- Topics ROS
-- Paramètres des nœuds
-- Nœuds disponibles dans votre système
-
-### Ajouter un nouveau profil
-
-1. Créer `launch/profile_custom.launch.py`
-2. Modifier `PROFILE_LAUNCH_FILES` dans `qbo_bringup_manager.py`
-3. Rebuild et tester
-
-## 📝 Modifications nécessaires dans vos fichiers
-
-### action_executor.py (déjà fourni modifié)
-
-Le fichier modifié inclut :
-- Import de `ManageProfile`
-- Client service `/qbo_bringup/manage_profile`
-- Handlers `_handle_start_profile()` et `_handle_stop_node()` implémentés
-- Callback `_on_bringup_response()`
-
-### system_mode_manager.py (pas de modification nécessaire)
-
-Le `system_mode_manager` publie déjà les intents `START_PROFILE` avec le bon format JSON.
-
-### behavior_engine.py (pas de modification nécessaire)
-
-Le `behavior_engine` transmet déjà les intents correctement.
-
-## ✅ Checklist d'intégration
-
-- [ ] Service `ManageProfile.srv` ajouté à `qbo_msgs`
-- [ ] `qbo_bringup_manager.py` installé et exécutable
-- [ ] Launch files copiés et adaptés
-- [ ] `action_executor.py` mis à jour
-- [ ] `qbo_msgs` rebuild
-- [ ] `qbo_bringup` rebuild
-- [ ] `qbo_social` rebuild
-- [ ] Test manuel : `START MINIMAL` fonctionne
-- [ ] Test automatisé : `test_bringup_manager.py` passe
-- [ ] Intégration complète : nœuds manquants détectés et démarrés automatiquement
-
-## 🐛 Troubleshooting
-
-### Service non disponible
 ```bash
-ros2 service list | grep manage_profile
-# Si absent → vérifier que qbo_bringup_manager est lancé
+profile MINIMAL START
+# Attendre et vérifier les diagnostics des contrôleurs.
+# Exemples individualisés, à utiliser selon l'essai :
+# profile VOICE_OUTPUT START
+# profile VOICE_INPUT START
+# profile CONVERSATION_ENGINE START
+# profile VISION START
+profile MINIMAL STATUS
 ```
 
-### Launch file non trouvé
+Ordre nominal des cinq profils exercé en 3C.4.3 : MINIMAL → VOICE_OUTPUT → VOICE_INPUT → CONVERSATION_ENGINE → VISION. Le manager ne fait pas une attente de disponibilité matérielle ; attendre les diagnostics et services réels avant d'utiliser une capacité. Temps mesurés dans AUDIT.md, non délais garantis. 11 nodes MINIMAL avec manager ; 17 avec les cinq profils.
+
+### Contrat du service
+
+`/qbo_bringup/manage_profile` — `qbo_msgs/srv/ManageProfile`. Interface préservée :
+
+| Action | Comportement |
+|---|---|
+| STATUS | Consultation de l'état du profil demandé, non mutation |
+| START | Préconditions et fichier launch vérifiés ; refuse une instance déjà suivie, y compris ERROR |
+| STOP | Arrêt du groupe du profil ; refuse un prérequis avec dépendants encore suivis |
+| RESTART | Explicite ; vérifie les préconditions avant arrêt, ne relance pas les dépendants automatiquement |
+
+`profile_state` : 0 STOPPED, 1 STARTING, 2 RUNNING, 3 STOPPING, 4 ERROR. RUNNING signifie que le processus launch est vivant, pas que tous les enfants sont prêts. `active_nodes` contient des noms de profils suivis (peut inclure ERROR), non une liste du graphe ROS ; `target_nodes` réservé/non traité individuellement, utiliser la liste vide. `failed_nodes` ne constitue pas un inventaire de nodes enfants. Utiliser le diagnostic du manager et STATUS pour le suivi du profil, les diagnostics natifs et le graphe ROS pour les composants.
+
+Si un prérequis technique est perdu, le manager tente une cascade d'arrêt des dépendants et conserve les entrées en défaut si le nettoyage échoue ; pas de redémarrage ni de retry automatique à répétition. Un enfant peut mourir sans que son launch s'arrête : le SBE/outil de supervision doit interpréter absence, fraîcheur et contenu du diagnostic natif, et décider d'une reprise appropriée. Les tests de panne de processus ont été exécutés sur des fixtures, non sur un contrôleur matériel en service.
+
+### Arrêt volontaire
+
+Arrêter séparément les profils dépendants en cours d'utilisation avant MINIMAL, en vérifiant que TTS est au repos. Ou, pour l'arrêt global qualifié, Ctrl+C au terminal du manager : les profils dépendants sont arrêtés avant MINIMAL. SIGINT vers le launch non interactif, escalade bornée si nécessaire, groupe de processus nettoyé. Ne jamais tuer au hasard par motif ou supprimer le lock.
+
 ```bash
-ros2 pkg prefix qbo_bringup
-# Vérifier que les launch files sont dans install/qbo_bringup/share/qbo_bringup/launch/
+ros2 node list --no-daemon --spin-time 5
+ros2 service list --no-daemon --spin-time 5 | grep /qbo_bringup
+pgrep -af 'qbo_bringup_manager|qbo_arduqbo|qbo_dynamixel|OrinA608Diag|qbo_respeaker|face_tracker_node|face_recognition_node|usb_cam_node_exe|qbo_tts_pico|listen_whisper|qbo_aiml'
+fuser -v /dev/ttyQboard1 /dev/ttyQboard2 /dev/ttyDmx /dev/cam_usb
 ```
 
-### Nœuds ne démarrent pas
-- Vérifier les logs : `ros2 run qbo_bringup qbo_bringup_manager --ros-args --log-level debug`
-- Vérifier les ports série dans les launch files
-- Tester manuellement : `ros2 launch qbo_bringup profile_minimal.launch.py`
+Après arrêt global, aucune ligne de node/processus/service/détenteur des ports attendue (fuser limité par droits et visibilité). Pendant l'arrêt du manager seul, une absence du service est normale.
 
-## 📚 Références
+## 5. Diagnostics et dépannage
 
-- **Guide d'intégration** : [INTEGRATION_GUIDE.md](INTEGRATION_GUIDE.md)
-- **ROS 2 Launch API** : https://docs.ros.org/en/rolling/Tutorials/Intermediate/Launch/
-- **ROS 2 Services** : https://docs.ros.org/en/rolling/Tutorials/Beginner-CLI-Tools/Understanding-ROS2-Services/
+Le manager publie toutes les 2 s sur /diagnostics : `qbo_bringup/manager`, `qbo_bringup/profile/<profil>`. Clés `active_profiles` (RUNNING uniquement), `tracked_profiles` (suivis), `error_profiles`, `available_profiles`, `disabled_profiles` ; l'état IDLE seul n'est pas une preuve de bonne santé de tous les contrôleurs. Les diagnostics natifs conservent leurs responsabilités.
 
-## 🤝 Contribution
+| Observation | Action / interprétation |
+|---|---|
+| Double manager refusé | Vérifier le processus existant ; ne pas supprimer manager.lock. |
+| START dépendance manquante | Démarrer MINIMAL explicitement, si conditions de sécurité réunies, puis vérifier sa disponibilité. |
+| ERROR suivi | Examiner la cause et nettoyer ; RESTART explicite quand préconditions et sécurité le permettent. |
+| `xmlrpc.client.Fault … !rclpy.ok()` | Vérifier la découverte directe et si nécessaire redémarrer le daemon CLI (`ros2 daemon stop`, `ros2 daemon start`), pas les contrôleurs. |
+| `Power PC Off` malgré Jetson actif | Vérifier physiquement QBoard3 et l'alimentation ; incohérence documentée, pas de test de débranchement improvisé. |
+| AIML V2 UNAVAILABLE | Contrôler diagnostic / erreur d'intégrité de la banque (`qa_battery_ch.json` observé) ; ne pas contourner le contrôle. |
+| TTS success mais aucun son | Vérifier l'ampli, la sortie audio et le volume ; LED/animation ne prouve pas l'audibilité. |
+| Timeout Vision au START | Vérifier caméra/calibration et fraîcheur des diagnostics ; quatre ERROR initiaux résolus avant le probe 3C.4.3. |
+| Launch absent | Vérifier l'installation via `ros2 pkg prefix qbo_bringup` et compiler si nécessaire. |
 
-Cette implémentation est conçue pour être :
-- **Robuste** : gestion propre des erreurs
-- **Évolutive** : facile d'ajouter de nouveaux profils
-- **Testable** : suite de tests automatisés incluse
-- **Documentée** : guide complet fourni
+## 6. Tests et référence de qualification
 
-N'hésitez pas à adapter selon vos besoins !
+Tests ciblés de supervision, sans matériel, manager et profils arrêtés :
 
----
+```bash
+source ~/qbo_ws/install/setup.bash
+cd ~/qbo_ws/src/qbo_bringup/test
+python3 -m unittest -v test_profile_process test_manager_process_policy \
+  test_manager_lock test_dependency_supervision
+```
 
-**Auteur** : QBO Project Team
-**Date** : Avril 2026
-**Version** : 1.0.0
-**Licence** : À définir
+42/42 réussis sur Qbo au jalon 3C.1 bis. `scripts/audit_phase3c1.py` : fixtures de vrais processus ROS Launch sans contrôleur. `scripts/audit_phase3c41.py` : coexistence Talk/Listen ; `scripts/audit_phase3c42.py --on-robot --log-file ...` : dialogue avec AIML, ajouter `--vision` pour 3C.4.3. Ces scripts ne démarrent pas les profils ni n'exercent le SBE. Respecter les protocoles et conditions détaillés dans [AUDIT.md](AUDIT.md) avant de les lancer.
+
+| Jalon | Mesure |
+|---|---|
+| MINIMAL | 3 cycles nominaux, disponibilité diagnostique ~13,1–13,2 s |
+| 3C.4.1 Talk/Listen/ReSpeaker | 25/26 (stimulus non prononcé, contrôle reporté et exercé ensuite) |
+| 3C.4.2 + AIML | 40/40 ; 3 échanges, 548 trames inhibées, DoA 10 Hz |
+| 3C.4.3 + VISION | 70/70 ; 17 nodes, 79 inférences visuelles dans les tours, 516 trames inhibées ; 972 statuts OK pendant le dialogue |
+| Arrêt global cinq profils | 3,124 s interne, sortie propre, aucun résidu détecté |
+
+La coexistence technique est qualifiée, indépendamment de la précision ASR/AIML et biométrique. L'audit technique manuel est clôturé ; **démarrage à froid/systemd, périphériques absents, pannes matérielles, bascule QBoard3, SBE et future interface web restent à qualifier**. Navigation/mouvement hors périmètre, pas de qualification complète ni fusion automatique.
+
+## 7. Documentation complémentaire
+
+- [AUDIT.md](AUDIT.md) : historique et bilan de qualification, mesures et limites.
+- [Systemd_setup.md](Systemd_setup.md) : état actuel, futur chantier d'intégration système (pas une procédure d'activation).
+- [D435_setup.md](D435_setup.md) : procédure historique JetPack 6.2, distincte de la caméra USB qualifiée.
+- [Doc_qbo_fr.md](Doc_qbo_fr.md) et [Doc_qbo_en.md](Doc_qbo_en.md) : documentation matérielle historique, pas le reflet exact du câblage/firmware actuel.
+- [docs/archive/README.md](docs/archive/README.md) : anciennes procédures préservées, non applicables en l'état.

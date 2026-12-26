@@ -1,3 +1,5 @@
+> **Référence matérielle historique — non requalifiée dans l'audit Bringup du 26/12/2026.** Les descriptions matérielles d'origine ne reflètent pas nécessairement les modifications actuelles de Qbo. Voir [AUDIT.md](AUDIT.md) pour l'inventaire terrain et les constats récents.
+
 # Q.boards
 
 Le robot Qbo doit interagir avec son environnement. Pour ce faire, il est équipé de capteurs et d'actionneurs.

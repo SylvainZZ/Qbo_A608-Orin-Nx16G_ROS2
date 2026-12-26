@@ -1,3 +1,5 @@
+> **Document historique — non requalifié durant l'audit Bringup (26/12/2026).** Cette procédure cible JetPack 6.2, alors que la plateforme de référence est JetPack 6.1. Le profil VISION qualifié emploie la caméra USB `/dev/cam_usb`, non la D435. Ne pas appliquer cette procédure à la plateforme actuelle sans audit dédié.
+
 # ✅ D435 Setup — Installing `librealsense` and `realsense2_camera` for ROS 2 Humble on JetPack 6.2
 
 This guide explains how to install the RealSense SDK (`librealsense`) and the ROS 2 wrapper (`realsense2_camera`) to use the Intel RealSense D435 camera on an NVIDIA Jetson with JetPack 6.2 and ROS 2 Humble.

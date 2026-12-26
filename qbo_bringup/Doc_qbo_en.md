@@ -1,3 +1,5 @@
+> **Historical hardware reference — not requalified during the Bringup audit of 26 December 2026.** Hardware descriptions may not reflect the robot's current modifications. See [AUDIT.md](AUDIT.md) for recent observations.
+
 # Q.boards
 
 The Qbo robot needs to interact with its surroundings. Qbo has some sensors and actuators in order to achieve this goal.

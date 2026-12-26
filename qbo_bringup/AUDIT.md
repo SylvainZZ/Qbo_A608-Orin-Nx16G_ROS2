@@ -1,13 +1,13 @@
 # Audit et fiabilisation de qbo_bringup
 
-- Statut : **phase 3C.4.2 — chaîne vocale complète techniquement validée sur Qbo (40/40, 3 échanges) ; coupure et état QBoard3 documentés, pertinence ASR/AIML non requalifiée ; 3C.4.3 préparée**
+- Statut : **audit Bringup manuel nominal clôturé le 26/12/2026 ; 3C.4.3 validée sur Qbo (70/70, cinq profils, arrêt global 3,124 s) ; qualification système/dégradée et fusion encore à valider**
 - Date de référence : 26 décembre 2026
-- Version du document : 0.6.16
+- Version du document : 1.0.0 (documentation ; version logicielle inchangée 0.1.1)
 - Version initiale du package : 0.1.1
 - Branche de travail : `feat/bringup-reliability`
 - Référence Git initiale : [39f56a4](https://github.com/SylvainZZ/Qbo_A608-Orin-Nx16G_ROS2/commit/39f56a4bceb9ffb8541de94081afe5681e76e543) — merge ReSpeaker V0.2.2.
 
-Ce document est le journal de référence de l'audit. Il doit être actualisé à chaque étape, en distinguant les constats du code, les observations sur Qbo, les choix validés et les tests encore à effectuer. Les documents historiques restent en place à ce stade. Ne fusionner la branche vers main qu'après qualification finale et accord de l'opérateur.
+Ce document est le journal de référence de l'audit. Il doit être actualisé à chaque étape, en distinguant les constats du code, les observations sur Qbo, les choix validés et les tests encore à effectuer. Les documents historiques redondants sont archivés, préservés intégralement, lors de la clôture documentaire ; [README.md](README.md) est le guide d'exploitation actuel. Ne fusionner la branche vers main qu'après qualification finale et accord explicite de l'opérateur.
 
 ## 1. Objectifs et contraintes
 
@@ -216,7 +216,7 @@ Le serveur actuel écoute sur 0.0.0.0:8080 ; aucun mécanisme d'authentification
 
 ### 5.3 Choix validés et choix restant à confirmer
 
-- **Choix validé :** ReSpeaker V0.2.2 dans MINIMAL, indépendant de VOICE_INPUT. Le composant reste qualifié individuellement ; intégration et qualification nominale au niveau du profil réalisées en phase 5A anticipée ; défaut USB et coexistence à qualifier.
+- **Choix validé :** ReSpeaker V0.2.2 dans MINIMAL, indépendant de VOICE_INPUT. Le composant reste qualifié individuellement ; intégration et qualification nominale au niveau du profil réalisées en phase 5A anticipée ; coexistence nominale validée en 3C.4.3 ; scénarios USB dégradés restant à qualifier.
 - **Validé :** abandon de SMACH et suppression ciblée des références résiduelles après vérification. Pas de suppression du package qbo_interface sans évaluer les éléments utiles.
 - **Validé :** branche dédiée, documentation par phase, accord avant le passage à l'étape suivante et merge après qualification.
 - **Orientation retenue :** conserver ProfileProcess/subprocess dans un premier temps ; ROS Launch événementiel envisageable pour améliorer le suivi ; Lifecycle Nodes non imposés.
@@ -233,11 +233,11 @@ Le serveur actuel écoute sur 0.0.0.0:8080 ; aucun mécanisme d'authentification
 | 2A | Branche et documentation initiale | Validée : diff limité à AUDIT.md ; main inchangée |
 | 2B | Nettoyage SMACH ciblé | Validée : compilation classique ciblée, absence des résidus recherchés, manager IDLE et arrêt |
 | 2C | Consolidation des launch files | Sources consolidées ; démarrage technique sans profil et refus sûrs validés sur Qbo |
-| 3 | Fiabilisation des profils | États fidèles, délai et arrêt bornés, erreurs, logs, reprise ; tests unitaires et réels distincts |
-| 4 | Interface web indépendante et maintenance | Commande technique directe autorisée, états réels, SBE non requis ; accès sécurisé, arbitrage manuel/auto |
-| 5 | Intégration des composants qualifiés | ReSpeaker dans MINIMAL (5A anticipée avant 3C.3.3, voir journal actuel), Vision nominale, vérification audio/AIML sans régression |
-| 6 | Démarrage autonome SBE et systemd | Service(s) versionné(s), démarrage à froid, environnement, arrêt et relance |
-| 7 | Qualification finale et documentation | Protocole nominal/dégradé terminé, diff revu, accord avant merge |
+| 3 | Fiabilisation des profils | Nominal validé sur Qbo ; protections et cascade vérifiées sur fixtures réelles de processus Linux/ROS Launch ; défaillances matérielles restantes non qualifiées |
+| 4 | Interface web indépendante et maintenance | Reportée au chantier interface/SBE ; pas d'interface de maintenance indépendante validée |
+| 5 | Intégration des composants qualifiés | Intégration nominale ReSpeaker et cinq profils validée (5A anticipée et 3C.4.3) ; périphériques indisponibles/reconnexion via Bringup restant à qualifier |
+| 6 | Démarrage autonome SBE et systemd | Reporté au chantier intégration système, démarrage actuel manuel ; aucune activation systemd pendant l'audit |
+| 7 | Qualification finale et documentation | Documentation consolidée, nominal manuel qualifié ; protocole dégradé et démarrage à froid/système non qualifiés ; fusion en attente d'accord et critères restants |
 
 La documentation initiale a été validée par l'opérateur (branche feat/bringup-reliability, commit 546a2ee). La phase 2B est validée par l'opérateur sur Qbo ; passage à la phase 2C autorisé. La migration du dashboard et les changements de systemd ne relèvent pas de la phase 2A.
 
@@ -903,7 +903,7 @@ Découverte DDS : après START les deux commandes ros2 node list (avec daemon et
 
 **Décision : démarrage nominal et arrêt contrôlé de MINIMAL, répétabilité des deux cycles sous un même manager, réouverture des ressources, transitions RUNNING/STOPPED/IDLE et découverte directe validés sur le robot.** Le contrôle indépendant final après arrêt du manager (node/service/processus) confirme l'absence de résidus. **Phase 3C.2 nominale clôturée et validée matériellement sur Qbo**, sans changement de code. Aucun nouveau START nécessaire pour cette clôture. Les scénarios de démarrage à froid, panne, périphérique indisponible, les tests de mouvement et intégration SBE restent hors de ce périmètre.
 
-### Phase 3C.3 — Qualification progressive des autres profils (préparation)
+### Phase 3C.3 — Qualification progressive des autres profils (nominal validé)
 
 Après clôture 3C.2, commencer par **VISION seul en complément de MINIMAL** (3C.3.1), puis VOICE_OUTPUT (3C.3.2), VOICE_INPUT (3C.3.3), CONVERSATION_ENGINE (3C.3.4), puis coexistence (3C.3.5). Découpage proposé, accord de poursuivre reçu de l'opérateur le 26 décembre 2026 ; chaque sous-étape reste soumise à sa validation. Aucun changement aux packages de contrôle, audio, vision ni SBE pour cette préparation. NAVIGATION reste désactivé ; ReSpeaker intégration MINIMAL ultérieure (phase 5).
 
@@ -1073,7 +1073,7 @@ Sources : commands(6).log, manager(7).log, diagnostics(7).log et verification_fi
 
 **Décision : phase 3C.3.4 validée en nominal sur Qbo et clôturée avec accord de l'opérateur.** Tous les profils disponibles sont désormais qualifiés individuellement (NAVIGATION neutralisé). Cela ne requalifie ni la pertinence universelle de l'AIML, ni les diagnostics en cas de panne, ni la coexistence des profils. Conserver la séparation RUNNING launch / READY applicatif : le SBE décidera de l'usage des composants à partir de leur disponibilité et diagnostics. Aucune modification fonctionnelle.
 
-#### Phase 3C.4 — coexistence des profils (à qualifier)
+#### Phase 3C.4 — coexistence des profils (nominal validé)
 
 Ordre retenu : 3C.4.1 MINIMAL + VOICE_OUTPUT + VOICE_INPUT, 3C.4.2 ajout CONVERSATION_ENGINE avec appels manuels (pas de SBE), 3C.4.3 ajout VISION (sans follower ni mouvement) et arrêt global en cascade. Ne passer à l'étape suivante qu'après validation de l'opérateur.
 
@@ -1141,7 +1141,7 @@ Réponses AIML : 1 « Moi, c'est Qbo, un robot compagnon qui aime les échanges.
 
 **Décision : 3C.4.2 clôturée pour la coexistence technique vocale et la reprise Listen après les réponses, non-régression nominale des profils lors du retry ; pas de qualification sémantique complète, ni qualification du démarrage avec batterie critique, de la QBoard3 ou de l'intégrité de la banque AIML.** 1 réponse pertinente sur 3, 2 abstentions ; anomalie alimentation et intégrité conservées comme limites, conditions préalables renforcées pour 3C.4.3. Aucune modification du code de production.
 
-##### Préparation 3C.4.3 — cinq profils, visage visible et arrêt global (non réalisé)
+##### Préparation 3C.4.3 — cinq profils, visage visible et arrêt global (protocole réalisé)
 
 Objectif : reproduire trois échanges vocaux avec VISION en charge réelle (visage présent devant la caméra, inférence SFace), comparer les mesures à 3C.4.2, contrôler le graphe (17 nodes sans le harnais, 18 pendant le harnais) et l'arrêt global via SIGINT du manager. VISION a déjà été qualifié individuellement sans visage ; cette fois tester le traitement concomitant, pas une nouvelle campagne de précision faciale. Aucun SBE, NAVIGATION, follower, commande de déplacement, apprentissage ou changement de paramètres. qbo_face_vision.launch.py force start_enabled=True pour le tracker, profile_vision.launch.py transmet enable_follower=false/debug_image=false.
 
@@ -1153,21 +1153,65 @@ Attendus : 3 échanges complets, 70 contrôles automatiques si tous les tours so
 
 Arrêt global : une fois le dialogue terminé et TTS inactif, demander STATUS des profils et vérifier le graphe. Ctrl+C au terminal manager (tee -i pour conserver les logs), sans STOP préalables, afin d'exercer shutdown_all et l'ordre dépendants avant MINIMAL. Ne pas provoquer une panne matérielle ni tuer un contrôleur. Vérifier messages d'arrêt de chacun, aucun launch/enfant résiduel, nodes/services directs vides, fuser -v sur ports série et /dev/cam_usb (sans -k), absence de stream audio Qbo. Captures via tee manager.log, commands.log, diagnostics.log, conversation_probe.log, verification_finale.log. Confirmer audibilité/animation/visage dans le champ et arrêt réel. Qualification matérielle et suite seulement après analyse et accord de l'opérateur.
 
-## 7. Qualification finale prévisionnelle (non réalisée)
 
-Pour chaque essai : objectif, état initial, conditions de sécurité, commandes exactes, critères attendus, journaux, analyse et décision. Définir les seuils et délais au fil du développement, en fonction des mesures réelles.
+##### Résultats 3C.4.3 — cinq profils avec reconnaissance visuelle réelle et arrêt global (26 décembre 2026)
 
-- [ ] Compilation ciblée / installation reproductible et cohérente.
-- [ ] Démarrage à froid nominal, une seule instance de chaque contrôleur.
-- [ ] Démarrage avec périphérique indisponible ; diagnostic explicite et dégradation maîtrisée.
-- [ ] Reconnexion USB selon les capacités des composants.
-- [ ] Arrêt et relance de profil ; arrêt complet, libération des ressources et absence de processus résiduels.
-- [ ] Défaillance d'un node enfant/processus parent ; état technique et reprise cohérents.
-- [ ] Synchronisation du SBE et remontée des diagnostics.
-- [ ] Supervision web en maintenance, sans dépendance au SBE, commandes autorisées et résultat vérifié.
-- [ ] Coexistence et non-régression Talk, Listen, AIML, ReSpeaker et Vision.
-- [ ] Aucun mouvement automatique non autorisé ; protocole dédié avant toute activation de mouvement.
-- [ ] Documentation consolidée, revue du diff, validation finale par l'opérateur avant fusion.
+Source : qbo_phase3c43_ei2XPa.zip fourni par l'opérateur, cinq fichiers commands.log, conversation_probe.log, diagnostics.log, manager.log, verification_finale.log. Commit exécuté f5f05a6 (branche feat/bringup-reliability). L'opérateur estime l'essai conforme et souhaite clôturer l'audit. Le log summary contient 70/70 contrôles vrais, trois échanges terminés en 40,409 s ; le code numérique de sortie n'a pas été enregistré dans commands.log, mais l'état de tous les contrôles est explicite.
+
+- START MINIMAL 1798297233,371, launch RUNNING +0,503 s ; premier diagnostic ReSpeaker ready +4,034 s, carte batterie en fonctionnement. 11 nodes. START VOICE_OUTPUT 1798297374,227, RUNNING +0,502 s, premier diagnostic TTS +3,078 s. START VOICE_INPUT 1798297380,794, RUNNING +0,503 s, premier diagnostic Listen +3,841 s. START CONVERSATION_ENGINE 1798297392,722, RUNNING +0,503 s ; service AIML READY +17,560 s. START VISION 1798297419,538, RUNNING +0,502 s ; /dev/cam_usb -> video6, tracker premier diagnostic ERROR +4,027 s, récupération OK +8,043 s. Graphe de 17 nodes avant le probe, les cinq profils RUNNING ; aucun follower/SBE ni navigation. ready() du script +1,761 s.
+- 3 554 DiagnosticArray exploitables, 5 680 statuts : 5 675 OK, 1 WARN USB settling et 4 ERROR face_tracker « Video stream timeout or unavailable », tous au démarrage Vision. Le timeout initial est réel (stream_timeouts=1) ; pas de nouvelle occurrence dans le dialogue ni après. Les 972 statuts pendant les 40,409 s du probe sont tous OK. Batterie 277 mesures avec valeurs : 12,90–13,50 V, External Power=True, Power PC=True, Power Qboard=True ; 13,42–13,50 V durant le probe ; aucune erreur batterie. Pas de reproduction du défaut QBoard3 de 3C.4.2, mais bascule secteur/batterie non essayée.
+
+| Tour | Question de référence | Transcription réelle | Confidence | Invitation→Listen | Whisper inférence | AIML RTT | Listen→TTS active | Lecture |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| 1 | Qui es-tu ? | qui y est-tu? | 0,561 | 4,282 s | 535 ms | 207 ms | 365 ms | 2,473 s |
+| 2 | Tu viens d'où ? | Tu viens d'où ? | 0,782 | 4,437 s | 561 ms | 3 ms | 268 ms | 3,866 s |
+| 3 | Quelle est ta maison ? | quel est ta maison? | 0,679 | 4,940 s | 511 ms | 161 ms | 324 ms | 2,478 s |
+
+- Une réponse pertinente sur trois (« Je suis un robot Qbo adapté et développé par Sylvain. » au tour 2), deux abstentions sur les textes transmis, aucun appel en erreur. Trois questions reconnues au premier stimulus ; latence invitation→texte meilleure sur cet échantillon que lors du retry précédent, sans pouvoir déduire une amélioration intrinsèque du modèle (interaction et segmentation différentes). AIML 3 requests/0 internal_errors/0 unsuccessful, banque 688. Listen→TTS active 268–365 ms contre 314–345 ms sans Vision ; aucune dégradation systématique démontrée sur ces trois mesures. 3 TTS terminés, bouche Finished, END ACK, 57/62, 92/96, 57/62 trames ACK ; validation par diagnostics (pas de mesure acoustique ni nouvelle confirmation visuelle individuelle horodatée). L'opérateur juge l'essai conforme.
+- ReSpeaker : 395 observations, 10,00011 Hz, intervalle médian 99,996 ms, maximum 128,364 ms ; 25/39/25 observations pendant les lectures, aucun reconnect/failure USB, connecté/non muet, stamps monotones. Listen : 150+218+148=516 trames inhibées supplémentaires, zéro transcription dans fenêtres de lecture et garde ; stream 3/source 1 sans changement, aucune perte de trame, erreur d'inférence, reconnexion ou hard cap, trois transcriptions dans le probe et une autre après celui-ci hors fenêtre (non envoyée à AIML). 25 rejets sur la session dont 2 dans le probe. Pas d'inhibition persistante.
+- Vision pendant les tours (compteurs aux bornes diagnostiques) : 249/307/237 frames acceptées et 21/31/27 tentatives d'inférence et embeddings utilisables en hausse (793 frames, 79 inférences sur fenêtres par tour). Identity state RECOGNIZED aux trois fins de tour. Sur le probe complet, premier/dernier diagnostic exploitable : 695→1670 frames acceptées, 90 rejets constants, 9→99 inférences/embeddings, zéro erreur d'inférence et timeout input, stream_timeouts=1 inchangé ; 2 pertes tracking antérieures au dialogue, 4 resets input constants durant celui-ci. 3 confirmations et 2 révocations d'identité cumulées au dernier diagnostic du probe ; ne pas assimiler l'état reconnu à une validation biométrique d'identité continue. Coût reconnaissance sur fenêtre diagnostique finale du probe : total mean 29,486 ms, p95 37,493 ms, max 45,530 ms ; source age mean 115,363 ms. À la fin de la session caméra, 2451 frames reçues, 2361 acceptées, 90 rejetées, 106 inférences utilisables/0 erreur, 74 small face rejections, identité UNKNOWN ; pertes/revocations et temps de démarrage à suivre côté Vision, pas de changement dans ce chantier.
+
+| Ressource échantillonnée | 3C.4.2 (69 échantillons, quatre profils) | 3C.4.3 (41 échantillons, cinq profils) |
+|---|---:|---:|
+| RAM | 28,1–29,3 % | 30,9–31,1 % |
+| CPU | 7,5–30,8 % | 23,2–48,7 % |
+| GPU | 0–99,8 % | 0–99,8 % |
+| VDD_IN | 7,2–14,3 W | 8,2–13,2 W |
+| Température CPU | 56,2–58,2 °C | 58,4–61,0 °C |
+
+Durant la seconde session complète 3C.4.3 (288 échantillons Orin, chargements inclus) : RAM 16,1–31,1 %, CPU 4,3–99,5 %, GPU 0–99,8 %, VDD_IN 6,8–18,4 W, CPU 53,7–63,8 °C. Cette charge ne justifie pas une nouvelle optimisation Bringup ; pics GPU et charges de lancement à surveiller. Ce sont des valeurs échantillonnées sur des fenêtres différentes, pas des pics absolus ni une qualification thermique/endurance.
+
+**Arrêt global réel** : SIGINT manager, Shutdown requested, puis VISION 0,303 s → CONVERSATION_ENGINE 1,306 s → VOICE_INPUT 0,704 s → VOICE_OUTPUT 0,353 s → MINIMAL 0,453 s. Durée du premier log Stopping (1798297519,951) au dernier Profile stopped (1798297523,075) : 3,124 s. Les dix processus enfants mentionnés dans manager.log terminent proprement, All profiles stopped, manager process has finished cleanly (PID 47573), pas d'escalade SIGTERM/SIGKILL observée. Le contrôle final direct ne relève aucun node, processus, service ni détenteur des trois ports série et de la caméra (limites de visibilité et permissions fuser). Arrêt global manager qualifié sur Qbo, distinct de la cascade automatique après une panne réelle, qui n'a pas été provoquée.
+
+**Décision : 3C.4.3 et phase 3C nominale clôturées.** Coexistence effective des cinq profils sur Qbo en démarrage manuel, Vision en inférence réelle, audio/DoA et arrêt global validés. Quatre diagnostics Vision ERROR transitoires avant disponibilité, sans défaut subsistant pendant le dialogue. Précision linguistique, biométrie, fonctionnement en mouvement, défaillances matérielles, bascule QBoard3 et démarrage systemd/SBE ne sont pas requalifiés. Aucun changement de code de production dans la clôture documentaire.
+
+## 7. Bilan de qualification et limites de clôture
+
+**Décision de clôture :** l'audit du noyau technique Bringup en exploitation manuelle nominale est clôturé à la demande de l'opérateur. Ce périmètre est une base utilisable pour poursuivre le projet Qbo, et ne constitue pas la qualification finale de toutes les situations du cahier des charges initial. Aucun test simulé n'est compté comme validation matérielle.
+
+| Critère initial | État au 26/12/2026 |
+|---|---|
+| Compilation ciblée / installation | Validée sur l'environnement Qbo existant (build classique sans --symlink-install ; dépendances et installation propre à partir de zéro non requalifiées). |
+| Démarrage à froid du système | Non testé dans les conditions définies ; redémarrage après coupure batterie en 3C.4.2 n'est pas un test de démarrage systemd à froid. |
+| Unicité manager | Refus double lancement et réacquisition du verrou sous le même compte/HOME validés ; pas de verrou inter-utilisateurs ou distribué. |
+| Démarrage avec périphérique indisponible | Non qualifié sur Qbo dans le cadre Bringup. RUNNING signifie processus launch vivant, jamais disponibilité matérielle. |
+| Reconnexion USB | ReSpeaker qualifié individuellement précédemment ; campagne dégradée avec Bringup non effectuée. |
+| Arrêt et relance | Trois cycles MINIMAL, arrêts individuels et arrêt global réel des cinq profils validés, sans résidu détecté ; reprise après ERROR vérifiée sur fixtures, pas par panne matérielle. |
+| Défaillance d'un enfant / parent | Fixtures Linux/ROS Launch : sortie enfant n'implique pas la sortie du launch ; sortie parent détectée, groupe nettoyé, cascade des dépendants et reprise explicite testées. Défaillance réelle d'un contrôleur matériel non provoquée. |
+| Synchronisation SBE / diagnostics | Contrat technique stabilisé (service et diagnostics) ; consommation, arbitrage et reprise SBE non requalifiés. |
+| Interface web indépendante | Orientation approuvée ; réalisation, contrôle d'accès et service à traiter dans le chantier interface/SBE. |
+| Coexistence nominale | 70/70 sur les cinq profils, précédés de 40/40 audio, mesures détaillées ci-dessus ; précision ASR/AIML, reconnaissance faciale et mouvement ne sont pas requalifiés. |
+| Sécurité de mouvement | NAVIGATION réservé, follower non lancé, tests sur support ; MINIMAL peut recentrer la tête, protection physique nécessaire ; pas de qualification du déplacement. |
+| Documentation | README opérationnel, AUDIT (historique/mesures) et Systemd_setup actualisés ; anciennes versions conservées intégralement dans docs/archive, documentation matérielle et D435 préservées. |
+| Revue du diff et fusion | Diff depuis 39f56a4 au commit testé f5f05a6 : 28 commits, 31 fichiers, périmètre qbo_bringup et nettoyage SMACH qbo_interface autorisé. Aucun changement dans les contrôleurs, driver, vision, respeaker, SBE ou interfaces messages. Clôture documentaire seule ensuite. Aucune fusion automatique ; qualification restante et approbation explicite requises. |
+
+### Suite recommandée (hors clôture du noyau nominal)
+
+1. Auditer la QBoard3 et valider alimentation/BP/bascule secteur-batterie/arrêt propre avec protocole dédié ; ne pas tester par coupure improvisée.
+2. Préparer l'interface web de maintenance indépendante et sa sécurité d'accès ; utiliser le service Bringup, pas un double orchestrateur. Revoir la consommation des diagnostics par SBE (absence/fraîcheur/ERROR des contrôleurs et états du launch).
+3. Qualifier les scénarios dégradés sur Qbo, périphérique absent, panne de node/launch et récupération USB ; arrêter les dépendants en cas de perte du prérequis technique ; ne pas déclencher de redémarrage implicite. Ne pas masquer les anomalies QBoard3, IMU, démarrage Vision ou intégrité AIML ; les traiter dans leur package si nécessaire.
+4. Versionner et tester systemd (environnement réellement sourcé, HOME, overlay usb_cam, audio utilisateur, accès USB, journaux persistants et stop ordonné) et démarrage à froid sans SBE/mouvement automatique ; valider ensuite séparation interface/SBE.
+5. Convenir du périmètre de la fusion avec l'opérateur, vérifier le diff final et les essais restants. La version logicielle reste 0.1.1, la documentation est versionnée 1.0.0 ; une éventuelle nouvelle version logicielle sera décidée séparément.
 
 ## 8. Journal des évolutions
 
@@ -1194,5 +1238,7 @@ Pour chaque essai : objectif, état initial, conditions de sécurité, commandes
 | 2026-12-26 | 3C.3.4 | CONVERSATION_ENGINE + MINIMAL : 77/77 AIML OK, 2708 OK + 1 WARN settling, 688 passages, service prêt en 16,790 s, 4 requêtes traitées (3 conformes, 1 abstention sémantique), zéro erreur interne, STOP 1,355/0,353 s, contrôle final vide ; qualification individuelle nominale clôturée |
 | 2026-12-26 | 3C.4.1 | Talk/Listen/ReSpeaker : 25/26 contrôles, code 1 (dernière phrase non prononcée, contrôle reporté), 5057 OK + 1 WARN settling, 2 TTS OK et END ACK, 884 trames inhibées, 812 DoA à 10 Hz, zéro erreur USB/inférence, arrêts 0,405/0,705/0,404 s, contrôle final vide ; coexistence technique validée |
 | 2026-12-26 | 3C.4.2 | Retry cc3d2a4 : 40/40, 3 échanges (1 réponse pertinente, 2 abstentions), 548 trames inhibées, 685 DoA 10 Hz, réponse TTS active 314–345 ms après Listen, 3 END ACK, aucun résidu ; coupure batterie / état QBoard3 et refus initial d'intégrité AIML documentés, reprise technique validée ; 3C.4.3 préparée avec option --vision |
+| 2026-12-26 | 3C.4.3 | f5f05a6 : 70/70, 5 profils / 17 nodes, 79 inférences/embeddings sur 3 tours, 516 trames inhibées, 395 DoA à 10 Hz, 972 statuts OK pendant le dialogue ; 4 ERROR Vision transitoires au démarrage ; arrêt global 3,124 s, aucun résidu détecté ; nominal manuel validé |
+| 2026-12-26 | Clôture documentaire | Guide d'exploitation actualisé, historiques archivés, bilan et limites explicités ; aucune fusion ni changement de code de production |
 
-Les fichiers README, Systemd_setup et la documentation de tests seront consolidés progressivement en s'appuyant sur les étapes réellement validées. Le journal des évolutions est provisoirement centralisé ici afin de ne pas créer de documents redondants avant que l'architecture soit stabilisée.
+Le journal des évolutions et les protocoles détaillés sont centralisés dans ce document. Voir [README.md](README.md) pour l'exploitation actuelle, [Systemd_setup.md](Systemd_setup.md) pour le futur chantier système, et [docs/archive/README.md](docs/archive/README.md) pour les anciennes procédures conservées.
