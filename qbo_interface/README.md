@@ -2,8 +2,8 @@
 
 Version package **0.2.0** — phase 1 validée sur Qbo le 2026-12-26 ;
 phase 2A : réception ROS réelle de diagnostics synthétiques qualifiée sur
-Qbo (13/13, code 0, le 2026-12-26). Arrêt final à consigner et essais
-avec les contrôleurs réels à qualifier séparément. La version d'installation reste 0.2.0 pendant cette
+Qbo (13/13, code 0, le 2026-12-26). Arrêt final sans résidu confirmé ;
+essais avec les contrôleurs réels à qualifier séparément. La version d'installation reste 0.2.0 pendant cette
 itération ; suivre le commit Git.
 
 La base est le commit `6aa3a66` de `main`, après intégration du Bringup.

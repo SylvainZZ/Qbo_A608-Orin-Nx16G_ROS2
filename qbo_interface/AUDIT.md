@@ -421,3 +421,17 @@ physiques et les détails de la présentation attendent les étapes
 suivantes. Le domaine 77 est uniquement un outil d'isolation des
 essais synthétiques et n'est pas une nouvelle exigence d'exploitation
 du robot. Aucun changement de code dans ce commit documentaire.
+
+### 2A — Clôture de la qualification (2026-12-26)
+
+L'opérateur confirme, sur la référence documentaire ec88f12 :
+arrêt contrôlé sans processus résiduel, retrait des variables de test
+ROS_DOMAIN_ID et ROS_LOCALHOST_ONLY. Les probes sur cache initialement
+vide donnent 18/18 (phase 1) et 13/13 (phase 2A sur le chemin ROS
+Humble → WebSocket réel avec diagnostics synthétiques). Les incidents
+de découverte et les répétitions sur cache non vide ont été analysés
+ci-dessus. **Phase 2A validée dans ce périmètre et clôturée.**
+Les diagnostics des véritables contrôleurs et leur cadence restent à
+qualifier séparément ; aucune action physique ni profil lancé.
+Phase 2B (panneaux repliables et présentation des données techniques)
+approuvée par l'opérateur.
