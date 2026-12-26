@@ -17,7 +17,7 @@ async def local_only(request, handler):
     """Reject non-local Host headers and cross-origin WebSocket requests."""
     host = request.host
     if host.split(':', 1)[0].lower() not in ('127.0.0.1', 'localhost'):
-        raise web.HTTPForbidden(text='Phase 1: accès local uniquement.')
+        raise web.HTTPForbidden(text='Accès local uniquement.')
     origin = request.headers.get('Origin')
     if origin is not None and origin != f'http://{host}':
         raise web.HTTPForbidden(text='Origine non autorisée.')
@@ -63,7 +63,7 @@ class DashboardWeb:
                     await asyncio.wait_for(ws.send_json({
                         'type': 'command_result',
                         'status': 'error',
-                        'message': 'Phase 1 : interface en lecture seule.',
+                        'message': 'Interface en lecture seule.',
                     }), timeout=2.0)
                 elif msg.type == WSMsgType.ERROR:
                     break

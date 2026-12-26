@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Qbo interface: passive ROS 2 collector and independent web server.
 
-Phase 1: strictly read-only. SBE topics are optional observations.
+Phase 2A: strictly read-only. SBE topics are optional observations.
 """
 
 import asyncio
@@ -21,8 +21,10 @@ from rclpy.node import Node
 from rclpy.executors import SingleThreadedExecutor
 from rclpy.signals import SignalHandlerOptions
 from diagnostic_msgs.msg import DiagnosticArray
+from rcl_interfaces.msg import ParameterDescriptor
 from qbo_msgs.msg import WorldState, SocialEvent, BehaviorIntent, DecisionTrace
 
+from .diagnostics import DiagnosticCache
 from .web_server import DashboardWeb
 
 
@@ -33,6 +35,13 @@ class QboDashboardNode(Node):
         super().__init__('qbo_interface_web')
 
         self.declare_parameter('port', 8080)
+        self.declare_parameter(
+            'diagnostic_stale_after_s', 10.0,
+            descriptor=ParameterDescriptor(read_only=True),
+        )
+        self.diagnostics = DiagnosticCache(
+            self.get_parameter('diagnostic_stale_after_s').value
+        )
         self.snapshot_sink = None
 
         # ── Données système ──────────────────────────────────────────────
@@ -41,21 +50,6 @@ class QboDashboardNode(Node):
             'mode': 'UNKNOWN',
             'profile': None,
             'missing_nodes': None,
-
-            # Batterie
-            'battery_v': None,
-            'runtime_min': None,
-            'charging': None,
-
-            # Thermique
-            'cpu_temp': None,
-            'gpu_temp': None,
-            'ram_pct': None,
-            'cpu_pct': None,
-            'power_w': None,
-
-            # Nœuds hardware
-            'nodes': {},
 
             'world_received': False,
             'social_received': False,
@@ -129,19 +123,7 @@ class QboDashboardNode(Node):
             'mode': self.state['mode'],
             'profile': self.state['profile'],
             'missing_nodes': self.state['missing_nodes'],
-            'battery': {
-                'voltage': self.state['battery_v'],
-                'runtime_min': self.state['runtime_min'],
-                'charging': self.state['charging'],
-            },
-            'thermal': {
-                'cpu_temp': self.state['cpu_temp'],
-                'gpu_temp': self.state['gpu_temp'],
-                'ram_pct': self.state['ram_pct'],
-                'cpu_pct': self.state['cpu_pct'],
-                'power_w': self.state['power_w'],
-            },
-            'nodes': self.state['nodes'],
+            **self.diagnostics.snapshot(),
             'world': {
                 'face_present': self.state['face_present'],
                 'face_stable': self.state['face_stable'],
@@ -179,55 +161,8 @@ class QboDashboardNode(Node):
             'log': list(self.state['log']),
         })
 
-    @staticmethod
-    def safe_level(level):
-        if isinstance(level, int):
-            return level
-        if isinstance(level, (bytes, bytearray)):
-            return level[0] if level else 3
-        try:
-            return int(level)
-        except (ValueError, TypeError):
-            return 3
-
-    @staticmethod
-    def _fv(raw: str) -> float | None:
-        """Parse flottant depuis une chaîne."""
-        try:
-            value = float(raw.split()[0].replace(',', '.').strip())
-            return value if math.isfinite(value) else None
-        except (ValueError, TypeError, IndexError, AttributeError):
-            return None
-
     def _on_diag(self, msg: DiagnosticArray):
-        for status in msg.status:
-            vals = {kv.key: kv.value for kv in status.values}
-            name = status.name
-
-            # État des nœuds hardware
-            if status.hardware_id:
-                self.state['nodes'][status.hardware_id] = self.safe_level(status.level)
-
-            if 'Battery Status' in name:
-                if 'Voltage' in vals:
-                    self.state['battery_v'] = self._fv(vals['Voltage'])
-                if 'Charge Mode' in vals:
-                    self.state['charging'] = vals.get('Charge Mode Description', vals['Charge Mode'])
-                if 'Estimated Runtime' in vals:
-                    self.state['runtime_min'] = self._fv(vals['Estimated Runtime'])
-            elif 'A608 Temp' in name:
-                if 'CPU \u00b0C' in vals:
-                    self.state['cpu_temp'] = self._fv(vals['CPU \u00b0C'])
-                if 'GPU \u00b0C' in vals:
-                    self.state['gpu_temp'] = self._fv(vals['GPU \u00b0C'])
-            elif 'A608 Fan' in name:
-                if 'RAM %' in vals:
-                    self.state['ram_pct'] = self._fv(vals['RAM %'])
-                if 'CPU %' in vals:
-                    self.state['cpu_pct'] = self._fv(vals['CPU %'])
-            elif 'A608 Power' in name:
-                if 'VDD_IN W' in vals:
-                    self.state['power_w'] = self._fv(vals['VDD_IN W'])
+        self.diagnostics.ingest(msg.status)
 
     def _on_world(self, msg: WorldState):
         self.state['world_received'] = True
@@ -432,7 +367,7 @@ async def serve(node, executor, static_dir):
         for sig in signals:
             loop.add_signal_handler(sig, stop.set)
         await runner.setup()
-        # Phase 1 has no authentication yet: local access through SSH only.
+        # No authentication yet: local access through SSH only.
         site = web.TCPSite(runner, '127.0.0.1', port)
         await site.start()
         node.get_logger().info(

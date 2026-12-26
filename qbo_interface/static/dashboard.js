@@ -72,7 +72,7 @@ function connect() {
 // Even if a disabled button is re-enabled in browser developer tools,
 // the migrated frontend never sends a physical or behavioral command.
 function sendIntent() {
-    document.getElementById('statusMsg').textContent = 'Phase 1 : commandes désactivées';
+    document.getElementById('statusMsg').textContent = 'Phase 2A : commandes désactivées';
 }
 function sendCustomSpeech() { sendIntent(); }
 function sendCustomGreet() { sendIntent(); }
@@ -112,7 +112,7 @@ function updateDashboard(data) {
     document.getElementById('power').textContent = displayNumber(data.thermal.power_w);
 
     // Nœuds
-    updateNodesTable(data.nodes);
+    updateNodesTable(data.nodes, data.diagnostics?.entries ?? []);
 
     // Optional SBE observations, not a proof of SBE availability.
     if (data.world_received) {
@@ -170,7 +170,7 @@ function updateBar(elementId, ratio, isBattery = false) {
     bar.style.background = color;
 }
 
-function updateNodesTable(nodes) {
+function updateNodesTable(nodes, entries = []) {
     const knownNodes = {
         "System": "qbo_arduqbo principal",
         "Qboard_1": "base + capteurs",
@@ -183,27 +183,35 @@ function updateNodesTable(nodes) {
         "qbo_vision": "face_tracker"
     };
 
-    // Phase 1: last status by hardware only; full per-category freshness
-    // and aggregation will be qualified in phase 2.
-    const allNodes = {...knownNodes};
+    // Summary of received task diagnostics, not a proof of availability.
+    const allNodes = new Map(Object.entries(knownNodes));
     for (const hw of Object.keys(nodes)) {
-        if (!Object.hasOwn(knownNodes, hw)) {
-            allNodes[hw] = 'découvert dynamiquement';
-        }
+        if (!allNodes.has(hw)) allNodes.set(hw, 'découvert dynamiquement');
     }
     const labels = {
         0: ['OK', 'status-ok'],
         1: ['WARN', 'status-warning'],
         2: ['ERROR', 'status-error'],
-        3: ['STALE', 'status-dim']
+        3: ['STALE', 'status-dim'],
+        null: ['INVALIDE', 'status-dim']
     };
     let html = '';
-    for (const [hw, desc] of Object.entries(allNodes)) {
-        const [label, cls] = labels[nodes[hw]] || ['Non reçu', 'status-dim'];
+    for (const [hw, desc] of allNodes) {
+        const [label, cls] = Object.hasOwn(nodes, hw) ?
+            (labels[nodes[hw]] || ['INVALIDE', 'status-dim']) :
+            ['Non reçu', 'status-dim'];
+        const tasks = entries.filter(entry => entry.hardware_id === hw);
+        const stale = tasks.filter(entry => entry.state === 'STALE').length;
+        const invalid = tasks.filter(entry => entry.state === 'INVALID').length;
+        const details = [
+            desc,
+            stale ? stale + ' périmé(s) / STALE' : '',
+            invalid ? invalid + ' invalide(s)' : ''
+        ].filter(Boolean).join(' — ');
         html += `<tr>
             <td>${escapeHtml(hw)}</td>
             <td><span class="${cls}">${label}</span></td>
-            <td class="status-dim">${escapeHtml(desc)}</td>
+            <td class="status-dim">${escapeHtml(details)}</td>
         </tr>`;
     }
     document.getElementById('nodesTable').innerHTML = html;

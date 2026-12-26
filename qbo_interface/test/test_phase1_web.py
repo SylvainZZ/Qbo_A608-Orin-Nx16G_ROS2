@@ -47,7 +47,7 @@ class Phase1WebTests(unittest.IsolatedAsyncioTestCase):
         response = await self.client.get('/')
         self.assertEqual(response.status, 200)
         html = await response.text()
-        self.assertIn('Phase 1 — Lecture seule', html)
+        self.assertIn('Lecture seule', html)
         self.assertIn('Dashboard', html)
         parser = ActionControls()
         parser.feed(html)

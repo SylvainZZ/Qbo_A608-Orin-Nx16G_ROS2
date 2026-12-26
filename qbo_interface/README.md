@@ -1,6 +1,9 @@
 # qbo_interface — Interface homme-machine Qbo
 
-Version package **0.2.0** — phase 1, migration web en lecture seule, qualification sur Qbo validée le 2026-12-26 (serveur seul, sans profil ni SBE).
+Version package **0.2.0** — phase 1 validée sur Qbo le 2026-12-26 ;
+phase 2A (diagnostics natifs en lecture seule) implémentée, qualification ROS
+sur Qbo en attente. La version d'installation reste 0.2.0 pendant cette
+itération ; suivre le commit Git.
 
 La base est le commit `6aa3a66` de `main`, après intégration du Bringup.
 La version historique de l'interface reste intacte dans `qbo_social`.
@@ -9,16 +12,18 @@ Le nouveau serveur est une application ament_python autonome : seul le node
 mais aucun node ou package d'exécution de `qbo_social` ou de `qbo_bringup`
 ne doit être lancé pour utiliser la page.
 
-## Architecture de cette phase
+## Architecture actuelle
 
 - `app_qbo.py` : collecte passive ROS 2, executor mono-thread distinct, snapshots.
+- `diagnostics.py` : cache natif des diagnostics, fraîcheur et mesures (phase 2A).
 - `web_server.py` : HTTP et WebSocket aiohttp, lecture seule. Pas de client
   de service, d'intent publié ni de gestion de profils.
 - `static/` : HTML/CSS/JS et les cinq images historiques conservées ;
   commandes visibles, désactivées côté navigateur **et côté serveur**.
 - Les observations SBE historiques demeurent facultatives et provisoires.
-  L'absence de données initiales est indiquée. La fraîcheur, le regroupement
-  par catégorie et les états des profils seront qualifiés dans les phases suivantes.
+  L'absence de données initiales est indiquée. La fraîcheur des diagnostics
+  natifs est implémentée en 2A ; les panneaux détaillés et les états des
+  profils seront qualifiés dans les phases 2B et 2C.
 
 ## Installation et premier test manuel
 
@@ -122,11 +127,79 @@ le node et l'écoute TCP ont disparu, puis relancer et répéter le probe.
 Le 2026-12-26, le probe a obtenu 18/18 avant et après relance (code 0),
 avec reconnexion automatique et absence de processus résiduel rapportées. Voir [AUDIT.md](AUDIT.md).
 
+## Phase 2A — Diagnostics natifs (lecture seule)
+
+Le cache conserve le dernier diagnostic par couple `(hardware_id, name)`
+avec niveau ROS, message exact, paires clé/valeur d'origine, ancienneté monotone,
+état effectif et indicateur d'expiration. Le paramètre de démarrage
+`diagnostic_stale_after_s` vaut 10.0 s (lecture seule après lancement) ;
+les données arrivées il y a au moins ce délai deviennent STALE. Le niveau
+natif est conservé. Un STALE annoncé par un producteur est distinct d'une
+expiration locale ; un niveau invalide n'est jamais présenté comme OK.
+Le seuil reste à mesurer et confirmer sur les vrais producteurs.
+
+La table historique est une synthèse des diagnostics **reçus** : ERROR
+frais, puis WARN frais, puis STALE, INVALIDE, OK. Elle signale aussi les
+tâches STALE/invalides présentes. Ce n'est pas une preuve de couverture
+complète des contrôleurs ni d'arrêt volontaire. Les noms ROS d'origine
+restent intacts dans le snapshot. Les panneaux détaillés repliables
+sont prévus en 2B.
+
+Les mesures ne sont extraites que des tâches natives récentes et valides
+du Jetson et de QBoard3. Une mesure absente, invalide ou expirée vaut
+null ; pas d'estimation d'autonomie ou de charge. Les indicateurs
+External Power / Power PC / Power Qboard sont fournis dans le snapshot
+JSON, sans nouvelle commande ni modification matérielle.
+Voir [AUDIT.md](AUDIT.md) pour le contrat et les limites.
+
+### Qualification du chemin ROS 2 → WebSocket sans matériel
+
+Conditions : arrêter l'interface précédente par Ctrl+C. Aucun profil,
+Bringup, SBE ou ancien serveur ne doit être lancé ; robot immobile et en
+sécurité. Utiliser uniquement le domaine DDS de test 77, en localhost,
+dans les deux terminaux. Le probe refuse de publier si les variables ne
+sont pas correctes ou si le graphe ne correspond pas au serveur seul et
+au probe. Les diagnostics sont synthétiques, sans action matérielle.
+
+Après récupération Git et compilation classique ciblée (voir ci-dessus),
+lancer depuis un premier terminal sourcé :
+
+```bash
+ROS_DOMAIN_ID=77 ROS_LOCALHOST_ONLY=1 ros2 launch qbo_interface qbo_interface.launch.py
+```
+
+Dans un second terminal sourcé :
+
+```bash
+ROS_DOMAIN_ID=77 ROS_LOCALHOST_ONLY=1 ros2 node list --no-daemon --spin-time 5
+cd ~/qbo_ws/src/qbo_interface
+python3 scripts/probe_phase1.py 2>&1 | tee /tmp/qbo_interface_phase1_regression.log
+echo "Code retour : ${PIPESTATUS[0]}"
+```
+
+Le graphe doit contenir seulement /qbo_interface_web et le premier probe
+doit obtenir 18/18, code 0. Uniquement dans ces conditions :
+
+```bash
+ROS_DOMAIN_ID=77 ROS_LOCALHOST_ONLY=1 python3 scripts/probe_phase2a.py 2>&1 | tee /tmp/qbo_interface_phase2a_probe.log
+echo "Code retour : ${PIPESTATUS[0]}"
+```
+
+Attendu : 13/13, code 0. Aucune valeur de ce test n'est une mesure réelle
+du robot. Observer le Dashboard si souhaité ; après la fin des publications
+les diagnostics synthétiques deviennent STALE puis les mesures null.
+Arrêter le launch avec Ctrl+C et vérifier l'absence de processus résiduel.
+Avant de reprendre le domaine ROS habituel, relancer le serveur sans
+variables de test ; le cache est vide au démarrage. Pour répéter le
+probe 2A, relancer d'abord le serveur dans le domaine 77 afin de vider le
+cache. Les essais avec les vrais contrôleurs restent à définir/valider
+séparément.
+
 ## Tests automatisés hors robot
 
 ```bash
 cd ~/qbo_ws/src/qbo_interface
-python3 -m unittest discover -s test -p test_phase1_web.py -v
+python3 -m unittest discover -s test -p 'test_phase*.py' -v
 ```
 
 Le test frontend facultatif (Node.js >= 18) :

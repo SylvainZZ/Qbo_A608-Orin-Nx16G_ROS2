@@ -79,3 +79,19 @@ test('typed command rejection is not rendered as a snapshot', () => {
     f.context.sendIntent('SYNTHETIC_PROBE');
     assert.match(f.elements.statusMsg.textContent, /désactivées/);
 });
+
+test('summary retains fresh severity and indicates stale and invalid tasks', () => {
+    const {elements, context} = fixture();
+    context.updateDashboard({...snapshot,
+        nodes: {'Qboard_1': 2, 'orin-nx-16g': null},
+        diagnostics: {entries: [
+            {hardware_id: 'Qboard_1', state: 'ERROR'},
+            {hardware_id: 'Qboard_1', state: 'STALE'},
+            {hardware_id: 'orin-nx-16g', state: 'INVALID'}
+        ]}
+    });
+    assert.match(elements.nodesTable.innerHTML, /ERROR/);
+    assert.match(elements.nodesTable.innerHTML, /1 périmé\(s\)/);
+    assert.match(elements.nodesTable.innerHTML, /INVALIDE/);
+    assert.match(elements.nodesTable.innerHTML, /1 invalide\(s\)/);
+});

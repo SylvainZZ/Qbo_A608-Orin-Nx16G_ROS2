@@ -203,3 +203,105 @@ phase. Le loopback et la lecture seule restent en vigueur. Aucun
 profil matériel n'a été lancé ; aucun autre package ni firmware n'a
 été modifié. La prochaine étape est la supervision native en lecture
 seule (phase 2).
+
+## 2 — Supervision technique autonome
+
+Phase 2A approuvée après la clôture documentaire 2f79f06 (branche
+feat/interface-independence). L'opérateur valide le principe des
+panneaux repliables pour les diagnostics détaillés (2B) ; les libellés
+visuels français/anglais seront discutés alors, en préservant les vrais
+noms ROS dans les données. Le SBE reste optionnel et aucun profil ni action
+physique n'est activé. La version du package reste 0.2.0 pendant l'itération.
+
+### 2A — Contrat et réalisation
+
+Constat dans le code des producteurs : Qboard_1 partage Base Status /
+Sensors Status ; Qboard_5 partage Nose Status / Mouth Status. Les deux
+servomoteurs partagent qbo_dynamixel. orin-nx-16g publie A608 Power,
+A608 Temp, A608 Fan/RAM/CPU, A608 Network, A608 Storage et A608 System.
+Une simple table indexée par hardware_id pouvait donc masquer une erreur.
+
+- Nouveau module pur Python `diagnostics.py`, consommé par l'unique
+  collecteur ROS existant (abonnement /diagnostics inchangé). Pas de
+  node, service, topic ou dépendance tierce supplémentaire. L'utilisation
+  du descripteur standard ROS ParameterDescriptor est déclarée dans
+  package.xml (rcl_interfaces, déjà fourni avec ROS).
+- Un enregistrement par couple exact (hardware_id, name), y compris nom
+  avec hardware_id vide. Conserve les niveaux natifs, messages, paires
+  clé/valeur (même doublons) ; un tableau ROS partiel ne supprime pas les
+  autres tâches. Le cache ne stocke pas d'historique.
+- À chaque snapshot (1 Hz), calcule l'ancienneté de réception locale à
+  partir de monotonic(), indépendamment de l'horloge ROS et du header.
+  Le paramètre de démarrage diagnostic_stale_after_s = 10.0 seconds est
+  en lecture seule (positif et fini) ; frais si age < seuil. Cette valeur
+  initiale configurable sera confrontée aux périodes effectives.
+- Niveau natif 0/1/2/3 = OK/WARN/ERROR/STALE ; une valeur non reconnue
+  donne INVALID, jamais OK. Un STALE émis récemment a expired=false ;
+  expiration locale conduit à state=STALE sans modifier le niveau natif.
+  Les données de chaque tâche reprennent automatiquement à la réception.
+- Limite de 256 identités, éviction de la moins récemment reçue et compteur
+  d'évictions. Pas de limite de taille par message ROS dans cette phase ;
+  une identité strictement identique provenant de deux publishers ne
+  peut pas être distinguée par DiagnosticStatus seul.
+- Contrat JSON additif : diagnostics = {stale_after_s, evictions, entries}.
+  Chaque entry : hardware_id, name, level (entier natif ou null),
+  message, values (liste de {key,value}), age_s, expired, state.
+  Les snapshots restent détachés de l'état mutable et en lecture seule.
+  La table nodes historique (hardware_id -> niveau numérique ou null)
+  est une synthèse des seules tâches observées : ERROR frais > WARN
+  frais > STALE > INVALID > OK. Le niveau null dans nodes signifie
+  INVALID ; les tâches sans hardware_id restent dans entries, non
+  dans cette synthèse. Le tableau HTML signale les tâches anciennes
+  ou invalides même si un ERROR/WARN frais est prioritaire.
+- Les mesures sont recalculées depuis les contrats exacts Qboard_3
+  (Battery Status) et orin-nx-16g (A608 Temp, A608 Fan/RAM/CPU,
+  A608 Power) ; accepte le préfixe de nom de tâche diagnostic_updater.
+  Aucun mélange de Voltage batterie et servo. Une valeur finie avec
+  unité attendue est admise pour une tâche fraîche OK/WARN/ERROR
+  (un véritable ERROR peut être dû à une mesure valide hors seuil) ;
+  STALE/INVALID, clé absente, doublon de clé, tâche ambiguë ou valeur
+  invalide donnent null. Pas de seuil métier recalculé dans l'interface.
+  La durée de fonctionnement batterie reste null (non publiée par
+  QBoard3), pas de SoC estimé. Nouveaux champs batterie :
+  external_power, power_pc, power_qboard (booléen ou null).
+- L'interface graphique conserve les cartes, les actions bloquées et
+  le transport aiohttp ; seuls la bannière, les intitulés de synthèse
+  et la signalisation des données périmées/invalides sont adaptés.
+  Le regroupement détaillé, les libellés, les états d'activation et
+  l'exploitation du Bringup Manager restent aux phases 2B/2C.
+  Aucun appel ManageProfile. Une synthèse OK ne signifie pas que toutes
+  les tâches attendues sont présentes. Le SBE n'est pas utilisé pour
+  la supervision native.
+
+### 2A — Vérifications hors robot
+
+Python 3.12.16 / aiohttp 3.14.5 / Node.js 24.24.0, sans installation ROS :
+- 25/25 tests Python : 7 de phase 1, 17 tests unitaires diagnostics et
+  1 test de transport de snapshot diagnostic par WebSocket réel.
+- 4/4 tests JavaScript (DOM simulé), dont le nouveau contrôle d'affichage
+  ERROR + STALE et niveau invalide.
+- Compilation syntaxique Python et contrôle JavaScript : OK.
+- Installation pip locale sans accès réseau ni ROS : module diagnostics.py
+  présent dans le package installé (ne valide pas colcon/Humble sur Qbo).
+- App réelle QboDashboardNode et aiohttp avec substituts locaux uniquement
+  pour les imports, le graphe et les publications ROS : probe phase 1
+  18/18 et nouveau probe phase 2A 13/13, codes 0. Sockets HTTP/WebSocket
+  réels ; ce n'est pas un test DDS ou Humble.
+- Le probe phase 2A utilise uniquement DiagnosticArray sur /diagnostics,
+  avec données synthétiques, dans ROS_DOMAIN_ID=77 et ROS_LOCALHOST_ONLY=1.
+  Vérifie les participants et endpoints attendus avant chaque publication,
+  sans envoyer de commande. Les 13 contrôles couvrent séparation des
+  tâches, niveaux réels, valeurs null, tableaux partiels, expiration
+  indépendante, STALE natif et reprise.
+
+### 2A — Qualification sur Qbo (en attente)
+
+Suivre le protocole README : arrêter le serveur précédent, compiler
+classiquement, lancer uniquement l'interface dans le domaine DDS de test
+77 (localhost), vérifier le graphe, probe phase 1 (18/18), probe phase 2A
+(13/13), arrêt propre. Récupérer les deux logs et résultats.
+Il s'agit de réception ROS réelle avec données synthétiques, sans test de
+contrôleurs physiques. L'interface reste accessible sans le SBE, et toute
+action demeure bloquée. Aucun test de profil, démarrage automatique ni
+modification d'un autre package. La cadence réelle des producteurs et
+les comportements physiques seront vérifiés lors d'un protocole distinct.
