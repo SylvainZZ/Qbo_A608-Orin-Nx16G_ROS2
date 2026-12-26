@@ -1,8 +1,8 @@
 # Audit et fiabilisation de qbo_bringup
 
-- Statut : **phase 3B.2 — supervision des dépendances et diagnostics validés sur Qbo à vide ; phase 3C à venir**
+- Statut : **phase 3C.1 — mesure des processus ROS 2 Launch et préparation matérielle, résultats Qbo en attente**
 - Date de référence : 26 décembre 2026
-- Version du document : 0.5.3
+- Version du document : 0.6.0
 - Version initiale du package : 0.1.1
 - Branche de travail : `feat/bringup-reliability`
 - Référence Git initiale : [39f56a4](https://github.com/SylvainZZ/Qbo_A608-Orin-Nx16G_ROS2/commit/39f56a4bceb9ffb8541de94081afe5681e76e543) — merge ReSpeaker V0.2.2.
@@ -613,6 +613,87 @@ Preuve fournie : seul node applicatif `/qbo_bringup_manager` ; topics `/diagnost
 **Décision : phase 3B.2 validée dans son périmètre technique à vide**, sur confirmation opérateur et diagnostic fourni. Le fichier unittest, la durée mesurée sur Jetson, les réponses finales aux services et les contrôles de résidus ne sont pas joints à ce message ; ne pas inventer ces mesures. Aucun essai de profil réel ou de SBE actif ; les protections et l'état RUNNING doivent encore être confrontés au lancement effectif et à la disponibilité des composants en phase 3C.
 
 
+## 6.6 Phase 3C — Qualification des launches et disponibilité réelle
+
+### Organisation proposée
+
+- 3C.1 : mesurer la relation leader ROS 2 Launch / processus enfants sur le Jetson avec un launch temporaire inoffensif, puis relever la configuration matérielle installée en lecture seule. Pas de modification fonctionnelle du manager.
+- 3C.2 : qualification de MINIMAL, démarrage nominal et arrêt ; protocole physique et conditions de sécurité à valider avec l'opérateur avant tout START.
+- 3C.3 : qualification individuelle puis coexistence des profils VISION et audio, sans follower ni navigation ni SBE ; critères de disponibilité à définir à partir des diagnostics et interfaces des packages existants.
+- 3C.4 : exploitation des mesures pour décider des corrections nécessaires (défaillances de launch/node enfant, nettoyage des descendants, ressources et disponibilité ; aucun ajout systématique de Lifecycle ni duplication des diagnostics). Les essais de périphérique indisponible, de débranchement et de démarrage à froid devront faire l'objet d'un protocole dédié et peuvent être repris lors de la qualification finale.
+
+RUNNING (survie du launch), présence du node dans le graphe ROS, fonctionnement effectif du contrôleur et disponibilité comportementale du SBE restent quatre notions distinctes. Les seuils de démarrage ne sont pas fixés arbitrairement avant mesure.
+
+### Point de sécurité observé dans le dépôt (26 décembre 2026)
+
+Le profil MINIMAL inclut `qbo_driver/launch/orin_diagnostics.launch.py` (OrinA608Diag_node) et `qbo_arduqbo/launch/base_hardware.launch.py` (qbo_arduqbo, qbo_dynamixel). Dans la configuration source `qbo_arduqbo/config/qboards_config.yaml`, les deux QBoards, base, batterie, IMU, LCD, Nose et Mouth sont activés ; audio et sensors désactivés. Ports /dev/ttyQboard1 500000 baud et /dev/ttyQboard2 115200 baud. Le contrôleur Dynamixel utilise /dev/ttyDmx, IDs 1 et 8, auto_torque_off après 20 s.
+
+**Important :** dans `qbo_arduqbo/src/controllers/dynamixel_controller.cpp`, DynamixelServo::initialize() effectue un centrage à 0 rad si le couple était déjà activé (appel setAngle à la ligne 248 du code consulté). Le démarrage de MINIMAL ne peut donc pas être considéré comme un essai sans possibilité de mouvement. Ne pas lancer MINIMAL avant validation des dispositions physiques (roues dégagées sur support stable, tête dégagée et correctement soutenue si nécessaire, opérateur à proximité et arrêt d'alimentation actionneurs accessible, aucun autre producteur de commandes). Il faut vérifier les valeurs réellement installées, qui peuvent différer des sources. Aucun ordre de mouvement, activation de couple, reconfiguration ou débranchement n'est demandé en 3C.1.
+
+VISION utilise le launch nominal sans follower ; NAVIGATION reste indisponible. ReSpeaker n'est pas encore intégré à MINIMAL (phase 5). Listen et AIML gardent leurs environnements virtuels existants.
+
+### Phase 3C.1 — Mesure des vrais processus ROS 2 Launch sans matériel
+
+Nouveau script source `scripts/audit_phase3c1.py`, lancé explicitement (non installé comme exécutable ROS, aucun changement de setup.py). Il importe ProfileProcess installé et génère exclusivement un fichier launch temporaire et deux enfants Python qui écrivent leur PID/PGID/SID et attendent un marqueur de sortie. Aucun package Qbo réel, aucune commande ROS de mouvement, aucun device ouvert et aucun SBE. Les fixtures ont une durée de vie bornée (90 s), et un mécanisme indépendant de terminaison coopérative et de récolte des descendants adoptés par le processus de test (subreaper Linux). Les PID sont identifiés par heure de début Linux pour les observations. Le seul arrêt forcé du leader touche le Popen créé par la fixture, jamais un processus utilisateur existant.
+
+Trois cas, avec mesures JSON dans le journal :
+
+| Cas | Observation |
+|---|---|
+| nominal | Temps jusqu'aux deux marqueurs, PID/PGID/SID des enfants, arrêt standard ProfileProcess et résidus à son retour puis après 2 s |
+| child_exit | Sortie volontaire du premier enfant de test (code 7), mesure de l'état launch et du frère encore vivant éventuel, puis arrêt |
+| leader_exit | SIGKILL du seul launch de test, détection ERROR, mesure des enfants vivants, tentative STOP par ProfileProcess et éventuels résidus |
+
+Pour le deuxième cas, l'état RUNNING ou ERROR du launch est une mesure, pas un résultat prédéterminé. Un launch vivant avec un enfant arrêté confirmerait la limite de supervision identifiée. Pour chaque cas, les résidus sont mesurés **avant** le filet de nettoyage de la fixture ; le script rapporte ensuite fixture_cleanup, sans masquer le défaut de ProfileProcess. Code 0 = tous les STOP ont réussi et aucun enfant ne subsiste après la fenêtre d'observation de 2 s ; code 2 = au moins un arrêt n'a pas satisfait ce critère (nettoyage indépendant de la fixture effectué) ; code 1 = mesure incomplète/erreur, analyser avant poursuite. Même le code 0 ne qualifie pas les contrôleurs physiques. Les répertoires temporaires ne sont pas supprimés, pour inspection et pour maintenir les marqueurs en cas de sortie anormale.
+
+Contrôles hors Qbo : syntaxe Python validée ; vérification du harnais avec un faux exécutable ros2 lançant de vrais processus Python (même groupe : code 0 ; groupes/sessions séparés et leader perdu : résidus détectés, code 2, nettoyage indépendant réussi). Ces contrôles valident le harnais, **pas** le véritable ROS 2 Launch Humble : indisponible dans l'environnement hors robot. Aucune conclusion sur les groupes de processus ROS 2 de Qbo avant mesure.
+
+### Protocole 3C.1 sur Qbo
+
+Conditions : manager arrêté par Ctrl+C, SBE et systemd désactivés, aucun profil ni contrôleur actif. Qbo au repos. Vérifier le graphe directement en cas d'incident daemon. Ne lancer ni MINIMAL ni un autre profil réel.
+
+```bash
+cd ~/qbo_ws/src
+git branch --show-current
+git pull --ff-only
+git log -1 --oneline
+source ~/qbo_ws/install/setup.bash
+ros2 node list --no-daemon
+```
+
+Aucun code installé n'est modifié depuis 725255f ; si la phase 3B.2 a été compilée, pas de reconstruction nécessaire. Attendu : aucun node actif. Puis :
+
+```bash
+python3 ~/qbo_ws/src/qbo_bringup/scripts/audit_phase3c1.py 2>&1 | tee ~/qbo_phase3c1_launch.log
+echo "Code audit : ${PIPESTATUS[0]}"
+```
+
+Transmettre le log complet, y compris les événements ready, child_exit, leader_exit, profile_stop, fixture_cleanup et summary. Attendu : tous les cas exécutés et les fixtures nettoyées ; le code 2 est une donnée de correction si des résidus sont mesurés, pas une raison de refaire le test en masquant les résidus. Si fixture_cleanup=false ou code 1, ne pas démarrer de profils réels, analyser le journal.
+
+Contrôle final en lecture seule (aucun lancement matériel) :
+
+```bash
+echo "=== Nodes ROS 2 actifs ==="
+ros2 node list --no-daemon
+echo "=== Processus de test residuels ==="
+pgrep -af 'qbo-phase3c1-.*(fixture.launch.py|fixture_child.py)' || true
+echo "=== Ports materiels ==="
+ls -l /dev/ttyQboard1 /dev/ttyQboard2 /dev/ttyDmx
+ARDU_SHARE="$(ros2 pkg prefix qbo_arduqbo)/share/qbo_arduqbo"
+echo "=== Configuration QBoards installee ==="
+grep -E 'enable_|port[12]:|baud[12]:|timeout[12]:' "$ARDU_SHARE/config/qboards_config.yaml"
+echo "=== Configuration Dynamixel installee ==="
+grep -E 'usb_port|baud_rate|auto_torque_off|motor_[12]\.id:' "$ARDU_SHARE/config/dynamixel_config.yaml"
+```
+
+Ne pas ouvrir ni débrancher les ports. Les deux premières sections doivent être vides. Les informations de périphériques et de configuration sont des prérequis, pas une preuve du fonctionnement. Avant 3C.2, définir et valider les conditions physiques de sécurité et décider si MINIMAL nominal est acceptable ou si un mode de qualification sans activation motrice doit d'abord être étudié.
+
+- [ ] Mesure réelle ROS 2 Launch sur Jetson, trois scénarios et nettoyage des fixtures.
+- [ ] Identification du comportement launch vivant/enfant sorti et des groupes/sessions réels.
+- [ ] Configuration installée et ports relevés sans activation.
+- [ ] Analyse des éventuels résidus avant toute qualification d'un profil réel.
+- [ ] Protocole physique convenu avant 3C.2.
+
 ## 7. Qualification finale prévisionnelle (non réalisée)
 
 Pour chaque essai : objectif, état initial, conditions de sécurité, commandes exactes, critères attendus, journaux, analyse et décision. Définir les seuils et délais au fil du développement, en fonction des mesures réelles.
@@ -642,5 +723,6 @@ Pour chaque essai : objectif, état initial, conditions de sécurité, commandes
 | 2026-12-25 | 3A | Supervision Linux (7c6414f), 12/12 tests sur Qbo en 4,033 s ; non-régression ROS à vide et absence de résidus validées |
 | 2026-12-26 | 3B.1 | Décisions 3B approuvées ; 30/30 sur Qbo en 4,293 s ; double lancement refusé, commandes et réacquisition du verrou conformes (0738369) |
 | 2026-12-26 | 3B.2 | Cascade, reprise explicite et diagnostics (725255f) ; 41 tests sur Qbo confirmés, nouvelles clés IDLE observées, incident daemon CLI résolu sans changement de code |
+| 2026-12-26 | 3C.1 | Harnais de mesure ROS 2 Launch sans matériel, risque de centrage Dynamixel constaté ; mesures Jetson en attente |
 
 Les fichiers README, Systemd_setup et la documentation de tests seront consolidés progressivement en s'appuyant sur les étapes réellement validées. Le journal des évolutions est provisoirement centralisé ici afin de ne pas créer de documents redondants avant que l'architecture soit stabilisée.
