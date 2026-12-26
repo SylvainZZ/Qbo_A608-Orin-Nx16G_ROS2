@@ -9,7 +9,8 @@ Node lancé :
   - qbo_tts_pico (PICO TTS engine)
 
 Configuration :
-  - qbo_tts_pico.yaml : paramètres TTS
+  - qbo_tts_pico.yaml : paramètres TTS communs
+  - qbo_tts_pico_head_v3.yaml : animation de la bouche QBoard2 V3
   - pronunciation_map.json : dictionnaire de prononciation
 """
 
@@ -34,6 +35,8 @@ def generate_launch_description():
             output="screen",
             parameters=[
                 PathJoinSubstitution([qbo_driver_dir, "config", "qbo_tts_pico.yaml"]),
+                # Qbo est équipé d’une QBoard2 V3 : charger après le YAML commun.
+                PathJoinSubstitution([qbo_driver_dir, "config", "qbo_tts_pico_head_v3.yaml"]),
                 {
                     "pronunciation_file": PathJoinSubstitution([
                         qbo_driver_dir, "config", "others", "pronunciation_map.json"
