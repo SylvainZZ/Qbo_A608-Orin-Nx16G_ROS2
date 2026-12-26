@@ -1,8 +1,8 @@
 # Audit et fiabilisation de qbo_bringup
 
-- Statut : **phase 3B.1 — unicité du manager et protection des commandes validées sur Qbo (à vide) — phase 3B.2 à venir**
+- Statut : **phase 3B.2 — perte de dépendance, reprise explicite et diagnostics ; validation sur Qbo en attente**
 - Date de référence : 26 décembre 2026
-- Version du document : 0.5.1
+- Version du document : 0.5.2
 - Version initiale du package : 0.1.1
 - Branche de travail : `feat/bringup-reliability`
 - Référence Git initiale : [39f56a4](https://github.com/SylvainZZ/Qbo_A608-Orin-Nx16G_ROS2/commit/39f56a4bceb9ffb8541de94081afe5681e76e543) — merge ReSpeaker V0.2.2.
@@ -515,6 +515,93 @@ Référence de code : `0738369`. Log `qbo_phase3b1_tests.log` analysé (non ajou
 **Décision : phase 3B.1 validée sur Qbo dans son périmètre à vide.** Les tests de politique utilisent des processus de test ; aucune activation d'un contrôleur matériel. La sortie colcon et le code shell du unittest ne sont pas inclus dans le message, mais le unittest indique OK, l'exécutable installé a fonctionné et l'opérateur confirme la réussite. Les limites concernant les descendants d'autres groupes et la récupération après disparition du manager restent ouvertes.
 
 
+## 6.5 Phase 3B.2 — Perte de prérequis, reprise explicite et diagnostics
+
+Phase 3B.1 validée sur Qbo. Mise en œuvre des décisions 5–7 approuvées le 26 décembre, sans modifier SBE, les launch files, les contrôleurs, les types de messages ROS ou systemd.
+
+### Politique de protection
+
+- Lors du timer de diagnostics (période nominale 2 s), relever les états des processus supervisés. Si un prérequis suivi est ERROR (par exemple son launch est sorti), arrêter les profils dépendants suivis, y compris ERROR encore à nettoyer, en ordre feuilles vers racine. Le prérequis en défaut reste suivi en ERROR. Une absence incohérente de prérequis dans le suivi provoque également un nettoyage défensif des dépendants, avec log explicite.
+- L'arrêt en cascade utilise le mécanisme de ProfileProcess déjà validé en 3A, uniquement après perte du prérequis ; les commandes volontaires STOP/RESTART conservent leurs protections 3B.1. Une tentative est faite par dépendant affecté ; si elle échoue, l'entrée et le défaut restent présents et aucun retry automatique n'est effectué aux ticks suivants. Une demande explicite STOP/RESTART est nécessaire. Le nettoyage est poursuivi pour les autres dépendants affectés.
+- Après un arrêt en cascade réussi, le dépendant est retiré du suivi (STOPPED). Si un nettoyage a échoué, RESTART du prérequis reste bloqué par ce dépendant jusqu'au succès d'un STOP explicite. Une fois le prérequis explicitement remis RUNNING, un client peut demander START des dépendants nettoyés ; le manager ne relance jamais automatiquement les profils.
+- START d'un profil suivi en ERROR est refusé avec état ERROR=4 et indication RESTART ou STOP puis START. Aucun nettoyage/Popen n'est déclenché par START dans ce cas, même si les demandes se répètent. START d'un profil RUNNING reste refusé ; un autre profil déjà suivi doit être arrêté avant START. RESTART vérifie les prérequis et le fichier launch avant nettoyage, puis les vérifie de nouveau avant Popen. Le code de réponse ERROR pour une demande START sans prérequis (profil non suivi) est conservé : il s'agit d'un refus, pas d'un défaut mémorisé.
+- Les avertissements de contrôleurs, pertes USB temporaires et diagnostics de périphériques ne déclenchent pas cette politique ; aucune souscription nouvelle à /diagnostics. Node enfant mort avec launch encore vivant : non détecté par cette protection (phase 3C).
+- L'executor reste mono-thread. Le timer est nominal à 2 s mais la supervision et les arrêts restent synchrones, peuvent retarder les publications et ne constituent pas une sécurité temps réel. Budget d'arrêt inchangé (17 s par profil au maximum théorique des attentes ; jusqu'à 4 dépendants dans le graphe actuel). La vérification matérielle et des descendants hors groupe reste à faire.
+
+### Publication des états
+
+Le dictionnaire interne active_profiles conserve toutes les instances suivies pour permettre le nettoyage ; il ne signifie pas que tous les profils fonctionnent. Avant publication, la supervision est exécutée et les états sont relus.
+
+| Clé diagnostic manager | Sémantique |
+|---|---|
+| active_profiles_count | Nombre de profils dont le processus launch est RUNNING |
+| active_profiles | Liste des seuls RUNNING (ou none) |
+| tracked_profiles | Liste de toutes les entrées suivies, y compris ERROR (ou none) |
+| error_profiles | Liste des entrées en ERROR (ou none) |
+| available_profiles / disabled_profiles | Inchangées |
+
+Le diagnostic global reste ERROR tant qu'un profil est en ERROR, même si active_profiles_count vaut zéro. IDLE OK signifie aucune entrée suivie. Un échec de nettoyage automatique est explicité dans le diagnostic individuel du dépendant. Les noms et hardware_id des diagnostics sont conservés. Le champ historique active_nodes de ManageProfile reste la liste des profils suivis (pas une liste de nodes DDS) ; aucune modification d'interface de service.
+
+Le SBE consomme active_profiles via diagnostics_adapter et considère les profils reçus comme RUNNING. La correction évite de lui annoncer un profil en ERROR comme actif. Le watchdog SBE peut encore émettre des START répétés ; le manager refuse ces demandes tant que le profil en défaut est suivi, sans relancer de processus. Les logs de refus peuvent se répéter. Une fois le défaut explicitement nettoyé/repris, le SBE peut demander des démarrages conformément à sa politique ; STOP réussi retire le défaut. La distinction commande manuelle/automatique (maintenance) et la qualification avec SBE actif restent en phase 4 ou qualification finale. RUNNING reste l'état du processus launch, pas une preuve de disponibilité du matériel.
+
+### Vérifications hors robot
+
+Syntaxe Python contrôlée ; **41/41 tests ciblés réussis en 5,102 s**, soit 7 tests processus Linux, 5 tests de verrou, 18 tests de politique manager (tests de reprise 3A adaptés à la décision explicite 3B) et 11 nouveaux tests de supervision/données diagnostiques.
+
+Les nouveaux tests couvrent notamment :
+- IDLE et noms/clés de diagnostics préservés, deux profils RUNNING, défaut indépendant exclu de active_profiles mais conservé dans tracked_profiles et error_profiles, état de transition WARN ;
+- perte de MINIMAL : arrêt des quatre dépendants disponibles, y compris une entrée déjà en erreur, racine ERROR conservée, aucun Popen implicite ;
+- échec d'arrêt en cascade : conservation, absence de nouvelle tentative automatique, blocage du RESTART racine, reprise après STOP explicite du dépendant ;
+- refus répété de START sur ERROR, RESTART explicite, STOP puis START, pas de relance implicite des dépendants ;
+- nettoyage défensif d'un prérequis absent et ordre transitif dans un graphe fictif plus profond ;
+- essai intégré de la politique avec deux vrais processus Python Linux (fixtures MINIMAL/VISION), arrêt volontaire du leader de la fixture MINIMAL, constat ERROR et arrêt effectif du processus VISION, aucune instance ROS ni matérielle lancée.
+
+Les messages ROS utilisés localement sont simulés ; sur Jetson ces tests utiliseront les vrais types ROS et des processus de test, jamais les contrôleurs de Qbo. Les deux erreurs injectées lock busy et Profile cleanup incomplete sont attendues. Aucune validation matérielle ou intégration SBE n'est revendiquée.
+
+### Protocole 3B.2 sur Qbo à vide
+
+Conditions : Qbo au repos, systemd et SBE arrêtés, aucun profil ni node actif ; actionneurs en configuration sûre. Ne jamais démarrer MINIMAL ou un profil réel pour cet essai.
+
+```bash
+cd ~/qbo_ws/src
+git branch --show-current
+git pull --ff-only
+git log -1 --oneline
+cd ~/qbo_ws
+colcon build --packages-select qbo_bringup
+source install/setup.bash
+ros2 node list --no-daemon
+cd ~/qbo_ws/src/qbo_bringup/test
+python3 -m unittest -v test_profile_process test_manager_process_policy test_manager_lock test_dependency_supervision 2>&1 | tee ~/qbo_phase3b2_tests.log
+echo "Code tests : ${PIPESTATUS[0]}"
+```
+
+Attendu : compilation sans erreur, aucun node initial, 41 tests OK et code 0. Les processus terminés de force sont exclusivement les fixtures de test. Vérifier particulièrement test_real_process_cascade, test_failed_cascade_not_repeated_and_blocks_recovery, test_start_error_never_cleans_or_replaces et test_independent_failure_visible_not_active.
+
+Terminal 1 : `source ~/qbo_ws/install/setup.bash` puis `ros2 launch qbo_bringup qbo_startup.launch.py`. Terminal 2 :
+```bash
+source ~/qbo_ws/install/setup.bash
+ros2 node list --no-daemon
+ros2 service list --no-daemon | grep /qbo_bringup/manage_profile
+timeout 7s ros2 topic echo /diagnostics
+```
+Attendu : seulement /qbo_bringup_manager, service présent, diagnostics OK IDLE, active_profiles_count=0 et active_profiles=none, tracked_profiles=none, error_profiles=none, cinq profils disponibles, NAVIGATION désactivé.
+
+Après confirmation de cet état et avec les actionneurs en configuration sûre :
+```bash
+ros2 service call /qbo_bringup/manage_profile qbo_msgs/srv/ManageProfile "{profile_name: 'MINIMAL', action: 'STATUS'}"
+ros2 service call /qbo_bringup/manage_profile qbo_msgs/srv/ManageProfile "{profile_name: 'VISION', action: 'START'}"
+ros2 service call /qbo_bringup/manage_profile qbo_msgs/srv/ManageProfile "{profile_name: 'VISION', action: 'RESTART'}"
+ros2 service call /qbo_bringup/manage_profile qbo_msgs/srv/ManageProfile "{profile_name: 'NAVIGATION', action: 'RESTART'}"
+```
+Attendu : True/0, False/4, False/0, False/0, refus explicites et listes vides. Relire diagnostics : demeurent IDLE OK, aucun profil suivi ni en erreur (le refus START ne crée pas de défaut suivi). Si une activation inattendue réussit, arrêter l'essai. Ctrl+C au terminal 1 ; contrôler les trois recherches de résidus habituelles. Fournir le log et les sorties.
+
+- [ ] Compilation ciblée classique réussie.
+- [ ] 41 tests ciblés réussis sur Qbo, y compris cascade de vrais processus Python de test.
+- [ ] Diagnostics à vide comportant les nouvelles clés, refus historiques et état IDLE préservés.
+- [ ] Aucun profil matériel/SBE lancé et aucun résidu à l'arrêt.
+- [ ] Validation de 3B.2 avant phase 3C.
+
 ## 7. Qualification finale prévisionnelle (non réalisée)
 
 Pour chaque essai : objectif, état initial, conditions de sécurité, commandes exactes, critères attendus, journaux, analyse et décision. Définir les seuils et délais au fil du développement, en fonction des mesures réelles.
@@ -543,5 +630,6 @@ Pour chaque essai : objectif, état initial, conditions de sécurité, commandes
 | 2026-12-25 | 2C | Consolidation du point d'entrée et des dépendances (9e4e157), refus et arrêt au repos validés sur Qbo |
 | 2026-12-25 | 3A | Supervision Linux (7c6414f), 12/12 tests sur Qbo en 4,033 s ; non-régression ROS à vide et absence de résidus validées |
 | 2026-12-26 | 3B.1 | Décisions 3B approuvées ; 30/30 sur Qbo en 4,293 s ; double lancement refusé, commandes et réacquisition du verrou conformes (0738369) |
+| 2026-12-26 | 3B.2 | Cascade sur perte de prérequis, reprise explicite, diagnostics distincts ; 41 tests locaux OK, qualification Jetson en attente |
 
 Les fichiers README, Systemd_setup et la documentation de tests seront consolidés progressivement en s'appuyant sur les étapes réellement validées. Le journal des évolutions est provisoirement centralisé ici afin de ne pas créer de documents redondants avant que l'architecture soit stabilisée.

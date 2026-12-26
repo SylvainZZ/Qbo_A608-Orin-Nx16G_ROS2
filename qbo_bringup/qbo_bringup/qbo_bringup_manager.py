@@ -132,7 +132,9 @@ class QboBringupManager(Node):
         super().__init__('qbo_bringup_manager')
 
         # ===== Stockage des profils actifs =====
+        # Tracked profiles include ERROR entries until cleanup succeeds.
         self.active_profiles: Dict[str, ProfileProcess] = {}
+        self._failed_dependency_stops = set()
 
         # ===== Résolution des chemins des launch files =====
         try:
@@ -270,15 +272,21 @@ class QboBringupManager(Node):
 
     def _handle_start(self, profile: str, response):
         """Démarre un profil (vérifie que les dépendances sont actives)."""
-        # Vérifier si déjà actif directement
+        # START is never an implicit restart of a tracked profile.
         if profile in self.active_profiles:
-            proc = self.active_profiles[profile]
-            if proc.get_state() == STATE_RUNNING:
-                response.success = False
-                response.message = f"Profile {profile} is already running"
-                response.active_nodes = list(self.active_profiles.keys())
-                response.profile_state = STATE_RUNNING
-                return response
+            state = self.active_profiles[profile].get_state()
+            if state == STATE_RUNNING:
+                message = f"Profile {profile} is already running"
+            elif state == STATE_ERROR:
+                message = (
+                    f"Profile {profile} is in ERROR. Use RESTART or STOP then START."
+                )
+            else:
+                message = (
+                    f"Profile {profile} already tracked ({self._state_name(state)}). "
+                    "Stop it first."
+                )
+            return self._refuse_operation(profile, response, message)
 
         missing_deps = missing_dependencies(profile, self.active_profiles)
 
@@ -302,15 +310,6 @@ class QboBringupManager(Node):
         # Refuse recovery of a prerequisite while dependents are still tracked.
         if self._refuse_if_dependents(profile, "START", response):
             return response
-
-        # Ne jamais remplacer une instance en erreur avant son nettoyage.
-        if profile in self.active_profiles:
-            if not self.active_profiles[profile].stop():
-                response.success = False
-                response.message = f"Cannot start {profile}: previous process cleanup failed"
-                response.active_nodes = list(self.active_profiles.keys())
-                response.profile_state = STATE_ERROR
-                return response
 
         proc = ProfileProcess(profile, launch_path, self.get_logger())
         self.active_profiles[profile] = proc
@@ -345,6 +344,7 @@ class QboBringupManager(Node):
 
         if success:
             del self.active_profiles[profile]
+            self._failed_dependency_stops.discard(profile)
             response.success = True
             response.message = f"Profile {profile} stopped successfully"
             response.active_nodes = list(self.active_profiles.keys())
@@ -418,11 +418,66 @@ class QboBringupManager(Node):
         }
         return states.get(state, "UNKNOWN")
 
+    def _supervise_dependencies(self):
+        """Stop tracked dependents after a launch prerequisite is lost.
+
+        A failed automatic cleanup is retained in ERROR and attempted only
+        once; a subsequent STOP/RESTART is an explicit operator/client action.
+        Individual controller diagnostics are not inputs to this policy.
+        """
+        states = {
+            name: proc.get_state() for name, proc in self.active_profiles.items()
+        }
+        failed_roots = {
+            name for name, state in states.items() if state == STATE_ERROR
+        }
+        # A missing prerequisite of a tracked profile is also inconsistent.
+        # This cannot result from a normal guarded STOP, but fail closed.
+        for profile in states:
+            failed_roots.update(
+                dep for dep in PROFILE_DEPENDENCIES.get(profile, [])
+                if dep not in states
+            )
+
+        affected = {}
+        for root in sorted(failed_roots):
+            for name in tracked_dependents(root, self.active_profiles):
+                affected.setdefault(name, []).append(root)
+
+        # Leaves first, independent of insertion order (current graph is shallow).
+        ordered = sorted(
+            affected, key=lambda name: len(tracked_dependents(name, self.active_profiles))
+        )
+        for name in ordered:
+            if name in self._failed_dependency_stops:
+                continue
+            self.get_logger().error(
+                f"Stopping {name}: lost required dependencies: {affected[name]}"
+            )
+            # This is the fault policy, not a user STOP. Bypass the manual
+            # dependent guard; all affected descendants are handled here.
+            if self.active_profiles[name].stop():
+                del self.active_profiles[name]
+                self._failed_dependency_stops.discard(name)
+            else:
+                self._failed_dependency_stops.add(name)
+                self.get_logger().error(
+                    f"Automatic dependency cleanup failed for {name}; "
+                    "explicit STOP/RESTART required"
+                )
+
     def _publish_diagnostics(self):
         """
         Publie l'état du manager et de tous les profils actifs sur /diagnostics.
         Appelé périodiquement par le timer.
         """
+        self._supervise_dependencies()
+        states = {
+            name: proc.get_state() for name, proc in self.active_profiles.items()
+        }
+        running = [name for name, state in states.items() if state == STATE_RUNNING]
+        errors = [name for name, state in states.items() if state == STATE_ERROR]
+
         msg = DiagnosticArray()
         msg.header.stamp = self.get_clock().now().to_msg()
 
@@ -431,33 +486,25 @@ class QboBringupManager(Node):
         manager_status.name = "qbo_bringup/manager"
         manager_status.hardware_id = "qbo_bringup_manager"
 
-        # Vérifier si tous les profils actifs sont en état RUNNING
-        all_running = True
-        error_count = 0
-        for proc in self.active_profiles.values():
-            state = proc.get_state()
-            if state == STATE_ERROR:
-                error_count += 1
-                all_running = False
-            elif state != STATE_RUNNING:
-                all_running = False
-
-        if error_count > 0:
+        if errors:
             manager_status.level = DiagnosticStatus.ERROR
-            manager_status.message = f"{error_count} profile(s) in ERROR state"
-        elif not all_running and len(self.active_profiles) > 0:
-            manager_status.level = DiagnosticStatus.WARN
-            manager_status.message = "Some profiles are transitioning"
-        elif len(self.active_profiles) == 0:
+            manager_status.message = f"{len(errors)} profile(s) in ERROR state"
+        elif not states:
             manager_status.level = DiagnosticStatus.OK
             manager_status.message = "No active profiles (IDLE)"
+        elif len(running) != len(states):
+            manager_status.level = DiagnosticStatus.WARN
+            manager_status.message = "Some profiles are transitioning"
         else:
             manager_status.level = DiagnosticStatus.OK
-            manager_status.message = f"{len(self.active_profiles)} profile(s) running normally"
+            manager_status.message = f"{len(running)} profile(s) running normally"
 
-        # Ajouter des infos détaillées
-        manager_status.values.append(KeyValue(key="active_profiles_count", value=str(len(self.active_profiles))))
-        manager_status.values.append(KeyValue(key="active_profiles", value=", ".join(self.active_profiles.keys()) if self.active_profiles else "none"))
+        # SBE consumes active_profiles as RUNNING. Keep tracked/error entries
+        # separately so they remain visible and can still be cleaned up.
+        manager_status.values.append(KeyValue(key="active_profiles_count", value=str(len(running))))
+        manager_status.values.append(KeyValue(key="active_profiles", value=", ".join(running) or "none"))
+        manager_status.values.append(KeyValue(key="tracked_profiles", value=", ".join(states) or "none"))
+        manager_status.values.append(KeyValue(key="error_profiles", value=", ".join(errors) or "none"))
         manager_status.values.append(KeyValue(key="available_profiles", value=", ".join(AVAILABLE_PROFILES)))
         manager_status.values.append(KeyValue(key="disabled_profiles", value=", ".join(DISABLED_PROFILES)))
 
@@ -469,7 +516,7 @@ class QboBringupManager(Node):
             profile_status.name = f"qbo_bringup/profile/{profile_name}"
             profile_status.hardware_id = profile_name.lower()
 
-            state = proc.get_state()
+            state = states[profile_name]
             state_name = self._state_name(state)
 
             # Définir le niveau de diagnostic selon l'état
@@ -479,6 +526,8 @@ class QboBringupManager(Node):
             elif state == STATE_ERROR:
                 profile_status.level = DiagnosticStatus.ERROR
                 profile_status.message = f"Profile {profile_name} in ERROR state"
+                if profile_name in self._failed_dependency_stops:
+                    profile_status.message += " (dependency cleanup failed)"
             elif state in [STATE_STARTING, STATE_STOPPING]:
                 profile_status.level = DiagnosticStatus.WARN
                 profile_status.message = f"Profile {profile_name} {state_name.lower()}"

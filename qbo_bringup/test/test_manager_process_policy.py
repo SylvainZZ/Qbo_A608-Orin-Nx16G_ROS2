@@ -23,9 +23,12 @@ class ManagerHarness:
     _refuse_if_dependents = QboBringupManager._refuse_if_dependents
     _refuse_operation = QboBringupManager._refuse_operation
     _state_name = QboBringupManager._state_name
+    _supervise_dependencies = QboBringupManager._supervise_dependencies
+    _publish_diagnostics = QboBringupManager._publish_diagnostics
 
     def __init__(self):
         self.active_profiles = {}
+        self._failed_dependency_stops = set()
         self.get_logger = Mock(return_value=Mock())
 
 
@@ -47,25 +50,30 @@ class ManagerPolicyTests(unittest.TestCase):
             self.assertEqual(result.profile_state, STATE_ERROR)
             self.assertIs(self.manager.active_profiles['MINIMAL'], factory.return_value)
 
-    def test_failed_cleanup_prevents_replacement(self):
+    def test_start_error_never_cleans_or_replaces(self):
         old = Mock()
         old.get_state.return_value = STATE_ERROR
         old.stop.return_value = False
         self.manager.active_profiles['MINIMAL'] = old
         with patch('qbo_bringup.qbo_bringup_manager.ProfileProcess') as factory:
-            result = QboBringupManager._handle_start(self.manager, 'MINIMAL', self.response())
-            self.assertFalse(result.success)
+            # Repeated START requests (e.g. SBE watchdog) do not retry.
+            for _ in range(3):
+                result = self.request('MINIMAL', 'START')
+                self.assertFalse(result.success)
+                self.assertEqual(result.profile_state, STATE_ERROR)
+                self.assertIn('Use RESTART or STOP then START', result.message)
+            old.stop.assert_not_called()
             factory.assert_not_called()
             self.assertIs(self.manager.active_profiles['MINIMAL'], old)
 
-    def test_cleaned_error_can_start_again(self):
+    def test_explicit_restart_can_recover_error(self):
         old = Mock()
         old.get_state.return_value = STATE_ERROR
         old.stop.return_value = True
         self.manager.active_profiles['MINIMAL'] = old
         with patch('qbo_bringup.qbo_bringup_manager.ProfileProcess') as factory:
             factory.return_value.start.return_value = True
-            result = QboBringupManager._handle_start(self.manager, 'MINIMAL', self.response())
+            result = self.request('MINIMAL', 'RESTART')
             self.assertTrue(result.success)
             self.assertEqual(result.profile_state, STATE_RUNNING)
             old.stop.assert_called_once()
@@ -195,13 +203,14 @@ class ManagerPolicyTests(unittest.TestCase):
             factory.assert_not_called()
         self.assertIs(self.manager.active_profiles['MINIMAL'], minimal)
 
-    def test_start_recovery_blocked_by_tracked_dependent(self):
+    def test_restart_error_blocked_by_tracked_dependent(self):
         minimal = self.add_profile('MINIMAL', STATE_ERROR)
         self.add_profile('VISION', STATE_ERROR)
         with patch('qbo_bringup.qbo_bringup_manager.ProfileProcess') as factory:
-            result = self.request('MINIMAL', 'START')
+            result = self.request('MINIMAL', 'RESTART')
             self.assertFalse(result.success)
             self.assertEqual(result.profile_state, STATE_ERROR)
+            self.assertIn('VISION', result.message)
             factory.assert_not_called()
         minimal.stop.assert_not_called()
 
