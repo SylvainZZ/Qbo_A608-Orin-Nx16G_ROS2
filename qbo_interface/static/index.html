@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Qbo Interface</title>
-    <link rel="stylesheet" href="/static/style.css?v=8">
+    <link rel="stylesheet" href="/static/style.css?v=9">
 </head>
 <body>
     <div class="container">
@@ -15,8 +15,8 @@
             </div>
         </header>
 
-        <p class="phase-banner" role="status">Phase 3B.1 — Lecture seule. Supervision, STATUS et accès maintenance ; commandes désactivées.
-            Accès local par tunnel SSH.</p>
+        <p class="phase-banner" role="status">Phase 3B — Supervision (WebSocket en Lecture seule). Pilotage technique authentifié des profils.
+            Les commandes matérielles historiques restent désactivées.</p>
 
         <!-- Navigation par onglets -->
         <nav class="tabs">
@@ -104,7 +104,7 @@
                             <span class="diag-pill diag-missing" id="profileServiceState">Inconnu</span>
                         </div>
                         <div class="status-query">
-                            <label for="statusProfile" class="stat-label">Consultation STATUS</label>
+                            <label for="statusProfile" class="stat-label">Profil / consultation STATUS</label>
                             <div class="status-query-controls">
                                 <select id="statusProfile">
                                     <option value="MINIMAL">MINIMAL</option>
@@ -129,7 +129,14 @@
                                 <button id="maintenanceLock" type="button" disabled>Verrouiller</button>
                             </div>
                             <p id="maintenanceNotice" class="diag-meta" role="status">En attente du serveur…</p>
-                            <p class="diag-meta">Phase 3B.1 : autorisation uniquement. START, STOP et RESTART restent bloqués.</p>
+                            <div class="status-query-controls">
+                                <button id="profileStart" type="button" disabled>Démarrer</button>
+                                <button id="profileStop" type="button" disabled>Arrêter</button>
+                                <button id="profileRestart" type="button" disabled>Redémarrer</button>
+                                <button id="profileReconcile" type="button" disabled hidden>Réconcilier</button>
+                            </div>
+                            <p id="commandNotice" class="diag-meta" role="status">Pilotage verrouillé.</p>
+                            <p id="commandResult" class="diag-meta" role="status">Aucune commande effectuée.</p>
                         </div>
                         <details class="diag-family bringup-raw">
                             <summary><span class="diag-title">DIAGNOSTICS NATIFS (historique inclus)</span></summary>
@@ -289,7 +296,7 @@
         <!-- ============================================ -->
         <div id="tab-actions" class="tab-content">
             <div class="actions-container">
-                <p class="phase-banner">Commandes bloquées par le serveur pendant la phase 3B.1.</p>
+                <p class="phase-banner">Commandes matérielles historiques bloquées ; les profils se pilotent dans le Dashboard.</p>
                 
                 <!-- Tracking Actions -->
                 <div class="action-category">
@@ -504,7 +511,7 @@
 
     <script src="/static/diagnostic_panels.js?v=7"></script>
     <script src="/static/bringup_panel.js?v=7"></script>
-    <script src="/static/dashboard.js?v=8"></script>
-    <script src="/static/maintenance.js?v=8"></script>
+    <script src="/static/dashboard.js?v=9"></script>
+    <script src="/static/maintenance.js?v=9"></script>
 </body>
 </html>

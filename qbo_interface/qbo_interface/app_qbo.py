@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Qbo interface: passive ROS 2 collector and independent web server.
 
-Phase 3B.1: read-only, temporary maintenance authorization (no commands).
+Phase 3B: passive ROS collector plus authenticated technical profile control.
 """
 
 import asyncio
@@ -26,6 +26,8 @@ from qbo_msgs.msg import WorldState, SocialEvent, BehaviorIntent, DecisionTrace
 from qbo_msgs.srv import ManageProfile
 
 from .diagnostics import DiagnosticCache
+from .command_marker import CommandMarker
+from .network import LanConfig, SESSION_SECONDS
 from .maintenance import MaintenanceAuthorization, read_key_digest
 from .profile_status import ProfileStatusBridge, SERVICE_NAME
 from .web_server import DashboardWeb
@@ -48,7 +50,8 @@ class QboDashboardNode(Node):
         self.snapshot_sink = None
         # No waiting for a service at startup and no automatic STATUS calls.
         status_client = self.create_client(ManageProfile, SERVICE_NAME)
-        self.profile_status = ProfileStatusBridge(status_client, ManageProfile.Request)
+        self.profile_status = ProfileStatusBridge(status_client, ManageProfile.Request,
+                                                   marker=CommandMarker(), guard=self._command_guard)
 
         # ── Données système ──────────────────────────────────────────────
         self.state = {
@@ -112,6 +115,29 @@ class QboDashboardNode(Node):
 
         self.create_timer(1.0, self._publish_snapshot)
 
+    def _command_guard(self, profile):
+        # ROS graph evidence is an interlock, not exclusive ownership of DDS.
+        try:
+            view = self.diagnostics.snapshot()['bringup']
+            if view['state'] not in ('IDLE', 'ACTIVE', 'ERROR'):
+                return 'Manager absent, en transition ou diagnostic non exploitable.'
+            if profile is not None and not any(
+                    row['name'] == profile and row['state'] not in ('DISABLED', 'UNKNOWN')
+                    for row in view['profiles']):
+                return 'Profil non annoncé ou état indéterminé.'
+            nodes = self.get_node_names_and_namespaces()
+            if sum(name == 'qbo_bringup_manager' for name, _ in nodes) != 1:
+                return 'Un unique Bringup Manager doit être découvert.'
+            if any(name.startswith('qbo_social_') or name == 'qbo_system_mode_manager'
+                   or ns.startswith('/qbo_social') for name, ns in nodes):
+                return 'SBE détecté ; arrêter le SBE avant pilotage.'
+            for topic in ('world_state', 'events', 'intent', 'intent_raw', 'decision_trace'):
+                if self.get_publishers_info_by_topic('/qbo_social/' + topic):
+                    return 'Publication SBE détectée ; pilotage interdit.'
+            return None
+        except Exception:
+            return 'Graphe ROS ou diagnostics non vérifiables.'
+
     def _publish_snapshot(self):
         # A single ROS executor thread owns the mutable state. The asyncio
         # thread only receives copies, never the collector's live dictionaries.
@@ -131,6 +157,7 @@ class QboDashboardNode(Node):
             'missing_nodes': self.state['missing_nodes'],
             **self.diagnostics.snapshot(),
             'manage_profile_service': self.profile_status.snapshot(),
+            'profile_control': self.profile_status.control_snapshot(),
             'world': {
                 'face_present': self.state['face_present'],
                 'face_stable': self.state['face_stable'],
@@ -353,8 +380,11 @@ async def serve(node, executor, static_dir):
     if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
         raise ValueError("port must be an integer from 1 to 65535")
 
-    maintenance = MaintenanceAuthorization(read_key_digest())
-    dashboard = DashboardWeb(static_dir, node._get_full_state(), node.profile_status, maintenance)
+    network = LanConfig.load()
+    maintenance = (MaintenanceAuthorization(password_verifier=network.verify, lease_seconds=SESSION_SECONDS)
+                   if network is not None else MaintenanceAuthorization(read_key_digest()))
+    dashboard = DashboardWeb(static_dir, node._get_full_state(), node.profile_status, maintenance,
+                             commands_enabled=True, network=network)
     node.snapshot_sink = lambda snapshot: loop.call_soon_threadsafe(
         dashboard.set_snapshot, snapshot
     )
@@ -378,12 +408,12 @@ async def serve(node, executor, static_dir):
         for sig in signals:
             loop.add_signal_handler(sig, stop.set)
         await runner.setup()
-        # Keep transport loopback-only: access via the existing SSH tunnel.
-        site = web.TCPSite(runner, '127.0.0.1', port)
+        host = network.host if network is not None else '127.0.0.1'
+        site = web.TCPSite(runner, host, port, ssl_context=network.tls if network else None)
         await site.start()
         node.get_logger().info(
-            f'Qbo interface read-only: http://127.0.0.1:{port}'
-            f' (maintenance key: {"configured" if maintenance.configured else "unavailable"})'
+            f'Qbo interface: {"https" if network else "http"}://{host}:{port}'
+            f' (maintenance: {"configured" if maintenance.configured else "unavailable"})'
         )
         thread = threading.Thread(target=spin_ros, name='qbo-interface-ros')
         thread.start()

@@ -1141,3 +1141,73 @@ Aucune qualification réelle Colcon, ROS ou navigateur revendiquée.
 Protocole sans aucun profil démarré dans README ; expiration
 réelle et arrêt propre à vérifier. Les secrets ne font jamais partie
 des sorties des probes. Suite 3B.2 seulement après validation.
+
+
+## Clôture de la phase 3B.1 (2026-12-27)
+
+Commit testé `74428a7`. Journal `qbo_interface_phase3b1.log` :
+13/13 non configuré et 22/22 configuré (35/35). Les refus d'origine,
+clé, cooldown, lease, rotation, révocation, accès anonyme et WS en
+lecture seule sont conformes. Opérateur : compilation sans erreur,
+verrouillage et expiration fonctionnent. Aucun nouveau contrôle
+de processus résiduels n'est joint. Le probe de cette phase est
+historique : l'absence de route de mutation n'est plus un invariant 3B.
+
+## Phase 3B — Lot regroupé pilotage et accès réseau (2026-12-27)
+
+Demande opérateur : regrouper, recentrer sur la feuille de route,
+terminer pilotage des profils puis connexion directe par mot de
+passe sans tunnel SSH. Base `74428a7`, aucune modification des packages
+qualifiés. Aucun nouveau service systemd ni auto-start.
+
+- Un pont unique ManageProfile, un emploi à la fois, STATUS conservé.
+  Les mutations ne réimplémentent ni dépendances ni processus ; seul
+  le manager décide. Authentification, confirmation, whitelist et
+  contrôle d'origine avant admission ; garde ROS (service, manager
+  observable, profil annoncé, graph SBE absent), vérifiée juste avant
+  émission. Aucun NAVIGATION, action shell ou action historique.
+  La garde DDS n'est pas une preuve d'exclusivité, le protocole
+  impose SBE arrêté et absence d'autre opérateur. Les diagnostics
+  natifs restent distincts des réponses et ne sont pas assimilés
+  à une disponibilité matérielle.
+- 25 s mutation / 26 s HTTP / 30 s navigateur. Appels asynchrones.
+  Marqueur privé durable avant émission, retiré uniquement à réponse
+  native confirmée ; résultat ambigu bloque les mutations sur relance.
+  Consultation STATUS récente (30 s) et réconciliation explicite
+  après vérification opérateur. Pas de réémission automatique.
+  Une autorisation révoquée après envoi ne peut pas annuler le service.
+- Mode LAN opt-in : IP RFC1918 exacte, sous-réseau explicite, HTTPS
+  TLS >= 1.2, certificate SAN IP signé CA locale dédiée. Mot de passe
+  dérivé scrypt (N=32768, r=8, p=1, sel aléatoire), dossier privé.
+  Une seule session 30 min en mode LAN, cookie Secure/HttpOnly/
+  SameSite Strict avec Origin exact pour POST et WS. Protection de
+  toutes les pages et ressources, rotation/révocation/expiration des
+  sessions et des envois WS. Aucun token URL, aucun mot de passe
+  journalisé, pas de service Internet, pas de confiance dans les
+  en-têtes proxy. Le mode loopback sans configuration conserve
+  la clé 3B.1 comme retour arrière ; celle-ci est ignorée en LAN.
+  Le certificat de CA publique est transféré via SSH authentifié
+  avec contrôle de l'empreinte avant import PC. À renouveler avant
+  expiration, conserver IP stable. Pas de modification réseau Linux
+  au-delà du listener, pas de redirection routeur ni exposition publique.
+  Les principes de session/CSRF proviennent notamment des guides OWASP
+  Session Management et CSRF Prevention ; pas d'audit complet revendiqué.
+- Le navigateur affiche les résultats natifs sans écraser les états
+  courants, boutons et confirmation, verrou d'incertitude et
+  déconnexion. WebSocket demeure purement passif.
+- Procédure groupée README : 47 contrôles avec opt-in explicite
+  --exercise sur Qbo sécurisé et manager IDLE, ou 22 contrôles non
+  mutateurs. Aucun démarrage automatique au boot. Le probe n'essaie
+  pas de nettoyer automatiquement en cas de problème ; l'opérateur
+  vérifie l'état et effectue l'arrêt propre. Qualification réelle
+  de l'interface, pas une requalification fonctionnelle des moteurs.
+
+Vérifications avant publication : 92 tests Python, 21 JavaScript,
+probe HTTPS de bout en bout avec ROS simulé 47/47 (cinq START,
+refus dépendances, STOP, RESTART avec PID simulé changé, retour IDLE,
+déconnexion). Script de création LAN exercé avec adresse et saisie
+simulées, chaîne TLS et SAN vérifiés OpenSSL, permissions et
+dérivation vérifiées, wheel installée. Les tests de temps limite,
+concurrence et récupération sont simulés ; aucun résultat Qbo
+réel attendu avant protocole opérateur. Systemd reste à valider
+après qualification manuelle.

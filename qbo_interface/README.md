@@ -12,8 +12,10 @@ MINIMAL RUNNING observé, STOP 9/9, manager périmé 8/8, retour IDLE
 8/8, interface seule/cache vide 18/18 et 8/8 (accord opérateur).
 Phase 3A : découverte du service ManageProfile et STATUS explicite
 qualifiés sur Qbo le 2026-12-27 (36/36, commit testé `6e3bbae`).
-Phase 3B.1 : autorisation temporaire de maintenance implémentée,
-aucune commande de profil disponible ; qualification Qbo en attente.
+Phase 3B.1 : autorisation temporaire de maintenance qualifiée sur Qbo
+le 2026-12-27 (13/13 + 22/22, expiration et verrouillage confirmés).
+Phase 3B : pilotage START/STOP/RESTART et accès HTTPS LAN par mot de
+passe implémentés ; qualification Qbo groupée en attente.
 La version d'installation reste 0.2.0 ; suivre le commit Git.
 
 La base est le commit `6aa3a66` de `main`, après intégration du Bringup.
@@ -26,17 +28,20 @@ ne doit être lancé pour utiliser la page.
 ## Architecture actuelle
 
 - `app_qbo.py` : collecte ROS 2, executor mono-thread distinct, snapshots,
-  client ManageProfile (lecture STATUS uniquement à la demande).
+  client ManageProfile (STATUS et pilotage technique à la demande).
 - `diagnostics.py` : cache natif des diagnostics, fraîcheur et mesures (phase 2A),
   identifiant local de lot reçu (2C).
 - `bringup.py` : projection passive des diagnostics du manager et des profils
   pour le panneau technique ; aucune dépendance d'exécution à qbo_bringup.
 - `profile_status.py` : pont borné et asynchrone entre HTTP et l'executor ROS,
-  réservé à STATUS, distinct de la supervision passive.
-- `web_server.py` : HTTP et WebSocket aiohttp, lecture seule. POST dédié à
-  STATUS ; aucune commande de profil, publication d'intent ou action shell.
+  un seul emplacement pour STATUS et commandes, distinct de la supervision passive.
+- `web_server.py` : HTTP/HTTPS et WebSocket aiohttp, snapshots en lecture seule. POST dédiés à
+  STATUS et au pilotage authentifié ; aucune publication d'intent ou action shell.
+- `maintenance.py`, `network.py` : autorisation locale et connexion LAN HTTPS.
+- `command_marker.py` : marqueur persistant de résultat incertain, sans réessai.
 - `static/` : HTML/CSS/JS et les cinq images historiques conservées ;
-  commandes visibles, désactivées côté navigateur **et côté serveur**.
+  commandes matérielles historiques désactivées côté navigateur **et côté serveur** ;
+  pilotage des profils dans le panneau Bringup Manager.
 - Les observations SBE historiques demeurent facultatives et provisoires.
   L'absence de données initiales est indiquée. La fraîcheur des diagnostics
   natifs est validée en 2A ; les panneaux détaillés sont implémentés en 2B.
@@ -68,8 +73,10 @@ ros2 launch qbo_interface qbo_interface.launch.py
 Si `aiohttp` est absent, vérifier la dépendance système `python3-aiohttp`
 avant compilation/exécution. Les fichiers web proviennent du share installé,
 indépendamment du répertoire courant. Le port est configurable via
-`config/interface.yaml` (par défaut 8080). L'écoute est volontairement limitée
-à **127.0.0.1** jusqu'à la qualification de la sécurité réseau.
+`config/interface.yaml` (par défaut 8080). Sans configuration LAN, écoute
+**127.0.0.1** ; accès direct HTTPS IPv4 privé sur accord explicite (voir phase 3B).
+Les protocoles historiques 1 à 3B.1 ci-dessous concernent leurs commits qualifiés ;
+le probe 3B regroupé remplace leurs parcours manuels sur la version actuelle.
 
 ### Conflit de métadonnées Python après montée de version
 
@@ -632,7 +639,11 @@ aucun score ou contrôle final supplémentaire n'est revendiqué ici.
 Périmètre STATUS nominal qualifié ; aucune mutation testée.
 La phase 3B est distincte et reste soumise à accord sur le protocole.
 
-## Phase 3B.1 — Autorisation temporaire de maintenance
+## Phase 3B.1 — Autorisation temporaire de maintenance (historique)
+
+Qualification Qbo confirmée : 13/13 sans clé et 22/22 avec clé, compilation
+Colcon, verrouillage et expiration déclarés réussis. Le probe 3B.1 exigeait
+l'absence de route de mutation : ne pas le réutiliser pour qualifier 3B.
 
 Suite à l'accord opérateur : authentification locale uniquement,
 avant toute implémentation de START/STOP/RESTART. L'interface reste
@@ -747,6 +758,153 @@ HTTP/WS avec ROS simulé. Expiration vérifiée avec horloge de test ;
 installation wheel vérifiée. Aucune validation ROS/Colcon ou
 navigateur réel à ce stade.
 
+## Phase 3B — Pilotage des profils et accès LAN authentifié
+
+Accord du 2026-12-27 : regrouper le chantier de pilotage et de connexion
+directe pour éviter une succession de micro-qualifications. Pas de modification
+de qbo_bringup, qbo_msgs, contrôleurs, SBE ou systemd.
+
+### Fonctionnement
+
+Un seul client ManageProfile et emplacement de requête partagé entre STATUS
+et START/STOP/RESTART. Aucun appel périodique ni démarrage automatique.
+POST `/api/profiles/command` exige une autorisation valable, Origin exact,
+JSON strict `{"profile":"MINIMAL","action":"START","confirm":true}`.
+Liste blanche cinq profils et actions (plus RECONCILE interne), NAVIGATION
+exclu, target_nodes=[] imposé. Avant émission : service découvert,
+manager observable avec état technique cohérent (IDLE, ACTIVE ou ERROR),
+profil annoncé et état connu, exactement un node manager découvert,
+aucun node SBE connu ni publisher des topics SBE. Réévaluation des
+conditions et du jeton avant émission. Le graphe DDS ne garantit pas
+l'exclusivité : opérateur présent, SBE arrêté et aucun autre émetteur
+de commandes. Le manager reste seul responsable des dépendances et
+des décisions techniques. Les actions manuelles historiques restent bloquées.
+
+STATUS garde 3 s ; mutations 25 s (HTTP 26 s, navigateur 30 s). Une
+réponse native même négative est HTTP 200 avec success/message/état natifs,
+distincte des diagnostics live. Ne pas assimiler RUNNING à capacité prête.
+Avant émission d'une mutation, écrire un marqueur privé durable
+`~/.config/qbo_interface/command_pending.json`, retiré seulement sur réponse
+native confirmée (y compris refus). En cas de perte de réponse ou arrêt de
+l'interface en cours de demande, le marqueur interdit les mutations même
+après redémarrage. Pas de réessai automatique. STATUS reste accessible ;
+consulter le profil incertain, vérifier les journaux du manager et ses
+diagnostics, puis confirmer explicitement Réconcilier dans le panneau
+(STATUS récent, au plus 30 s, garde serveur vérifiée). Cela retire le
+marqueur mais n'envoie aucune action ROS. Si le marqueur est illisible ou
+non identifiable, conserver le verrou et examiner le problème localement ;
+ne pas supprimer sur simple présomption de succès. Une réponse HTTP perdue
+peut correspondre à un service exécuté, vérifier avant décision.
+
+### Connexion directe
+
+Par défaut HTTP loopback/tunnel SSH, clé 3B.1 pour pilotage (secours, pas
+de seconde clé en LAN). En mode LAN, **une seule connexion par mot de
+passe** ouvre l'interface et l'autorisation de pilotage. Configuration
+privée hors dépôt sous `~/.config/qbo_interface/lan` : IP/prefixe privé,
+mot de passe dérivé scrypt avec sel, clé TLS privée, certificat serveur
+et CA dédiée publique. Aucune écoute wildcard, IPv4 RFC1918 précise et
+clients du sous-réseau explicitement choisi (sans proxy ni redirection de
+port). TLS 1.2 minimum, cookie de session Secure/HttpOnly/SameSite Strict,
+session unique de 30 min, rotation/déconnexion/expiration côté serveur,
+cooldown des mots de passe erronés, rejet d'origine incorrecte et de Host
+tiers. Dashboard, assets, WebSocket, API tous protégés en LAN ; une
+déconnexion ou expiration révoque également les envois WS. Pas de clé
+secondaire ni de mot de passe transmis en HTTP. Ne pas exposer sur Internet ;
+la sécurité de DDS lui-même est distincte. Certificat serveur valable un
+an, CA dédiée valable 825 jours ; IP stable/réservation DHCP conseillée.
+La CA privée utilisée à la création n'est pas conservée.
+
+### Protocole groupé sur Qbo (ROS domaine habituel)
+
+Arrêter l'interface avant compilation et garder le manager IDLE (si
+profils actifs, arrêt propre avant test). SBE arrêté. Récupérer la branche,
+compiler classiquement qbo_interface et sourcer l'installation. Sur Qbo :
+
+```bash
+cd ~/qbo_ws/src/qbo_interface
+ip -br -4 address show scope global
+python3 scripts/setup_lan.py ADRESSE_IP_QBO/PREFIXE
+sha256sum ~/.config/qbo_interface/lan/ca.crt
+```
+
+Remplacer ADRESSE_IP_QBO/PREFIXE par l'IP de Qbo avec le préfixe indiqué
+par ip, par exemple 192.168.1.50/24. Le script demande un mot de passe
+(12 caractères minimum), vérifie l'IP locale, crée la configuration et
+les certificats sans écraser un dossier existant. Ne pas joindre les
+secrets aux logs. Depuis le PC Windows (PowerShell), aller dans Downloads :
+
+```powershell
+cd $HOME\Downloads
+scp qbo-v2@ADRESSE_IP_QBO:~/.config/qbo_interface/lan/ca.crt .\qbo-ca.crt
+Get-FileHash .\qbo-ca.crt -Algorithm SHA256
+```
+
+Comparer impérativement l'empreinte SHA256 à celle obtenue sur Qbo via
+SSH. Seulement si identique, importer cette CA dédiée pour le seul
+utilisateur PC :
+```powershell
+Import-Certificate -FilePath .\qbo-ca.crt -CertStoreLocation Cert:\CurrentUser\Root
+```
+
+Lancer en deux terminaux ROS sourcés :
+```bash
+ros2 launch qbo_bringup qbo_startup.launch.py
+```
+```bash
+ros2 launch qbo_interface qbo_interface.launch.py
+```
+
+Le manager doit être IDLE. Le serveur annonce https://IP_QBO:8080
+et n'écoute plus 127.0.0.1 en mode LAN. Ouvrir directement cette URL
+sur le PC, sans tunnel, vérifier connexion mot de passe et certificat
+sans alerte (sinon ne pas ignorer l'alerte). Quitter la session navigateur
+avant le probe ; celui-ci renouvelle l'unique session.
+
+Pour qualifier l'ensemble sur robot, roue motrice dégagée, support stable,
+zone libre, opérateur présent, aucun follower ni SBE, aucun autre
+émetteur de commandes, lancer une seule fois :
+
+```bash
+cd ~/qbo_ws/src/qbo_interface
+python3 scripts/probe_phase3b2.py --exercise 2>&1 | tee /tmp/qbo_interface_phase3b2.log
+echo "Code retour : ${PIPESTATUS[0]}"
+```
+
+Il demande confirmation OUI et le mot de passe sans affichage. Sans
+--exercise, contrôle HTTPS/STATUS en lecture seule (22 contrôles attendus).
+Avec --exercise : 47 contrôles attendus, authentification, refus des
+requêtes invalides et WS, STATUS des cinq profils, START dans l'ordre
+MINIMAL -> VOICE_OUTPUT -> VOICE_INPUT -> CONVERSATION_ENGINE -> VISION,
+refus STOP MINIMAL avec dépendants, STOP des dépendants en ordre inverse,
+RESTART MINIMAL avec nouveau PID launch, STOP MINIMAL, IDLE et déconnexion.
+Chaque étape attend réponse et diagnostic correspondant ; aucun
+retry ni arrêt improvisé sur erreur, interrompre et examiner le manager.
+Ce n'est pas une qualification fonctionnelle des capacités matérielles.
+Sécurité préalable obligatoire, aucun follower ni mouvement volontaire.
+Si une condition n'est pas satisfaite, ne pas utiliser --exercise.
+Après probe, se connecter dans le navigateur, contrôler visuellement
+les boutons, réponse et état, (test manuel MINIMAL possible si sécurité
+préalable respectée), terminer IDLE. Arrêter manager et interface Ctrl+C,
+vérifier le graphe ROS, le listener et les processus résiduels.
+Ne pas transmettre le mot de passe/la clé TLS/jeton.
+
+Retour arrière : interface arrêtée, déplacer (ne pas supprimer) le
+dossier `~/.config/qbo_interface/lan` vers un nom de sauvegarde hors dépôt,
+relancer : loopback HTTP/tunnel et clé existante. Ne pas déplacer le
+marqueur d'incertitude. Si abandon définitif du LAN, retirer la CA dédiée
+du magasin de confiance du PC. Aucune modification du pare-feu, serveur
+systemd ou routeur dans ce commit. Activation systemd après qualification.
+
+### Vérifications hors robot
+
+92/92 Python, 21/21 JavaScript ; vrai HTTPS et client ManageProfile
+simulé : probe groupé --exercise 47/47, retour IDLE, nouveau PID simulé.
+Création de la CA/certificat par le script avec adresse et saisie
+simulées, vérification OpenSSL de chaîne et SAN, empreinte et configuration
+privée, installation wheel et assets. Tests réels Colcon/Jetson/DDS,
+navigateur PC et matériel non revendiqués avant retours Qbo.
+
 ## Tests automatisés hors robot
 
 Résultats 3A avant qualification Qbo : 68/68 tests Python, 16/16 JS,
@@ -763,7 +921,7 @@ python3 -m unittest discover -s test -p 'test_phase*.py' -v
 Le test frontend facultatif (Node.js >= 18) :
 
 ```bash
-node --test test/test_phase1_dashboard.js
+node --test test/test_phase1_dashboard.js test/test_phase3b1_maintenance.js
 ```
 
 Les tests HTTP/WebSocket utilisent aiohttp et des données synthétiques, sans

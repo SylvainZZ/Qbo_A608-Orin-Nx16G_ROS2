@@ -14,15 +14,18 @@ const active = {...locked, lease_active: true, authorized: true, expires_in_s: 3
 
 function fixture(initial = locked) {
     const elements = Object.fromEntries(['maintenanceKey', 'maintenanceUnlock', 'maintenanceLock',
-        'maintenanceBadge', 'maintenanceNotice'].map(id => [id, {
+        'maintenanceBadge', 'maintenanceNotice', 'profileStart', 'profileStop', 'profileRestart',
+        'profileReconcile', 'statusProfile', 'commandNotice', 'commandResult'].map(id => [id, {
         disabled: true, value: '', textContent: '',
         addEventListener(name, fn) { this[name] = fn; }
     }]));
+    elements.statusProfile.value = 'MINIMAL';
     const queue = [{status: 200, data: initial}];
     const calls = [];
     let poll;
     const context = vm.createContext({
         document: {getElementById: id => elements[id]},
+        window: {location:{protocol:'http:'}, confirm: () => true},
         fetch: async (url, opts) => {
             calls.push({url, opts});
             const r = queue.shift();
@@ -107,4 +110,27 @@ test('expiry and network failure clear bearer and never reauthenticate', async (
     await f.poll();
     assert.equal(f.calls.at(-1).opts.headers.Authorization, undefined);
     assert.equal(f.elements.maintenanceBadge.textContent, 'Autre session');
+});
+
+test('commands require a valid lease and concrete profile, then send only one explicit POST', async () => {
+    const f = fixture();
+    await next();
+    assert.equal(f.elements.profileStart.disabled, true);
+    f.elements.maintenanceKey.value = KEY;
+    f.queue.push({status:200,data:{...active, outcome:'unlocked',token:TOKEN,commands_enabled:true}});
+    await f.elements.maintenanceUnlock.click();
+    const ready = {...active,commands_enabled:true,control:{allowed:true,busy:false,
+        profiles:[{name:'MINIMAL',state:'NOT_TRACKED'}]}};
+    f.queue.push({status:200,data:ready});
+    await f.poll();
+    assert.equal(f.elements.profileStart.disabled,false);
+    assert.equal(f.elements.profileStop.disabled,true);
+    f.queue.push({status:200,data:{outcome:'response',success:true,profile_state:2,message:'running'}});
+    f.queue.push({status:200,data:{...ready,control:{...ready.control,profiles:[{name:'MINIMAL',state:'RUNNING'}]}}});
+    await f.elements.profileStart.click();
+    const commands=f.calls.filter(c=>c.url==='/api/profiles/command');
+    assert.equal(commands.length,1);
+    assert.deepEqual(JSON.parse(commands[0].opts.body),{profile:'MINIMAL',action:'START',confirm:true});
+    assert.equal(f.elements.profileStop.disabled,false);
+    assert.equal(f.elements.profileStart.disabled,true);
 });

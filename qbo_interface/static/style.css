@@ -699,3 +699,7 @@ header {
     opacity: .5;
     cursor: not-allowed;
 }
+#commandResult { white-space: pre-wrap; overflow-wrap: anywhere; }
+#profileStart:not(:disabled) { background: #166534; }
+#profileStop:not(:disabled) { background: #991b1b; }
+#profileRestart:not(:disabled), #profileReconcile:not(:disabled) { background: #854d0e; }

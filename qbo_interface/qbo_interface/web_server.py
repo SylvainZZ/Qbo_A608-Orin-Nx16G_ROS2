@@ -1,18 +1,23 @@
-"""Small, read-only aiohttp transport, independent of ROS imports."""
+"""aiohttp telemetry and authenticated technical control, independent of ROS imports."""
 
 import asyncio
 from contextlib import suppress
 import json
 import logging
+import ipaddress
+import time
 from pathlib import Path
 
 from aiohttp import web, WSMsgType, WSCloseCode
 
 from .maintenance import MaintenanceAuthorization
-from .profile_status import HTTP_TIMEOUT_S, status_error, valid_profile
+from .profile_status import (HTTP_TIMEOUT_S, COMMAND_HTTP_TIMEOUT_S, MUTATIONS,
+                             status_error, valid_profile)
+from .network import SESSION_SECONDS
 
 
 LOG = logging.getLogger(__name__)
+COOKIE = "__Host-qbo_session"
 
 
 @web.middleware
@@ -31,21 +36,33 @@ class DashboardWeb:
     """Owns the snapshots and sockets exclusively on the asyncio loop."""
 
     def __init__(self, static_dir: Path, initial_state: dict, profile_status=None,
-                 maintenance=None):
+                 maintenance=None, commands_enabled=False, network=None):
         self.static_dir = Path(static_dir).resolve()
         self.profile_status = profile_status
         self.maintenance = maintenance if maintenance is not None else MaintenanceAuthorization()
+        self.network = network
+        self.commands_enabled = commands_enabled
+        self.control = None
+        self.last_snapshot = 0.0
+        self.login_busy = False
+        self.ws_tokens = {}
         self.latest = None
         self.set_snapshot(initial_state)
         self.clients = set()
         self.task = None
-        self.app = web.Application(middlewares=[local_only], client_max_size=1024)
+        self.app = web.Application(middlewares=[self.lan_only if network is not None else local_only], client_max_size=1024)
         self.app.router.add_get('/', self.index)
         self.app.router.add_get('/ws', self.websocket)
         self.app.router.add_post('/api/profiles/status', self.status)
         self.app.router.add_get('/api/maintenance/status', self.maintenance_status, allow_head=False)
-        self.app.router.add_post('/api/maintenance/unlock', self.maintenance_unlock)
+        if network is None:
+            self.app.router.add_post('/api/maintenance/unlock', self.maintenance_unlock)
+        else:
+            self.app.router.add_get('/login', self.login_page)
+            self.app.router.add_post('/login', self.login)
         self.app.router.add_post('/api/maintenance/lock', self.maintenance_lock)
+        if commands_enabled:
+            self.app.router.add_post('/api/profiles/command', self.command)
         self.app.router.add_static('/static', self.static_dir)
         self.app.on_startup.append(self.start)
         self.app.on_shutdown.append(self.shutdown)
@@ -54,8 +71,85 @@ class DashboardWeb:
         """Keep exactly one serialized snapshot, never a backlog."""
         try:
             self.latest = json.dumps(snapshot, ensure_ascii=False, allow_nan=False)
+            self.control = dict(snapshot.get("profile_control") or {})
+            self.control["profiles"] = (snapshot.get("bringup") or {}).get("profiles", [])
+            self.last_snapshot = time.monotonic()
         except (ValueError, TypeError):
             LOG.warning('Invalid snapshot skipped')
+
+    def origin(self, request):
+        return f'{request.scheme}://{request.host}'
+
+    def session_token(self, request):
+        return (request.cookies.get(COOKIE) if self.network is not None
+                else self.bearer(request))
+
+    @web.middleware
+    async def lan_only(self, request, handler):
+        # No proxy headers, no hostnames, no public IP/wildcard binding.
+        try:
+            peer = ipaddress.IPv4Address(request.remote)
+        except (ValueError, TypeError):
+            raise web.HTTPForbidden()
+        if (not request.secure or peer not in self.network.network
+                or request.host.split(':', 1)[0] != self.network.host):
+            raise web.HTTPForbidden()
+        origins = request.headers.getall('Origin', [])
+        if origins and origins != [self.origin(request)]:
+            raise web.HTTPForbidden()
+        if request.path == '/ws' and origins != [self.origin(request)]:
+            raise web.HTTPForbidden()
+        if request.path != '/login' and not self.maintenance.authorized(self.session_token(request)):
+            if request.path == '/' and request.method == 'GET':
+                raise web.HTTPSeeOther('/login', headers={'Cache-Control': 'no-store'})
+            raise web.HTTPUnauthorized(headers={'Cache-Control': 'no-store'})
+        response = await handler(request)
+        if not response.prepared:
+            response.headers['Cache-Control'] = 'no-store'
+            response.headers['X-Frame-Options'] = 'DENY'
+            response.headers['Referrer-Policy'] = 'no-referrer'
+            response.headers['X-Content-Type-Options'] = 'nosniff'
+        return response
+
+    async def login_page(self, request):
+        return self.login_html()
+
+    @staticmethod
+    def login_html(message='', status=200):
+        # All message strings are fixed internal strings, not user input.
+        html = """<!doctype html><html lang="fr"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>Qbo — Connexion</title>
+<style>body{background:#0d1226;color:#e2e8f0;font:16px system-ui;display:grid;place-items:center;min-height:90vh}
+main{width:min(360px,85vw);background:#1c293b;padding:28px;border-radius:12px;border:1px solid #34445b}
+h1{color:#69a9fa}input,button{box-sizing:border-box;width:100%;padding:12px;margin:10px 0;border-radius:6px;border:1px solid #475569}
+input{background:#334155;color:white}button{background:#2563b8;color:white;font-weight:bold}p{color:#b6c4d5}</style>
+<main><h1>Qbo</h1><p>Connexion à l’interface du robot</p><form method="post" action="/login">
+<label for="password">Mot de passe</label><input id="password" name="password" type="password" required
+maxlength="128" autocomplete="current-password"><button>Se connecter</button></form><p role="status">""" + message + "</p></main></html>"
+        return web.Response(text=html, content_type='text/html', status=status,
+                            headers={'Cache-Control': 'no-store', 'X-Frame-Options': 'DENY'})
+
+    async def login(self, request):
+        if request.headers.getall('Origin', []) != [self.origin(request)]:
+            raise web.HTTPForbidden()
+        if request.content_type != 'application/x-www-form-urlencoded':
+            raise web.HTTPUnsupportedMediaType()
+        payload = await request.post()
+        if set(payload) != {'password'} or len(payload.getall('password')) != 1:
+            raise web.HTTPBadRequest()
+        if self.login_busy:
+            return self.login_html('Authentification occupée. Réessayer dans un instant.', 429)
+        self.login_busy = True
+        try:
+            code, _, token = await asyncio.to_thread(self.maintenance.unlock, payload['password'])
+        finally:
+            self.login_busy = False
+        if code != 200:
+            return self.login_html('Mot de passe refusé ou délai de sécurité.', code)
+        response = web.HTTPSeeOther('/', headers={'Cache-Control': 'no-store'})
+        response.set_cookie(COOKIE, token, secure=True, httponly=True, samesite='Strict',
+                            path='/', max_age=SESSION_SECONDS)
+        raise response
 
     async def index(self, request):
         return web.FileResponse(self.static_dir / 'index.html')
@@ -66,7 +160,7 @@ class DashboardWeb:
             _, result = status_error(code, outcome, message, profile)
             return web.json_response(result, status=code, headers={'Cache-Control': 'no-store'})
 
-        if request.headers.get('Origin') != f'http://{request.host}':
+        if request.headers.getall('Origin', []) != [self.origin(request)]:
             return error(403, 'forbidden', 'Origine exacte requise.')
         if request.content_type != 'application/json':
             return error(415, 'invalid', 'JSON requis.')
@@ -112,10 +206,17 @@ class DashboardWeb:
         return headers[0][7:]
 
     async def maintenance_status(self, request):
-        return self.maintenance_reply(self.maintenance.status(self.bearer(request)))
+        state = self.maintenance.status(self.session_token(request))
+        if self.commands_enabled:
+            state['commands_enabled'] = True
+            state['network_mode'] = 'lan' if self.network else 'local'
+            state['control'] = dict(self.control or {})
+            if time.monotonic() - self.last_snapshot > 4:
+                state['control'].update(allowed=False, reason='Snapshot ROS non actualisé.')
+        return self.maintenance_reply(state)
 
     async def maintenance_payload(self, request):
-        if request.headers.getall('Origin', []) != [f'http://{request.host}']:
+        if request.headers.getall('Origin', []) != [self.origin(request)]:
             raise web.HTTPForbidden(text='Origine exacte requise.', headers={'Cache-Control': 'no-store'})
         if request.content_type != 'application/json':
             raise web.HTTPUnsupportedMediaType(headers={'Cache-Control': 'no-store'})
@@ -149,18 +250,46 @@ class DashboardWeb:
         payload = await self.maintenance_payload(request)
         if type(payload) is not dict or payload:
             return self.maintenance_reply({'outcome': 'invalid'}, 400)
-        if not self.maintenance.lock(self.bearer(request)):
+        if not self.maintenance.lock(self.session_token(request)):
             return self.maintenance_reply({'outcome': 'unauthorized'}, 401)
-        return self.maintenance_reply({'outcome': 'locked', **self.maintenance.status()})
+        response = self.maintenance_reply({'outcome': 'locked', **self.maintenance.status()})
+        if self.network is not None:
+            response.set_cookie(COOKIE, '', max_age=0, secure=True, httponly=True, samesite='Strict', path='/')
+        return response
+
+    async def command(self, request):
+        payload = await self.maintenance_payload(request)
+        token = self.session_token(request)
+        if not self.maintenance.authorized(token):
+            return self.maintenance_reply({'outcome': 'unauthorized', 'message': 'Maintenance verrouillée.'}, 401)
+        if (type(payload) is not dict or set(payload) != {'profile', 'action', 'confirm'}
+                or not valid_profile(payload['profile']) or type(payload['action']) is not str
+                or payload['action'] not in MUTATIONS | {'RECONCILE'} or payload['confirm'] is not True):
+            return self.maintenance_reply({'outcome': 'invalid', 'message': 'Commande ou confirmation invalide.'}, 400)
+        profile, action = payload['profile'], payload['action']
+        if self.profile_status is None:
+            return self.maintenance_reply({'outcome': 'unavailable', 'message': 'Client ROS indisponible.'}, 503)
+        future = self.profile_status.submit(profile, action, lambda: self.maintenance.authorized(token))
+        try:
+            code, result = await asyncio.wait_for(asyncio.shield(asyncio.wrap_future(future)),
+                                                  timeout=COMMAND_HTTP_TIMEOUT_S)
+        except asyncio.TimeoutError:
+            code, result = status_error(504, 'indeterminate', 'Réponse non confirmée ; ne pas réessayer.', profile, action)
+        return self.maintenance_reply(result, code)
 
     async def websocket(self, request):
         ws = web.WebSocketResponse(heartbeat=20.0, max_msg_size=4096)
         await ws.prepare(request)
         self.clients.add(ws)
+        if self.network is not None:
+            self.ws_tokens[ws] = self.session_token(request)
         try:
             if self.latest is not None:
                 await self.send_snapshot(ws)
             async for msg in ws:
+                if self.network is not None and not self.maintenance.authorized(self.ws_tokens.get(ws)):
+                    await ws.close(code=WSCloseCode.POLICY_VIOLATION)
+                    break
                 if msg.type in (WSMsgType.TEXT, WSMsgType.BINARY):
                     # No dispatch, ROS publisher, service or shell action.
                     await asyncio.wait_for(ws.send_json({
@@ -174,9 +303,16 @@ class DashboardWeb:
             pass
         finally:
             self.clients.discard(ws)
+            self.ws_tokens.pop(ws, None)
         return ws
 
     async def send_snapshot(self, ws):
+        if self.network is not None and not self.maintenance.authorized(self.ws_tokens.get(ws)):
+            self.clients.discard(ws)
+            self.ws_tokens.pop(ws, None)
+            with suppress(ConnectionError, RuntimeError, asyncio.TimeoutError):
+                await asyncio.wait_for(ws.close(code=WSCloseCode.POLICY_VIOLATION), timeout=1)
+            return
         try:
             await asyncio.wait_for(ws.send_str(self.latest), timeout=2.0)
         except (ConnectionError, RuntimeError, asyncio.TimeoutError):
@@ -212,3 +348,4 @@ class DashboardWeb:
 
         await asyncio.gather(*(close(ws) for ws in tuple(self.clients)))
         self.clients.clear()
+        self.ws_tokens.clear()
