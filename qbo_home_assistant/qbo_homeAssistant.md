@@ -131,35 +131,56 @@ colcon build --packages-select qbo_home_assistant
 source install/setup.bash
 ```
 
-### Configuration
+### Configuration privée
 
-Éditer `config/ha_bridge_params.yaml` avant le lancement :
+Le fichier `config/ha_bridge_params.yaml` est uniquement un modèle public
+sans adresse ni jeton réels. Ne pas modifier ce modèle avec des données
+personnelles.
 
-```yaml
-ha_bridge:
-  ros__parameters:
-    ha_ws_url: "ws://192.168.1.100:8123/api/websocket"  # IP de votre HA
-    ha_token: "eyJhbGciOiJIUzI1NiIs..."                 # token copié ci-dessus
-    reconnect_delay_s: 5.0
-    all_states_period_s: 0.0   # > 0 pour activer un snapshot périodique complet
+Copier le modèle hors dépôt (ne pas écraser un fichier privé existant) :
+
+```bash
+install -d -m 700 ~/.config/qbo_home_assistant
+if [ ! -e ~/.config/qbo_home_assistant/ha_bridge_params.yaml ]; then
+    install -m 600 src/qbo_home_assistant/config/ha_bridge_params.yaml \
+        ~/.config/qbo_home_assistant/ha_bridge_params.yaml
+fi
 ```
+
+Éditer uniquement le fichier privé avec l'adresse WebSocket réelle et un
+jeton Home Assistant actif, créé séparément par l'opérateur. Ne pas transmettre
+le jeton par la ligne de commande, dans Git, les journaux ou la discussion.
+L'ancien jeton révoqué ne doit pas être réutilisé. Ne pas lancer le bridge
+avec une configuration incomplète.
 
 ### Lancement
 
-#### Via le fichier de paramètres
+#### Charge automatique du fichier privé
+
+```bash
+ros2 launch qbo_home_assistant ha_bridge.launch.py
+```
+
+Le launch recherche `~/.config/qbo_home_assistant/ha_bridge_params.yaml`.
+Un autre fichier privé peut être explicitement sélectionné :
 
 ```bash
 ros2 launch qbo_home_assistant ha_bridge.launch.py \
-  ha_ws_url:=ws://192.168.1.100:8123/api/websocket \
-  ha_token:=eyJhbGciOiJIUzI1NiIs...
+    params_file:="$HOME/.config/qbo_home_assistant/ha_bridge_params.yaml"
 ```
 
-#### Via le fichier YAML
+Les arguments historiques `ha_ws_url`, `ha_token`, `reconnect_delay_s`
+et `all_states_period_s` sont conservés comme overrides explicites. Leurs
+valeurs par défaut vides ne masquent pas le contenu du YAML. Préférer le
+fichier privé aux arguments de connexion, particulièrement pour le jeton.
+
+#### Via le fichier YAML directement
 
 ```bash
 ros2 run qbo_home_assistant ha_bridge \
-  --ros-args --params-file src/qbo_home_assistant/config/ha_bridge_params.yaml
+  --ros-args --params-file "$HOME/.config/qbo_home_assistant/ha_bridge_params.yaml"
 ```
+
 
 ---
 
@@ -177,7 +198,7 @@ Sortie attendue (connexion établie) :
 ```yaml
 stamp: {sec: 1753920000, nanosec: 0}
 connected: true
-ha_url: ws://192.168.1.100:8123/api/websocket
+ha_url: ws://homeassistant.example:8123/api/websocket
 message: Connected
 ```
 
@@ -192,15 +213,15 @@ immédiatement l'événement correspondant :
 
 ```yaml
 stamp: {sec: 1753920145, nanosec: 320000000}
-entity_id: light.chambre_1
+entity_id: light.exemple_01
 domain: light
 friendly_name: Chambre 1
 state: 'on'
-attributes: '{"friendly_name": "Chambre 1"}'
+attributes: '{"friendly_name": "Équipement exemple"}'
 area_id: ''
 ---
 stamp: {sec: 1753920147, nanosec: 80000000}
-entity_id: sensor.temperature_exterieure
+entity_id: sensor.exemple_01
 domain: sensor
 friendly_name: Température extérieure
 state: '18.4'
@@ -224,7 +245,7 @@ Les `entity_id` sont dérivés des noms définis dans `knx.yaml` par slugificati
 
 ```bash
 ros2 service call /ha_bridge/call_service qbo_ha_interfaces/srv/CallHaService \
-  "{domain: 'light', service: 'turn_on', entity_id: 'light.salon', service_data: ''}"
+  "{domain: 'light', service: 'turn_on', entity_id: 'light.exemple_02', service_data: ''}"
 ```
 
 ```yaml
@@ -239,7 +260,7 @@ error_message: ''
 
 ```bash
 ros2 service call /ha_bridge/call_service qbo_ha_interfaces/srv/CallHaService \
-  "{domain: 'light', service: 'turn_on', entity_id: 'light.salon', \
+  "{domain: 'light', service: 'turn_on', entity_id: 'light.exemple_02', \
     service_data: '{\"brightness_pct\": 40}'}"
 ```
 
@@ -253,7 +274,7 @@ error_message: ''
 
 ```bash
 ros2 service call /ha_bridge/call_service qbo_ha_interfaces/srv/CallHaService \
-  "{domain: 'light', service: 'turn_off', entity_id: 'light.bureau', service_data: ''}"
+  "{domain: 'light', service: 'turn_off', entity_id: 'light.exemple_03', service_data: ''}"
 ```
 
 ```yaml
@@ -283,18 +304,18 @@ ros2 service call /ha_bridge/get_all_states qbo_ha_interfaces/srv/GetAllStates \
 ```yaml
 success: true
 states:
-  - entity_id: light.atelier
+  - entity_id: light.exemple_04
     friendly_name: Atelier
     state: 'off'
-    attributes: '{"friendly_name": "Atelier"}'
-  - entity_id: light.bureau
+    attributes: '{"friendly_name": "Équipement exemple"}'
+  - entity_id: light.exemple_03
     friendly_name: Bureau
     state: 'on'
-    attributes: '{"friendly_name": "Bureau"}'
-  - entity_id: light.salon
+    attributes: '{"friendly_name": "Équipement exemple"}'
+  - entity_id: light.exemple_02
     friendly_name: Salon
     state: 'on'
-    attributes: '{"brightness": 102, "friendly_name": "Salon"}'
+    attributes: '{"brightness": 102, "friendly_name": "Équipement exemple"}'
   # … 23 autres lumières
 error_message: ''
 ```
@@ -308,7 +329,7 @@ error_message: ''
 ```bash
 ros2 service call /ha_bridge/call_service qbo_ha_interfaces/srv/CallHaService \
   "{domain: 'cover', service: 'close_cover', \
-    entity_id: 'cover.volet_roulant_sw_salon', service_data: ''}"
+    entity_id: 'cover.exemple_01', service_data: ''}"
 ```
 
 ```yaml
@@ -322,7 +343,7 @@ error_message: ''
 ```bash
 ros2 service call /ha_bridge/call_service qbo_ha_interfaces/srv/CallHaService \
   "{domain: 'cover', service: 'open_cover', \
-    entity_id: 'cover.volet_roulant_sw_bureau', service_data: ''}"
+    entity_id: 'cover.exemple_02', service_data: ''}"
 ```
 
 ```yaml
@@ -336,7 +357,7 @@ error_message: ''
 ```bash
 ros2 service call /ha_bridge/call_service qbo_ha_interfaces/srv/CallHaService \
   "{domain: 'cover', service: 'set_cover_position', \
-    entity_id: 'cover.volet_roulant_se_cuisine', \
+    entity_id: 'cover.exemple_03', \
     service_data: '{\"position\": 30}'}"
 ```
 
@@ -351,7 +372,7 @@ error_message: ''
 ```bash
 ros2 service call /ha_bridge/call_service qbo_ha_interfaces/srv/CallHaService \
   "{domain: 'cover', service: 'stop_cover', \
-    entity_id: 'cover.volet_roulant_a_nw_salle_a_manger', service_data: ''}"
+    entity_id: 'cover.exemple_04', service_data: ''}"
 ```
 
 #### Lister tous les volets et leurs positions
@@ -364,15 +385,15 @@ ros2 service call /ha_bridge/get_all_states qbo_ha_interfaces/srv/GetAllStates \
 ```yaml
 success: true
 states:
-  - entity_id: cover.volet_roulant_sw_salon
+  - entity_id: cover.exemple_01
     friendly_name: Volet roulant_SW Salon
     state: closed
     attributes: '{"current_position": 0, "device_class": "shutter"}'
-  - entity_id: cover.volet_roulant_se_cuisine
+  - entity_id: cover.exemple_03
     friendly_name: Volet roulant_SE Cuisine
     state: open
     attributes: '{"current_position": 70, "device_class": "shutter"}'
-  - entity_id: cover.volet_roulant_nw_chambre_2
+  - entity_id: cover.exemple_05
     friendly_name: Volet roulant_NW Chambre 2
     state: open
     attributes: '{"current_position": 100, "device_class": "shutter"}'
@@ -388,7 +409,7 @@ error_message: ''
 
 ```bash
 ros2 service call /ha_bridge/call_service qbo_ha_interfaces/srv/CallHaService \
-  "{domain: 'switch', service: 'turn_on', entity_id: 'switch.portail', service_data: ''}"
+  "{domain: 'switch', service: 'turn_on', entity_id: 'switch.exemple_01', service_data: ''}"
 ```
 
 ```yaml
@@ -401,7 +422,7 @@ error_message: ''
 
 ```bash
 ros2 service call /ha_bridge/call_service qbo_ha_interfaces/srv/CallHaService \
-  "{domain: 'switch', service: 'turn_on', entity_id: 'switch.porte_garage', service_data: ''}"
+  "{domain: 'switch', service: 'turn_on', entity_id: 'switch.exemple_02', service_data: ''}"
 ```
 
 #### Activer / désactiver le Cumulus
@@ -409,11 +430,11 @@ ros2 service call /ha_bridge/call_service qbo_ha_interfaces/srv/CallHaService \
 ```bash
 # Activer
 ros2 service call /ha_bridge/call_service qbo_ha_interfaces/srv/CallHaService \
-  "{domain: 'switch', service: 'turn_on', entity_id: 'switch.cumulus', service_data: ''}"
+  "{domain: 'switch', service: 'turn_on', entity_id: 'switch.exemple_03', service_data: ''}"
 
 # Désactiver
 ros2 service call /ha_bridge/call_service qbo_ha_interfaces/srv/CallHaService \
-  "{domain: 'switch', service: 'turn_off', entity_id: 'switch.cumulus', service_data: ''}"
+  "{domain: 'switch', service: 'turn_off', entity_id: 'switch.exemple_03', service_data: ''}"
 ```
 
 ---
@@ -467,7 +488,7 @@ done
 ```bash
 ros2 service call /ha_bridge/call_service qbo_ha_interfaces/srv/CallHaService \
   "{domain: 'climate', service: 'set_temperature', \
-    entity_id: 'climate.chauffage_zone_3', \
+    entity_id: 'climate.exemple_01', \
     service_data: '{\"temperature\": 21.0}'}"
 ```
 
@@ -481,13 +502,13 @@ error_message: ''
 
 ```bash
 ros2 service call /ha_bridge/get_entity_state qbo_ha_interfaces/srv/GetEntityState \
-  "{entity_id: 'climate.chauffage_zone_3'}"
+  "{entity_id: 'climate.exemple_01'}"
 ```
 
 ```yaml
 success: true
 entity_state:
-  entity_id: climate.chauffage_zone_3
+  entity_id: climate.exemple_01
   domain: climate
   friendly_name: Chauffage Zone 3
   state: heat
@@ -495,7 +516,7 @@ entity_state:
                 "current_temperature": 19.5,
                 "hvac_modes": ["off", "heat", "cool", "heat_cool"],
                 "fan_mode": "auto",
-                "friendly_name": "Chauffage Zone 3"}'
+                "friendly_name": "Équipement exemple"}'
   area_id: ''
 error_message: ''
 ```
@@ -508,13 +529,13 @@ error_message: ''
 
 ```bash
 ros2 service call /ha_bridge/get_entity_state qbo_ha_interfaces/srv/GetEntityState \
-  "{entity_id: 'sensor.temperature_exterieure'}"
+  "{entity_id: 'sensor.exemple_01'}"
 ```
 
 ```yaml
 success: true
 entity_state:
-  entity_id: sensor.temperature_exterieure
+  entity_id: sensor.exemple_01
   domain: sensor
   friendly_name: Température extérieure
   state: '18.4'
@@ -528,13 +549,13 @@ error_message: ''
 
 ```bash
 ros2 service call /ha_bridge/get_entity_state qbo_ha_interfaces/srv/GetEntityState \
-  "{entity_id: 'sensor.luminosite_exterieure'}"
+  "{entity_id: 'sensor.exemple_02'}"
 ```
 
 ```yaml
 success: true
 entity_state:
-  entity_id: sensor.luminosite_exterieure
+  entity_id: sensor.exemple_02
   state: '34500'
   attributes: '{"unit_of_measurement": "lx", "device_class": "illuminance",
                 "state_class": "measurement"}'
@@ -544,13 +565,13 @@ entity_state:
 
 ```bash
 ros2 service call /ha_bridge/get_entity_state qbo_ha_interfaces/srv/GetEntityState \
-  "{entity_id: 'sensor.thermometre_salon_1_1_82'}"
+  "{entity_id: 'sensor.exemple_03'}"
 ```
 
 ```yaml
 success: true
 entity_state:
-  entity_id: sensor.thermometre_salon_1_1_82
+  entity_id: sensor.exemple_03
   state: '20.1'
   attributes: '{"unit_of_measurement": "°C", "device_class": "temperature"}'
 ```
@@ -570,7 +591,7 @@ ros2 service call /ha_bridge/get_all_states qbo_ha_interfaces/srv/GetAllStates \
 
 ```bash
 ros2 service call /ha_bridge/get_entity_state qbo_ha_interfaces/srv/GetEntityState \
-  "{entity_id: 'binary_sensor.intrusion'}"
+  "{entity_id: 'binary_sensor.exemple_01'}"
 ```
 
 Réponse si pas d'alarme :
@@ -578,11 +599,11 @@ Réponse si pas d'alarme :
 ```yaml
 success: true
 entity_state:
-  entity_id: binary_sensor.intrusion
+  entity_id: binary_sensor.exemple_01
   domain: binary_sensor
   friendly_name: Intrusion
   state: 'off'
-  attributes: '{"device_class": "motion", "friendly_name": "Intrusion"}'
+  attributes: '{"device_class": "motion", "friendly_name": "Équipement exemple"}'
   area_id: ''
 error_message: ''
 ```
@@ -592,11 +613,11 @@ Réponse si alarme déclenchée :
 ```yaml
 success: true
 entity_state:
-  entity_id: binary_sensor.intrusion
+  entity_id: binary_sensor.exemple_01
   domain: binary_sensor
   friendly_name: Intrusion
   state: 'on'
-  attributes: '{"device_class": "motion", "friendly_name": "Intrusion"}'
+  attributes: '{"device_class": "motion", "friendly_name": "Équipement exemple"}'
   area_id: ''
 error_message: ''
 ```
@@ -605,12 +626,12 @@ error_message: ''
 
 ```bash
 ros2 service call /ha_bridge/get_entity_state qbo_ha_interfaces/srv/GetEntityState \
-  "{entity_id: 'binary_sensor.position_portail'}"
+  "{entity_id: 'binary_sensor.exemple_02'}"
 ```
 
 ```yaml
 entity_state:
-  entity_id: binary_sensor.position_portail
+  entity_id: binary_sensor.exemple_02
   state: 'on'      # on = ouvert  (invert: true dans knx.yaml)
   attributes: '{"device_class": "opening"}'
 ```
@@ -619,14 +640,14 @@ entity_state:
 
 ```bash
 ros2 service call /ha_bridge/get_entity_state qbo_ha_interfaces/srv/GetEntityState \
-  "{entity_id: 'binary_sensor.alarme_gel'}"
+  "{entity_id: 'binary_sensor.exemple_03'}"
 ```
 
 ```yaml
 entity_state:
-  entity_id: binary_sensor.alarme_gel
+  entity_id: binary_sensor.exemple_03
   state: 'off'
-  attributes: '{"device_class": "cold", "friendly_name": "Alarme gel"}'
+  attributes: '{"device_class": "cold", "friendly_name": "Équipement exemple"}'
 ```
 
 ---
@@ -637,7 +658,7 @@ entity_state:
 
 ```bash
 ros2 service call /ha_bridge/get_entity_state qbo_ha_interfaces/srv/GetEntityState \
-  "{entity_id: 'light.chambre_inexistante'}"
+  "{entity_id: 'light.exemple_05'}"
 ```
 
 ```yaml
@@ -645,7 +666,7 @@ success: false
 entity_state:
   entity_id: ''
   state: ''
-error_message: "Entity 'light.chambre_inexistante' not found"
+error_message: "Entity 'light.exemple_05' not found"
 ```
 
 #### Home Assistant non joignable
@@ -687,9 +708,9 @@ class QboDecisionNode(Node):
 
     def _on_state(self, msg: EntityState) -> None:
         # Exemple : éteindre le salon quand la luminosité dépasse 50 000 lx
-        if msg.entity_id == "sensor.luminosite_exterieure" and float(msg.state) > 50000:
+        if msg.entity_id == "sensor.exemple_02" and float(msg.state) > 50000:
             self._send_command("cover", "set_cover_position",
-                               "cover.volet_roulant_sw_salon", '{"position": 20}')
+                               "cover.exemple_01", '{"position": 20}')
 
     def _send_command(self, domain, service, entity_id, service_data=""):
         req = CallHaService.Request()

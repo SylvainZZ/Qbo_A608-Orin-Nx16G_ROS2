@@ -37,3 +37,7 @@ htmlcov/
 # Journaux generes et resultats locaux d'audit
 /qbo_driver/logs/*.csv
 /.audit-local/
+
+# Configurations Home Assistant personnelles (ne pas installer depuis src)
+/qbo_home_assistant/config/secret.yaml
+/qbo_home_assistant/config/ha_bridge_params.local.yaml

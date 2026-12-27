@@ -118,13 +118,66 @@ fonctionnement en cours. Les résidus éventuels de l'ancien module
 dans l'installation seront examinés lors de la qualification finale,
 sans nettoyage global du workspace.
 
+## Validation du lot 2
+
+Retour opérateur : fast-forward vers `34f5b99`, CSV copiés hors dépôt et
+copies vérifiées, trois chemins retirés du suivi, services systemd actifs.
+La sauvegarde locale est temporaire ; traitement lors du nettoyage local.
+Les modifications RealSense et le probe QBoard2 local restent préservés.
+
+## Lot 3A — identifiants et configuration de connexion Home Assistant
+
+Le jeton HA révoqué par l'opérateur était encore présent dans le YAML et
+dans les valeurs de lancement ; l'adresse de connexion personnelle
+apparaissait également dans les exemples. Aucun jeton ni adresse réelle
+n'est reproduit ici.
+
+- Le YAML versionné devient un modèle public vide pour la connexion.
+  Le packaging installe uniquement ce modèle et non des YAML privés ajoutés
+  accidentellement dans le répertoire de configuration.
+- Le launch utilise le fichier privé
+  `~/.config/qbo_home_assistant/ha_bridge_params.yaml`, ou un
+  `params_file` explicite. Les arguments historiques restent disponibles
+  comme overrides non vides ; privilégier le fichier privé et ne pas
+  passer le jeton en ligne de commande.
+- Le modèle n'est pas chargé automatiquement à la place du fichier privé.
+  Sans fichier ni anciennes valeurs de connexion explicites, le launch
+  refuse de démarrer. Ne pas démarrer avec un fichier privé incomplet ;
+  conserver les paramètres de l'opérateur et utiliser un jeton actif
+  uniquement lorsque la domotique sera remise en service.
+- Conserver les données de connexion utiles dans un fichier privé
+  (répertoire 0700, fichier 0600). Ne pas réinstaller ou réutiliser le
+  jeton révoqué. Ne pas écraser un fichier privé existant.
+- Les exemples HA sont rendus génériques et de nouvelles exclusions ciblent
+  les deux noms de configuration locale HA. Le node et ses services ROS
+  ne sont pas modifiés.
+- Contrôle avant publication : syntaxe Python valide, 5/5 tests de sélection
+  du fichier et de compatibilité des overrides réussis avec API launch
+  simulée (ROS 2 indisponible dans cet environnement). Vérifier sur Qbo
+  avec les véritables bibliothèques ROS, sans démarrage de la connexion HA
+  si aucun jeton actif n'est configuré.
+
+## Lot 3B — données domotiques fonctionnelles (en attente)
+
+Le moteur Home Intent charge ses zones, alias, objets, règles de sécurité
+et capacités depuis les ressources installées. L'outil de synchronisation
+des entités peut écrire dans le package source. Ne pas retirer ou vider
+ces fichiers sans copie privée vérifiée et adaptation ciblée de leur
+chargement. Préserver également les corpus de tests propres à l'habitation.
+Les données nominatives de conversation AIML seront examinées
+séparément afin de ne pas invalider les réponses et leurs tests.
+
+Le retrait du contenu actuel ne purge pas les versions historiques.
+Aucune réécriture d'historique, suppression de branche ou rotation de
+secret n'est effectuée par ce lot.
+
 ## Suite du chantier
 
 | Lot | Périmètre | État |
 | --- | --- | --- |
 | 1 | Documentation, caches Python, exclusions Git | Validé sur Qbo (8613a33) |
-| 2 | Deux CSV générés et ancienne implémentation Whisper | Retrait Git ; archive locale et confirmation Qbo à consigner |
-| 3 | Configurations personnelles et ancien jeton révoqué | À traiter sans divulguer de valeur |
+| 2 | Deux CSV générés et ancienne implémentation Whisper | Validé sur Qbo (34f5b99), CSV archivés |
+| 3 | Configurations personnelles et ancien jeton révoqué | 3A : identifiants HA ; 3B : données domotiques privées à migrer après copie |
 | 4 | Consolidation des documents historiques et outils de qualification | À examiner ; conserver les tests |
 | 5 | Résidus locaux validés par l'opérateur | Inventaire établi ; suppression séparée |
 | 6 | Qualification groupée, bilan et fusion | En attente |
