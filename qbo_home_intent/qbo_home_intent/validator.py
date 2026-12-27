@@ -6,9 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from ament_index_python.packages import get_package_share_directory
-
-_CONFIG_DIR = Path(get_package_share_directory('qbo_home_intent')) / 'config'
+from .private_data import private_resource
 
 
 class IntentValidator:
@@ -17,8 +15,8 @@ class IntentValidator:
         capabilities_path: Path | None = None,
         safety_path: Path | None = None,
     ) -> None:
-        cap_path = capabilities_path or (_CONFIG_DIR / "capabilities.yaml")
-        safe_path = safety_path or (_CONFIG_DIR / "safety.yaml")
+        cap_path = capabilities_path or private_resource("config/capabilities.yaml")
+        safe_path = safety_path or private_resource("config/safety.yaml")
 
         with open(cap_path, encoding="utf-8") as fh:
             self._capabilities: dict[str, Any] = yaml.safe_load(fh).get("capabilities", {})

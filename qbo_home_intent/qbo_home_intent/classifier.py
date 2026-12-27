@@ -6,9 +6,7 @@ import re
 from pathlib import Path
 
 import yaml
-from ament_index_python.packages import get_package_share_directory
-
-_CONFIG_DIR = Path(get_package_share_directory('qbo_home_intent')) / 'config'
+from .private_data import private_resource
 
 # Patterns for query / status / cancel detection (accent-free)
 _QUERY_RE = re.compile(
@@ -26,7 +24,7 @@ class IntentClassifier:
     INTENT_CANCEL = 4
 
     def __init__(self, actions_path: Path | None = None) -> None:
-        path = actions_path or (_CONFIG_DIR / "actions.yaml")
+        path = actions_path or private_resource("config/actions.yaml")
         with open(path, encoding="utf-8") as fh:
             data = yaml.safe_load(fh)
 

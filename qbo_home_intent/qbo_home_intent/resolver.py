@@ -6,9 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from ament_index_python.packages import get_package_share_directory
-
-_KNOWLEDGE_DIR = Path(get_package_share_directory('qbo_home_intent')) / 'knowledge'
+from .private_data import private_resource
 
 
 class HomeResolver:
@@ -17,8 +15,8 @@ class HomeResolver:
         objects_path: Path | None = None,
         virtual_path: Path | None = None,
     ) -> None:
-        objects_path = objects_path or (_KNOWLEDGE_DIR / "home_objects.yaml")
-        virtual_path = virtual_path or (_KNOWLEDGE_DIR / "virtual_objects.yaml")
+        objects_path = objects_path or private_resource("knowledge/home_objects.yaml")
+        virtual_path = virtual_path or private_resource("knowledge/virtual_objects.yaml")
 
         with open(objects_path, encoding="utf-8") as fh:
             self._objects: list[dict[str, Any]] = yaml.safe_load(fh).get("objects", [])

@@ -9,14 +9,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import rclpy
-from ament_index_python.packages import get_package_share_directory
+from .private_data import private_inventory_path, write_private_inventory
 from rclpy.node import Node
 
 from qbo_ha_interfaces.srv import GetAllStates
-
-# Resolves to share/qbo_home_intent/knowledge/ in the install space.
-# With --symlink-install this is a symlink to the source tree, so writes persist across rebuilds.
-_DEFAULT_OUTPUT = Path(get_package_share_directory("qbo_home_intent")) / "knowledge" / "ha_entities.json"
 
 
 def _fetch(node: Node) -> list | None:
@@ -134,15 +130,7 @@ def _write_json(by_domain: dict[str, list], output: Path) -> None:
         "domains": domains_data,
     }
 
-    output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-
-
-def _find_source_path(share_path: Path, package_name: str) -> Path | None:
-    # share_path = <ws>/install/<pkg>/share/<pkg>  →  workspace root is 4 levels up
-    workspace_root = share_path.parents[3]
-    candidates = sorted(workspace_root.glob(f"src/**/{package_name}/knowledge/ha_entities.json"))
-    return candidates[0] if candidates else None
+    write_private_inventory(payload, output)
 
 
 def main(args=None) -> None:
@@ -158,15 +146,18 @@ def main(args=None) -> None:
             "  Combiner         : ros2 run ... ha_entities_sync -d light,switch -a salon\n"
         ),
     )
-    parser.add_argument("-o", "--output", type=Path, default=_DEFAULT_OUTPUT,
-                        help=f"Chemin de sortie (défaut: {_DEFAULT_OUTPUT})")
+    parser.add_argument("-o", "--output", type=Path, default=None,
+                        help="JSON sous ~/qbo_private/home_intent/knowledge (défaut: ha_entities.json)")
     parser.add_argument("-d", "--domain", metavar="DOMAIN[,DOMAIN...]",
                         help="Filtrer par domaine(s) séparés par virgule : light,cover,switch,select")
     parser.add_argument("-a", "--area", metavar="AREA_ID",
                         help="Filtrer par area_id HA (ex: bureau, salon). "
                              "Attention : area_id vide dans HA si non assigné.")
     parsed, ros_args = parser.parse_known_args()
-    output: Path = parsed.output
+    try:
+        output = private_inventory_path(parsed.output)
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))
 
     domains = [d.strip() for d in parsed.domain.split(",")] if parsed.domain else None
 
@@ -198,14 +189,6 @@ def main(args=None) -> None:
 
         _write_json(by_domain, output)
         node.get_logger().info(f"Written → {output.resolve()}")
-        src_path = _find_source_path(_DEFAULT_OUTPUT.parent.parent, "qbo_home_intent")
-        if src_path and src_path.resolve() != output.resolve():
-            _write_json(by_domain, src_path)
-            node.get_logger().info(f"Written → {src_path.resolve()}")
-        elif not src_path:
-            node.get_logger().warn(
-                "Source knowledge/ not found — rebuild with --symlink-install to avoid this"
-            )
     finally:
         node.destroy_node()
         rclpy.shutdown()

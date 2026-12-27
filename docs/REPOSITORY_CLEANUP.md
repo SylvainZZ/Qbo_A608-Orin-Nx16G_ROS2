@@ -171,13 +171,66 @@ Le retrait du contenu actuel ne purge pas les versions historiques.
 Aucune réécriture d'historique, suppression de branche ou rotation de
 secret n'est effectuée par ce lot.
 
+## Validation du lot 3A
+
+Retour opérateur : commit `0049407`, configuration privée préparée,
+5/5 tests avec les bibliothèques ROS de Qbo, compilation sans erreur
+et services systemd actifs. Un nouveau jeton a été configuré par
+l'opérateur dans le fichier privé ; ne pas le recopier ni le vérifier
+dans Git. Pas d'essai de connexion HA revendiqué à ce stade.
+
+## Réalisation du lot 3B — données Home Intent
+
+L'opérateur confirme la copie privée des trois répertoires config,
+knowledge et tests avant le retrait Git. Conserver cette copie telle
+quelle (y compris les règles de sécurité et les anciens scénarios).
+Le guide de référence historique est à sauvegarder également en privé
+avant le fast-forward ; sa version originale reste accessible au commit
+`0049407`.
+
+- Les sept YAML nominaux sont lus par défaut dans
+  `~/qbo_private/home_intent/{config,knowledge}` : aucune recherche
+  dans les exemples publics ou le package share. Une ressource manquante
+  ou une racine non privée provoque une erreur explicite. Les arguments
+  de chemins explicites des constructeurs sont inchangés.
+- Seuls les chemins de chargement des classes classifier, extractor,
+  resolver et validator ont été adaptés. La logique métier, les règles
+  privées, les interfaces ROS, le contrôle d'exécution et le SBE sont
+  conservés.
+- Les exemples publics portent le suffixe `.example.yaml`, sont
+  installés par liste explicite et ne sont jamais utilisés par défaut.
+  Les cinq anciennes configurations nominatives, quatre données de
+  connaissance (dont l'inventaire HA) et quatre suites YAML historiques
+  sont retirées du suivi Git. Les suites sont préservées dans le
+  répertoire privé utilisé par le runner. Les exclusions sont ciblées.
+- Le synchroniseur HA supprime la copie automatique vers le dépôt source
+  et écrit désormais exclusivement des JSON sous le knowledge privé,
+  atomiquement avec permissions 0600. Un filtre produit également un
+  fichier ; utiliser un nom distinct si nécessaire. L'ancien affichage
+  terminal reste disponible et doit rester local.
+- Le guide public est actualisé avec des exemples génériques. Les
+  ressources de conversation AIML avec références nominatives isolées
+  restent à examiner séparément sans changer les contrats de réponse.
+- Le build et l'installation précédents peuvent contenir des copies
+  historiques de fichiers privés ; vérifier et traiter uniquement les
+  résidus identifiés après qualification. Ne pas effacer l'installation
+  active ou les répertoires de compilation globalement.
+- Contrôles avant publication : syntaxe Python et lecture YAML conformes,
+  11/11 tests hors ROS (chemins privés, absence de règle de sécurité,
+  quatre composants de lecture, suite privée, restriction et écriture
+  atomique des sorties JSON). Valider ensuite sur Qbo avec les fichiers
+  réellement sauvegardés, sans émission de commande domotique.
+
+L'historique public reste inchangé ; les suppressions de données actuelles
+ne constituent pas une purge historique.
+
 ## Suite du chantier
 
 | Lot | Périmètre | État |
 | --- | --- | --- |
 | 1 | Documentation, caches Python, exclusions Git | Validé sur Qbo (8613a33) |
 | 2 | Deux CSV générés et ancienne implémentation Whisper | Validé sur Qbo (34f5b99), CSV archivés |
-| 3 | Configurations personnelles et ancien jeton révoqué | 3A : identifiants HA ; 3B : données domotiques privées à migrer après copie |
+| 3 | Configurations personnelles et ancien jeton révoqué | 3A validé sur Qbo ; 3B séparation des ressources privées à qualifier |
 | 4 | Consolidation des documents historiques et outils de qualification | À examiner ; conserver les tests |
 | 5 | Résidus locaux validés par l'opérateur | Inventaire établi ; suppression séparée |
 | 6 | Qualification groupée, bilan et fusion | En attente |

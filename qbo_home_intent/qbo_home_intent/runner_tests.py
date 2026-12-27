@@ -9,7 +9,7 @@ from typing import Any
 
 import rclpy
 import yaml
-from ament_index_python.packages import get_package_share_directory
+from .private_data import private_test_files
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
@@ -20,8 +20,6 @@ from qbo_msgs.srv import Text2Speach
 
 _INTENT_TYPE = {"unknown": 0, "control": 1, "query": 2, "status": 3, "cancel": 4}
 _STATUS = {"parsed": 0, "resolved": 1, "needs_clarification": 2, "rejected": 3}
-
-_TESTS_DIR = Path(get_package_share_directory("qbo_home_intent")) / "tests"
 
 _G = "\033[92m"   # green
 _R = "\033[91m"   # red
@@ -198,6 +196,13 @@ def main(args=None) -> None:
                         help="Mode vocal : écoute /listen et répond via TTS")
     parsed, ros_args = parser.parse_known_args()
 
+    yaml_files = []
+    if not parsed.live:
+        try:
+            yaml_files = [Path(f) for f in parsed.files] if parsed.files else private_test_files()
+        except (OSError, ValueError) as exc:
+            parser.error(str(exc))
+
     rclpy.init(args=ros_args)
 
     if parsed.live:
@@ -229,8 +234,6 @@ def main(args=None) -> None:
         )
         rclpy.shutdown()
         sys.exit(1)
-
-    yaml_files = [Path(f) for f in parsed.files] if parsed.files else sorted(_TESTS_DIR.glob("*.yaml"))
 
     total_passed = total_tests = 0
     try:

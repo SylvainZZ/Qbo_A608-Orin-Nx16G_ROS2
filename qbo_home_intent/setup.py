@@ -12,9 +12,14 @@ setup(
         ('share/ament_index/resource_index/packages',
             ['resource/' + package_name]),
         ('share/' + package_name, ['package.xml']),
-        (os.path.join('share', package_name, 'config'), glob('config/*.yaml')),
-        (os.path.join('share', package_name, 'knowledge'), glob('knowledge/*')),
-        (os.path.join('share', package_name, 'tests'), glob('tests/*.yaml')),
+        (os.path.join('share', package_name, 'config'), [
+            'config/actions.example.yaml', 'config/areas.example.yaml',
+            'config/aliases.example.yaml', 'config/capabilities.example.yaml',
+            'config/safety.example.yaml',
+        ]),
+        (os.path.join('share', package_name, 'knowledge'), [
+            'knowledge/home_objects.example.yaml', 'knowledge/virtual_objects.example.yaml',
+        ]),
         (os.path.join('share', package_name, 'launch'), glob('launch/*.launch.py')),
         (os.path.join('share', package_name, 'launch'), glob('launch/*.py')),
     ],

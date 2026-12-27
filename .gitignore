@@ -41,3 +41,15 @@ htmlcov/
 # Configurations Home Assistant personnelles (ne pas installer depuis src)
 /qbo_home_assistant/config/secret.yaml
 /qbo_home_assistant/config/ha_bridge_params.local.yaml
+
+# Ressources Home Intent propres a une habitation (modeles .example.yaml suivis)
+/qbo_home_intent/config/actions.yaml
+/qbo_home_intent/config/areas.yaml
+/qbo_home_intent/config/aliases.yaml
+/qbo_home_intent/config/capabilities.yaml
+/qbo_home_intent/config/safety.yaml
+/qbo_home_intent/knowledge/home_objects.yaml
+/qbo_home_intent/knowledge/home_objects_old.yaml
+/qbo_home_intent/knowledge/virtual_objects.yaml
+/qbo_home_intent/knowledge/ha_entities.json
+/qbo_home_intent/tests/*.yaml
