@@ -15,7 +15,8 @@ qualifiés sur Qbo le 2026-12-27 (36/36, commit testé `6e3bbae`).
 Phase 3B.1 : autorisation temporaire de maintenance qualifiée sur Qbo
 le 2026-12-27 (13/13 + 22/22, expiration et verrouillage confirmés).
 Phase 3B : pilotage START/STOP/RESTART et accès HTTPS LAN par mot de
-passe implémentés ; qualification Qbo groupée en attente.
+passe qualifiés sur Qbo le 2026-12-27 (47/47, code 0, commit `7dd1f87`).
+Démarrage automatique systemd restant à qualifier.
 La version d'installation reste 0.2.0 ; suivre le commit Git.
 
 La base est le commit `6aa3a66` de `main`, après intégration du Bringup.
@@ -904,6 +905,57 @@ Création de la CA/certificat par le script avec adresse et saisie
 simulées, vérification OpenSSL de chaîne et SAN, empreinte et configuration
 privée, installation wheel et assets. Tests réels Colcon/Jetson/DDS,
 navigateur PC et matériel non revendiqués avant retours Qbo.
+
+### Résultats réels du probe groupé 3B — 2026-12-27
+
+Commit qualifié : `7dd1f87` (correctifs OpenSSL/Origin inclus).
+Journal opérateur `qbo_interface_phase3b2.log` et retour navigateur.
+
+- Connexion HTTPS directe sur réseau domestique et certificat accepté,
+  sans tunnel SSH ; accès anonyme dashboard, assets, API et WS interdit.
+  Mot de passe erroné, Origin incorrect, confirmation absente, NAVIGATION
+  et champs supplémentaires refusés ; accès légitime autorisé.
+- Cinq STATUS réussis en IDLE, cinq START réussis et confirmés par
+  diagnostics RUNNING. STOP MINIMAL avec quatre dépendants refusé
+  nativement (HTTP 200, success=false), MINIMAL reste RUNNING.
+- STOP VISION, CONVERSATION_ENGINE, VOICE_INPUT, VOICE_OUTPUT réussis
+  et NOT_TRACKED observés ; RESTART MINIMAL réussi (probe vérifie un
+  PID launch différent, sans publier les numéros), STOP MINIMAL réussi.
+  Retour IDLE 0/5 et déconnexion avec accès révoqué.
+- Total : **47/47**, code retour 0 déclaré par l'opérateur. Aucun SBE
+  ou follower demandé ; conditions physiques confirmées avant le probe.
+  La qualification porte sur interface, service et états des processus
+  launch, et non sur disponibilité de toutes capacités matérielles.
+  Le contrôle de résidus, le graphe final et les temps réels d'arrêt
+  ne sont pas joints au journal. La capture montre également MINIMAL
+  RUNNING 1/5 à un autre instant, avec la dernière consultation STOPPED
+  datée : état courant et résultat historique distincts.
+- Trois fichiers temporaires launch_params transmis : caméra USB
+  640x480/30 Hz et calibration, tracker start_enabled=true avec debug
+  image false (le launch VISION nominal exclut le follower),
+  chemin du dictionnaire de prononciation PicoTTS. Il ne s'agit pas
+  d'erreurs ni d'éléments de qualification indépendante des capacités.
+
+### Évolutions UX à prévoir ultérieurement (hors qualification actuelle)
+
+Demandes de l'opérateur : compte utilisateur identifiable, modification
+de mot de passe depuis l'interface (avec vérification du mot de passe
+actuel, dérivation et révocation des sessions), panneau « Accès maintenance »
+repliable et déconnexion moins exposée aux clics accidentels, espace
+pour informations de compte/maintenance. Durée de session configurable
+et option « Rester connecté » avec expiration et révocation à définir
+(pas d'autorisation de commande illimitée sans contrôle). Actuellement
+session LAN absolue de 30 min, pas de renouvellement automatique ;
+nouvelle connexion/probe révoque l'ancienne session, relance serveur
+révoque toutes les sessions. Serveur indépendant des sessions. Les
+modifications UX/authentification seront qualifiées séparément et ne
+sont pas des prérequis du démarrage systemd.
+
+Prochaine étape : deux services systemd indépendants, manager initialement
+IDLE, interface HTTPS disponible même sans manager, SBE distinct.
+Consulter d'abord les unités réelles et
+[la documentation systemd du Bringup](../qbo_bringup/Systemd_setup.md).
+Aucune activation, fusion ou modification des unités dans ce commit.
 
 ## Tests automatisés hors robot
 

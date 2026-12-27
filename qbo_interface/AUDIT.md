@@ -1242,3 +1242,58 @@ et commande : 10/10, dont vérification explicite de la politique
 du formulaire et des refus null/étranger. Navigateur réel à confirmer
 sur PC opérateur. Recompiler seulement qbo_interface et relancer.
 Aucune régénération du mot de passe ou du certificat.
+
+
+## Qualification réelle 3B et clôture nominale (2026-12-27)
+
+Commit testé `7dd1f87`, correctifs `52a972c` et `7dd1f87`
+confirmés par opérateur (création mot de passe/certificat, connexion
+HTTPS directe sans tunnel). Journal `qbo_interface_phase3b2.log` :
+47/47, code retour 0 transmis dans le chat. La première ligne OK est
+sur la même ligne que l'invite OUI (tee), les 47 contrôles sont présents.
+
+- Accès anonyme, origine, mauvais mot de passe, confirmation,
+  NAVIGATION et payload inconnu refusés ; autorisation, WS passif,
+  snapshots frais et déconnexion confirmés.
+- Cinq STATUS STOPPED, START MINIMAL, VOICE_OUTPUT, VOICE_INPUT,
+  CONVERSATION_ENGINE, VISION : réponses natives et diagnostics
+  RUNNING. STOP MINIMAL refusé avec les quatre dépendants encore
+  suivis, diagnostic reste RUNNING.
+- Arrêt dans l'ordre inverse des quatre dépendants (NOT_TRACKED),
+  RESTART MINIMAL (le probe exige changement de PID launch),
+  STOP MINIMAL, retour IDLE 0/5, logout et ressource protégée
+  de nouveau refusée. Aucun délai/erreur ambiguë dans le journal.
+- Capture : 52 °C CPU, 49 °C GPU, RAM 16,1 %, batterie 14,32 V,
+  alimentation externe true, 6,9 W, manager ACTIF 1/5 MINIMAL
+  RUNNING, diagnostic frais (0,5 s). Dernier STATUS MINIMAL
+  STOPPED à 11:23:57 est une réponse historique, pas l'état courant.
+  La capture n'est pas la preuve de l'état final IDLE ; le journal l'est.
+  STALE audio/visuels non reçus reflètent les observations du cache,
+  pas une preuve de panne. Fichiers launch_params joints :
+  dictionnaire prononciation, caméra USB 640x480 30 Hz et tracker
+  start_enabled=true/debug false. Le code VISION lancé sans follower
+  confirme que start_enabled concerne le tracker (observation,
+  non actionnement de suivi). Aucun fichier de configuration
+  utilisateur incluant secret n'est incorporé.
+- Qualification interface et supervision des profils, pas une
+  qualification de la disponibilité de tous les contrôleurs enfants,
+  ni de l'exclusivité DDS ni des défauts matériels. Temps arrêt
+  non mesurés ; graphe et absence de processus résiduels finaux
+  non fournis. Le journal de 47/47 ne valide pas systemd.
+
+### Évolutions à consigner (décisions de l'opérateur)
+
+Gestion d'un utilisateur identifiable et possibilité de modifier
+son mot de passe dans le web (vérification de l'ancien secret et
+révocation à définir). Regrouper les fonctions liées à la session
+dans un panneau Accès maintenance repliable, notamment déconnexion
+moins exposée ; garder l'accès volontaire et lisible. Expliquer
+la session actuelle de 30 min absolues, sans renouvellement,
+révoquée à une nouvelle connexion ou arrêt serveur. Prévoir durée
+configurable et « Rester connecté » borné/révocable pour le confort
+domestique, sans affaiblir l'autorisation de commande. Pour l'heure
+aucune modification fonctionnelle ni nouvelle procédure de test
+liée à ces demandes. Dernière étape restante : systemd des deux
+composants, après lecture de l'état réel et accord opérateur,
+manager IDLE et sans profil automatique, SBE distinct. Aucun
+service activé ni main modifié.
