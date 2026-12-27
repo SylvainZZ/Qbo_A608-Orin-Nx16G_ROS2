@@ -400,13 +400,51 @@ la confirmation opérateur de cette qualification et l'arbitrage des
 réécrit ; les données personnelles historiques et les références AIML
 nominatives restent des sujets séparés.
 
+## Validation finale — 27 décembre 2026
+
+Retour opérateur sur `dd4b10f` : dernière étape de nettoyage local et
+qualification groupée confirmées. 68 tests logiciels réussis (5 HA,
+11 Home Intent, 42 Bringup, 10 Interface) ; probe HTTPS réel sans
+`--exercise` : **22/22**. Manager IDLE, cinq profils arrêtés, NAVIGATION
+non disponible, interlocks prêts ; authentification, refus des commandes
+invalides, consultation STATUS et révocation de session validés. Aucune
+mutation matérielle valide envoyée par le probe. Les deux services
+systemd sont actifs selon l'opérateur. Autorisation opérateur explicite
+pour fusionner la branche sur `main` et purger les sauvegardes temporaires
+approuvées. Aucun nouvel audit de fonctionnement matériel ou essai de
+commande domotique réelle revendiqué.
+
+La dernière mise en quarantaine des douze copies obsolètes et des deux
+sauvegardes Phase 2B est rapportée conforme par l'opérateur ; le détail de
+la comparaison des neuf fichiers privés n'a pas été retransmis. Avant
+purge, vérifier à nouveau leur présence et identité par rapport aux copies
+privées opérationnelles ; une différence ou un fichier manquant bloque
+la purge jusqu'à arbitrage. Ne jamais afficher leurs contenus.
+
+Revue finale GitHub par rapport à `b7a9a47` : aucun fichier Python compilé
+suivi ; aucun changement de `qbo_social`, `qbo_msgs`, `qbo_interface`,
+`qbo_respeaker`, des services systemd, des rapports d'audit ou de la référence
+RealSense. Les outils de l'overlay USB Cam sont inchangés. La fusion conserve
+l'historique et la branche de consolidation ; aucune suppression de branche ou
+réécriture d'historique.
+
 ## Nettoyage local après qualification et traitement des sauvegardes
 
-Selon la décision opérateur, supprimer les sauvegardes temporaires
-validées uniquement après confirmation finale du bon fonctionnement et
-vérification de leur périmètre exact. Inclure la copie d'archivage des CSV
-du lot 2 (nom `qbo_cleanup_lot2.*`, identifier le chemin exact) et les
-anciens résidus de qualification approuvés. Ne pas les effacer maintenant.
+La qualification finale et l'accord de purge sont acquis. Deux répertoires
+locaux exacts ont été identifiés et sont sélectionnés pour la suppression
+sur Qbo, sous réserve du contrôle final de leur contenu privé, de leur
+absence d'utilisation et de la confirmation de l'opérateur dans le terminal :
+
+- `/home/qbo-v2/qbo_cleanup_lot2.Hyeylm` : archive des CSV du lot 2.
+- `/home/qbo-v2/qbo_cleanup_lot6.AGoZrW` : quarantaine des audits,
+  anciens journaux, de l'ancien workspace Colcon sous src, du probe local
+  en double, des copies historiques installées et des sauvegardes Phase 2B.
+
+Le manifeste et le plan local indiquent les chemins exacts déplacés.
+La suppression est irréversible et n'est pas exécutée depuis GitHub ;
+son résultat doit être confirmé par l'opérateur sur Qbo. Ne pas utiliser
+de glob, ne pas suivre de lien symbolique et ne pas supprimer un point de
+montage. Conserver toute copie privée divergente jusqu'à décision explicite.
 
 Préserver les répertoires privés opérationnels (`qbo_private/home_intent`,
 `qbo_private/vision`, configurations privées HA et interface), les
@@ -423,8 +461,8 @@ archive documentaire, à distinguer du dataset opérationnel.
 | 3 | Configurations personnelles et ancien jeton révoqué | 3A et 3B validés sur Qbo (f0dfb15) |
 | 4 | Consolidation des documents historiques et outils de qualification | Validé sur Qbo (ad05483) |
 | 5 | Sous-module RealSense, overlay USB Cam et probe QBoard2 local | Validé sur Qbo (454ebd2) |
-| 6 | Résidus locaux validés par l'opérateur | Quarantaines audit/journaux/ancien workspace validées ; douze copies et sauvegardes Phase 2B à traiter en fin de lot |
-| 7 | Qualification groupée, bilan et fusion | Protocole prêt ; validation opérateur attendue |
+| 6 | Résidus locaux validés par l'opérateur | Mise en quarantaine et vérifications confirmées ; purge autorisée et à exécuter sur Qbo après contrôles |
+| 7 | Qualification groupée, bilan et fusion | 68/68 tests, HTTPS 22/22 en IDLE sur dd4b10f ; fusion autorisée |
 
 Les anciens journaux et sauvegardes locales confirmés par l'opérateur
 peuvent être traités au lot local après inventaire exact. Les fichiers
@@ -438,12 +476,14 @@ restent à conserver. Les archives documentaires ne constituent pas des
 instructions d'exploitation. La suppression de l'ancienne interface web
 `qbo_social` relève d'un chantier séparé.
 
-## Qualification finale à consigner
+## Sujets différés et contrôle après fusion
 
-- État Git et liste des fichiers effectivement modifiés.
-- Tests automatiques proportionnés aux changements ; compilation classique
-  si nécessaire.
-- Services systemd actifs, accès HTTPS, Bringup Manager IDLE, graphe ROS
-  et ressources nécessaires vérifiés.
-- Résultat des opérations locales, sauvegardes et retour arrière.
-- Validation opérateur avant fusion sur `main`.
+- Vérifier sur Qbo le passage sur `main`, le commit de fusion et la seule
+  modification RealSense volontaire. Contrôler les deux services et le
+  résultat de la purge locale ; pas de rebuild pour la seule fusion.
+- L'ancienne interface de `qbo_social`, les références nominatives AIML,
+  l'audit approfondi du SBE et les copies historiques de données dans Git
+  relèvent de décisions séparées. La rotation de l'ancien jeton HA est
+  rapportée par l'opérateur ; aucune réécriture d'historique autorisée.
+- Si nécessaire, revenir sur une modification Git via un revert ciblé après
+  validation, jamais par effacement global de branches ou du workspace.
