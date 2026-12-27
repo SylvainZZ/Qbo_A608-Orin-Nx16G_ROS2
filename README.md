@@ -27,6 +27,7 @@ d'un contrôleur déjà supervisé par le manager.
 | Listen, PicoTTS, diagnostics Orin | [qbo_driver/Readme.md](qbo_driver/Readme.md) |
 | AIML V2 | [qbo_driver/qbo_aiml.md](qbo_driver/qbo_aiml.md) |
 | Vision, reconnaissance faciale, overlay usb_cam | [qbo_vision/FaceVision_setup.md](qbo_vision/FaceVision_setup.md) |
+| RealSense D435 (dépendance historique, hors VISION nominal) | [qbo_bringup/D435_setup.md](qbo_bringup/D435_setup.md) |
 | ReSpeaker XVF3800 | [qbo_respeaker/README.md](qbo_respeaker/README.md) |
 | Domotique indépendante (configuration privée obligatoire) | [Bridge HA](qbo_home_assistant/qbo_homeAssistant.md), [Home Intent](qbo_home_intent/qbo_home_intent.md) |
 

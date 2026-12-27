@@ -1,5 +1,33 @@
 > **Document historique — non requalifié durant l'audit Bringup (26/12/2026).** Cette procédure cible JetPack 6.2, alors que la plateforme de référence est JetPack 6.1. Le profil VISION qualifié emploie la caméra USB `/dev/cam_usb`, non la D435. Ne pas appliquer cette procédure à la plateforme actuelle sans audit dédié.
 
+## Référence Git actuelle — consolidation du 27 décembre 2026
+
+Le dépôt Qbo référence maintenant explicitement le sous-module `realsense-ros`
+via [`.gitmodules`](../.gitmodules), URL amont
+`https://github.com/realsenseai/realsense-ros.git`, sans changer le commit épinglé :
+`d7b549d324f31906cfc7da29d0db88ec32487f16` (4.56.3).
+
+Sur le robot existant, le lancement `realsense2_camera/launch/rs_launch.py`
+comporte une modification locale. Conserver cette modification et le fichier
+`~/qbo_realsense_4.56.3_local.patch`, dont la présence doit être vérifiée.
+Le gitlink fixe uniquement la version amont, pas le contenu modifié localement.
+Ne pas lancer `git submodule update`, `git restore`, `git submodule deinit`
+ou `git submodule absorbgitdirs` sur ce robot pour régulariser son état.
+La déclaration peut être initialisée dans la configuration Git par
+`git submodule init -- realsense-ros` sans modifier le checkout ; la branche
+locale et le patch doivent rester en place.
+
+Sur un **nouveau checkout sans travail local**, uniquement si RealSense est
+nécessaire, `git submodule update --init -- realsense-ros` récupère le commit
+épinglé. Le correctif local et les prérequis JetPack 6.1 restent à prendre en
+compte ; la procédure d'installation complète n'est pas requalifiée.
+
+**Attention :** la procédure historique ci-dessous contient des commandes
+APT, de compilation et de suppression des répertoires Colcon. Ne pas les
+exécuter sur Qbo en exploitation. Aucun rebuild ni redémarrage n'est requis
+pour la seule régularisation des métadonnées Git.
+
+
 # ✅ D435 Setup — Installing `librealsense` and `realsense2_camera` for ROS 2 Humble on JetPack 6.2
 
 This guide explains how to install the RealSense SDK (`librealsense`) and the ROS 2 wrapper (`realsense2_camera`) to use the Intel RealSense D435 camera on an NVIDIA Jetson with JetPack 6.2 and ROS 2 Humble.

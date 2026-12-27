@@ -262,6 +262,42 @@ installées et les quelques références nominatives AIML restent à examiner.
 Retour arrière : les cinq archives préservent les contenus complets ;
 le commit de référence antérieur à ce lot est `f0dfb15`.
 
+## Validation du lot 4
+
+Retour opérateur : commit `ad05483`, cinq archives présentes et deux
+services actifs. Les modifications locales préexistantes sont conservées.
+Aucun rebuild demandé.
+
+## Lot 5 — dépendances externes et probe local
+
+- Déclarer le gitlink `realsense-ros` en tant que sous-module dans
+  `.gitmodules`, avec le dépôt amont canonique
+  `https://github.com/realsenseai/realsense-ros.git`. Le commit 4.56.3
+  `d7b549d324f31906cfc7da29d0db88ec32487f16` a été vérifié en amont et
+  reste strictement inchangé. Retirer seulement l'exclusion redondante
+  `realsense-ros/` de `.gitignore`.
+- Préserver la branche et le fichier launch modifié sur Qbo, ainsi que
+  `~/qbo_realsense_4.56.3_local.patch`. Le contenu exact du patch doit être
+  contrôlé localement avant une éventuelle intégration Git séparée. Ne pas
+  mettre à jour le sous-module, déplacer son répertoire Git, ni réinitialiser
+  son checkout. L'initialisation de la configuration du sous-module ne
+  touche pas au checkout existant. Voir [D435_setup.md](../qbo_bringup/D435_setup.md).
+- USB Cam : référence amont 0.8.1 vérifiée au commit
+  `cb2ae6bc0a312de629f84fef933fb3e07dac1ef8`. Maintenir le patch PR #338,
+  le script de construction et le test déterministe déjà versionnés, sans
+  copier le code amont ni le workspace externe dans Git. Contrôle inverse
+  du patch sur le robot et résolution de l'overlay à vérifier ; pas de rebuild
+  requis pour cette seule consolidation. Voir [FaceVision_setup.md](../qbo_vision/FaceVision_setup.md).
+- `qbo_arduqbo/src/qboard2_probe.py` est non suivi et inaccessible depuis
+  GitHub. Examiner statiquement son contenu local avant toute décision ;
+  ne pas l'exécuter, l'ignorer, le déplacer ou le supprimer à ce stade.
+  Les probes qualifiés `qbo_arduqbo/tools/qboard2_ros_probe.py` et
+  `qbo_arduqbo/src/qbo_head_probe.cpp` restent versionnés et inchangés.
+
+Retour arrière Git : revert ciblé du lot 5 si nécessaire. Aucun changement
+fonctionnel, de gitlink, de firmware, de service ou d'overlay ; aucune
+modification locale du patch RealSense ou du probe demandée.
+
 ## Nettoyage local après qualification et traitement des sauvegardes
 
 Selon la décision opérateur, supprimer les sauvegardes temporaires
@@ -283,9 +319,10 @@ archive documentaire, à distinguer du dataset opérationnel.
 | 1 | Documentation, caches Python, exclusions Git | Validé sur Qbo (8613a33) |
 | 2 | Deux CSV générés et ancienne implémentation Whisper | Validé sur Qbo (34f5b99), CSV archivés |
 | 3 | Configurations personnelles et ancien jeton révoqué | 3A et 3B validés sur Qbo (f0dfb15) |
-| 4 | Consolidation des documents historiques et outils de qualification | Guides actualisés ; ancien outillage archivé, validation locale à consigner |
-| 5 | Résidus locaux validés par l'opérateur | Inventaire établi ; suppression séparée |
-| 6 | Qualification groupée, bilan et fusion | En attente |
+| 4 | Consolidation des documents historiques et outils de qualification | Validé sur Qbo (ad05483) |
+| 5 | Sous-module RealSense, overlay USB Cam et probe QBoard2 local | Métadonnées Git régularisées ; vérifications et décision probe locales à consigner |
+| 6 | Résidus locaux validés par l'opérateur | Inventaire établi ; suppression séparée |
+| 7 | Qualification groupée, bilan et fusion | En attente |
 
 Les anciens journaux et sauvegardes locales confirmés par l'opérateur
 peuvent être traités au lot local après inventaire exact. Les fichiers

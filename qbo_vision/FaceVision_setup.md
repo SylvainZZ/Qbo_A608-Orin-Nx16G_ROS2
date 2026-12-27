@@ -19,10 +19,32 @@ pas une qualification pour le fonctionnement autonome.
 - Calibration : `config/calibration/left_camera_640x480.yaml`.
 - Autofocus continu autonome. Ne pas modifier la résolution ni le firmware
   de la caméra dans le cadre de la phase 4.
-- L'overlay `usb_cam` corrigé pour les horodatages doit rester actif
-  (voir `tools/usb_cam/build_overlay.sh` et les audits précédents).
+- L'overlay `usb_cam` corrigé pour les horodatages doit rester actif.
+  Version amont 0.8.1, commit `cb2ae6bc0a312de629f84fef933fb3e07dac1ef8`.
+  Le patch [0001-epoch-microseconds.patch](tools/usb_cam/0001-epoch-microseconds.patch),
+  le [script de construction](tools/usb_cam/build_overlay.sh) et le
+  [test de non-régression](tools/usb_cam/test_epoch_shift.cpp) sont versionnés
+  dans Qbo ; le checkout et les binaires restent dans `~/qbo_usb_cam_ws`.
+  Le correctif amont PR #338 rétablit l'unité microseconde de `tv_usec`.
+  Ne pas remplacer l'overlay par le package système non corrigé.
 - RealSense D435, AIML, Whisper et leurs environnements ne font pas partie
   de cette chaîne.
+
+Pour vérifier le correctif déjà installé, sans modification ni compilation :
+
+```bash
+git -C ~/qbo_usb_cam_ws/src/usb_cam rev-parse HEAD
+git -C ~/qbo_usb_cam_ws/src/usb_cam status --short
+git -C ~/qbo_usb_cam_ws/src/usb_cam apply --reverse --check \
+  "$HOME/qbo_ws/src/qbo_vision/tools/usb_cam/0001-epoch-microseconds.patch"
+```
+
+Le contrôle inverse doit réussir ; le seul fichier source modifié attendu
+est `include/usb_cam/utils.hpp`. Le script de construction rejette les
+révisions ou modifications inattendues et exécute son test déterministe
+avant de compiler. Ne le relancer que si une reconstruction est nécessaire,
+avec un protocole établi et les profils concernés arrêtés. Le lot 5 ne
+modifie ni les trois outils versionnés, ni le workspace USB Cam, ni les services.
 
 Dans un terminal ROS 2 habituel, sans environnement Python AIML/Whisper
 activé, et avec les nodes Vision arrêtés :
