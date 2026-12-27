@@ -75,11 +75,13 @@ Pour la maintenance caméra seule :
 `ros2 launch qbo_vision camera_with_calibration.launch.py`.
 Ne pas lancer ce dernier en parallèle du launch nominal.
 
-**Attention :** `qbo_bringup/launch/profile_vision.launch.py` est encore
-le profil historique, distinct du launch autonome ; son intégration
-commune reste à réaliser. Il peut démarrer le Follower avec les valeurs
-historiques de production et la tête autorisée. Ne pas l'utiliser pour
-les essais isolés de la phase 4.
+**Profil VISION qualifié au Bringup :** `qbo_bringup/launch/profile_vision.launch.py`
+réutilise le launch autonome `qbo_face_vision.launch.py` avec
+`enable_follower=false` et `debug_image=false`. MINIMAL est un prérequis
+géré par le manager. La chaîne nominale VISION ne démarre donc pas le Follower
+ni de mouvement. Pour les essais isolés, ne pas lancer la même chaîne
+simultanément avec un profil VISION actif. Les réserves sur la reconnaissance
+en mouvement et le SBE restent inchangées.
 
 Les temporisations du launch ne garantissent pas la disponibilité
 effective des flux. Avant tout essai, Qbo immobile et actionneurs
@@ -306,8 +308,8 @@ des révocations et la séparation identité biométrique/session sociale
 restent à adapter, après validation Vision. Aucun changement de SBE
 durant cette phase.
 
-Le nettoyage final du dépôt reste différé : distinguer code nominal,
-tests de non-régression, outils d'audit et fichiers obsolètes. Les audits
-précédents et les profils de test sont conservés jusqu'à la fin des
-validations. Le guide de calibration historique reste consultable
+Le [chantier de consolidation](../docs/REPOSITORY_CLEANUP.md) préserve
+le code nominal, les tests de non-régression, les outils d'audit et les profils
+de banc. Les 16 rapports de qualification Vision conservent leurs chemins
+dans `docs/`. Le guide de calibration historique reste consultable
 dans l'historique Git ; ne pas refaire une calibration sans nécessité.

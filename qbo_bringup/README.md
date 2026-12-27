@@ -1,6 +1,6 @@
 # qbo_bringup — gestionnaire technique de Qbo
 
-**Statut au 26 décembre 2026 : exploitation manuelle nominale qualifiée sur Qbo.** Version logicielle actuelle : 0.1.1 ; version documentaire : 1.0.0. Référence matérielle testée : [f5f05a6](https://github.com/SylvainZZ/Qbo_A608-Orin-Nx16G_ROS2/commit/f5f05a6eee3ebf0abd36b9c20fb5fc7d0d64ff87), branche `feat/bringup-reliability`. Intégration sur main autorisée par l'opérateur pour le périmètre nominal manuel ; la qualification dégradée/système reste ouverte.
+**Statut au 27 décembre 2026 : exploitation nominale manuelle puis systemd et interface HTTPS qualifiées sur Qbo.** Version logicielle : 0.1.1 ; version documentaire : 1.0.1. Qualification manuelle du 26 décembre : `f5f05a6`. La qualification systemd/HTTPS et le démarrage à froid ont été confirmés le 27 décembre, probe final 22/22 puis fusion `b7a9a47`. Les modes dégradés matériels et l'intégration SBE restent à qualifier.
 
 Voir [AUDIT.md](AUDIT.md) pour l'inventaire d'origine, les décisions, mesures, protocoles et résultats. Ce README remplace les anciennes procédures d'installation et d'intégration.
 
@@ -10,7 +10,7 @@ Le manager supervise des **profils de processus ROS 2 Launch**, pas des Lifecycl
 
 ```mermaid
 flowchart TD
-    O["Opérateur / future interface indépendante"] -->|ManageProfile| B["qbo_bringup_manager"]
+    O["Opérateur / interface indépendante"] -->|ManageProfile| B["qbo_bringup_manager"]
     S["SBE (activation distincte)"] -->|ManageProfile via Action Executor| B
     B --> M["MINIMAL : Orin, QBoards, Dynamixel, ReSpeaker"]
     B --> V["VISION"]
@@ -33,8 +33,8 @@ flowchart TD
 
 - **Bringup** : comment lancer/arrêter, vérifier les dépendances, superviser le processus launch et son groupe, publier l'état technique, nettoyer les processus.
 - **SBE** : quand et pourquoi utiliser les capacités, interpréter les diagnostics des contrôleurs (y compris absence/fraîcheur), décider d'une reprise ou d'un mode. Intégration SBE à requalifier.
-- **Interface web** : future maintenance indépendante du SBE, commandes techniques via le service, sans shell arbitraire ; pas de serveur de maintenance indépendant livré par cet audit.
-- **systemd** : supervision du service système, futur chantier ; ne pas activer l'ancien service/timer pendant la qualification manuelle.
+- **Interface web** : `qbo_interface` V0.2.0, maintenance indépendante du SBE, HTTPS et commandes techniques via le service, sans shell arbitraire. Voir [son guide](../qbo_interface/README.md).
+- **systemd** : `qbo_bringup.service` et `qbo_interface.service` sont qualifiés nominalement et activés ; manager IDLE au boot, aucune restauration automatique de profil. Voir [Systemd_setup.md](Systemd_setup.md). Ne pas réactiver l'ancien timer.
 
 ## 2. Profils
 
@@ -53,15 +53,15 @@ Pas de profil FULL. Les cinq profils disponibles sont indépendants hormis le pr
 
 Plateforme qualifiée : A608 / Orin NX 16 Go, Ubuntu 22.04, JetPack 6.1 (L4T R36.4.0), ROS 2 Humble, utilisateur qbo-v2. Workspace `~/qbo_ws`, dépôt `~/qbo_ws/src`. Conserver l'overlay caméra `~/qbo_usb_cam_ws/install`, les venv dédiés `~/venvs/whisper` et `~/venvs/aiml`, modèles/configurations et données privées déjà installés. Ne pas copier ou recréer les interfaces ROS existantes.
 
-Arrêter les nodes et vérifier le dépôt avant mise à jour ; ne jamais faire de nettoyage global des modifications locales.
+Avant une mise à jour fonctionnelle, arrêter proprement les profils concernés selon la procédure qualifiée et vérifier le dépôt. Une mise à jour documentaire seule ne justifie pas un arrêt. Ne jamais faire de nettoyage global des modifications locales.
 
 ```bash
 cd ~/qbo_ws/src
 git status
 git branch --show-current
 git log -1 --oneline
-# Si la branche de travail est bien feat/bringup-reliability :
-git pull --ff-only origin feat/bringup-reliability
+# Après vérification de la branche et des modifications locales :
+git pull --ff-only
 ```
 
 Quand le code a changé (pas nécessaire pour une modification documentaire seule), compilation ciblée dans un terminal propre :
@@ -81,6 +81,8 @@ La compilation classique est celle validée sur Qbo. `--symlink-install` a écho
 Conditions avant toute activation matérielle : Qbo sur support stable, roues/tête libres et possibilité d'arrêter l'alimentation ; MINIMAL peut recentrer la tête. Vérifier les liens UDEV `/dev/ttyQboard1`, `/dev/ttyQboard2`, `/dev/ttyDmx`, `/dev/cam_usb` (si Vision), droits du compte, alimentation logique en cohérence avec QBoard3, micro non muet et ampli allumé pour l'audio. Ne pas débrancher l'alimentation externe pendant l'essai. Ne pas démarrer un deuxième manager, ni lancer les mêmes contrôleurs à la main.
 
 ## 4. Utiliser le Bringup manuellement
+
+En exploitation normale, utiliser le manager déjà démarré par systemd et l'interface HTTPS ou son service ROS. Ne pas lancer un second manager. Le lancement manuel suivant est réservé à un essai dédié, avec le service systemd arrêté proprement et aucune instance du manager présente.
 
 Dans un premier terminal, sourcer ROS et workspace puis :
 
@@ -186,12 +188,12 @@ python3 -m unittest -v test_profile_process test_manager_process_policy \
 | 3C.4.3 + VISION | 70/70 ; 17 nodes, 79 inférences visuelles dans les tours, 516 trames inhibées ; 972 statuts OK pendant le dialogue |
 | Arrêt global cinq profils | 3,124 s interne, sortie propre, aucun résidu détecté |
 
-La coexistence technique est qualifiée, indépendamment de la précision ASR/AIML et biométrique. L'audit technique manuel est clôturé ; **démarrage à froid/systemd, périphériques absents, pannes matérielles, bascule QBoard3, SBE et future interface web restent à qualifier**. Navigation/mouvement hors périmètre, pas de qualification complète. L'intégration nominale manuelle sur main a été autorisée ; les qualifications restantes sont reportées.
+La coexistence technique est qualifiée, indépendamment de la précision ASR/AIML et biométrique. L'audit manuel est clôturé. La qualification nominale systemd et interface web, y compris le démarrage à froid, est également clôturée le 27 décembre : voir [Systemd_setup.md](Systemd_setup.md) et [l'audit de l'interface](../qbo_interface/AUDIT.md). Les périphériques absents, pannes matérielles, bascule QBoard3, audio hors session et intégration SBE restent hors qualification nominale. Navigation/mouvement hors périmètre, pas de qualification complète.
 
 ## 7. Documentation complémentaire
 
 - [AUDIT.md](AUDIT.md) : historique et bilan de qualification, mesures et limites.
-- [Systemd_setup.md](Systemd_setup.md) : état actuel, futur chantier d'intégration système (pas une procédure d'activation).
+- [Systemd_setup.md](Systemd_setup.md) : procédures et résultats de l'intégration systemd qualifiée, retour arrière.
 - [D435_setup.md](D435_setup.md) : procédure historique JetPack 6.2, distincte de la caméra USB qualifiée.
 - [Doc_qbo_fr.md](Doc_qbo_fr.md) et [Doc_qbo_en.md](Doc_qbo_en.md) : documentation matérielle historique, pas le reflet exact du câblage/firmware actuel.
-- [docs/archive/README.md](docs/archive/README.md) : anciennes procédures préservées, non applicables en l'état.
+- [docs/archive/README.md](docs/archive/README.md) : anciennes procédures et outils historiques préservés, non applicables en l'état.

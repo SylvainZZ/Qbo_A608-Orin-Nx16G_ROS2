@@ -224,14 +224,66 @@ avant le fast-forward ; sa version originale reste accessible au commit
 L'historique public reste inchangé ; les suppressions de données actuelles
 ne constituent pas une purge historique.
 
+## Validation du lot 3B
+
+Retour opérateur : les 13 fichiers copiés en privé sont identiques aux
+originaux, 11/11 tests réussis, build ciblé sans erreur, quatre composants
+Home Intent chargés, commit `f0dfb15`, deux services actifs. Cette validation
+ne revendique ni connexion HA ni commande réelle. Les anciennes copies
+installées et les quelques références nominatives AIML restent à examiner.
+
+## Lot 4 — consolidation documentaire et archives
+
+- Créer un index opérationnel à la racine (`README.md`) sans recopier
+  les guides de chaque package.
+- Conserver sans déplacer les 52 rapports `audit_*.md` des packages
+  Arduqbo (5), Driver (31) et Vision (16). Les rapports restent des preuves
+  de qualification, avec leur contexte et leurs chemins historiques.
+- Actualiser les guides Bringup et Vision : démarrage systemd / interface
+  HTTPS nominal qualifié le 27 décembre, profil VISION réutilisant le
+  launch nominal sans follower ni debug, pas de restauration automatique.
+- Guide Driver actuel : profils Listen / PicoTTS / AIML et références
+  qualifiées. Conserver les trois textes historiques (`Readme.md`,
+  `Setup_ListenTalk.md`, `AIML_ARCHITECTURE.md`) à l'identique dans
+  `qbo_driver/docs/archive/` ; les deux anciennes entrées redirigent vers
+  les guides actuels.
+- Déplacer les deux anciens outils Bringup (`qbo_profile.sh` et
+  `test_bringup_manager.py`) hors du package Python vers
+  `qbo_bringup/docs/archive/legacy-tools/`, en fichiers texte non
+  exécutables et avec contenu identique. Ils ne représentent pas des
+  probes nominaux de la version actuelle (FULL obsolète ou ancien test
+  actif). Aucun changement des tests/probes qualifiés, du manager,
+  des contrôleurs, des launchs et des services.
+- Reporter les anciens moteurs, configurations et launchs dont l'usage
+  local n'est pas arbitré (notamment Talk/Piper, anciennes caméras).
+- Aucun rebuild pour ce lot documentaire ; un ancien module de test
+  installé peut subsister et sera recherché lors du nettoyage local ciblé.
+
+Retour arrière : les cinq archives préservent les contenus complets ;
+le commit de référence antérieur à ce lot est `f0dfb15`.
+
+## Nettoyage local après qualification et traitement des sauvegardes
+
+Selon la décision opérateur, supprimer les sauvegardes temporaires
+validées uniquement après confirmation finale du bon fonctionnement et
+vérification de leur périmètre exact. Inclure la copie d'archivage des CSV
+du lot 2 (nom `qbo_cleanup_lot2.*`, identifier le chemin exact) et les
+anciens résidus de qualification approuvés. Ne pas les effacer maintenant.
+
+Préserver les répertoires privés opérationnels (`qbo_private/home_intent`,
+`qbo_private/vision`, configurations privées HA et interface), les
+modèles, venvs, correctifs caméra, sources/archives firmware et les
+sauvegardes nécessaires. Le guide Home Intent historique privé est une
+archive documentaire, à distinguer du dataset opérationnel.
+
 ## Suite du chantier
 
 | Lot | Périmètre | État |
 | --- | --- | --- |
 | 1 | Documentation, caches Python, exclusions Git | Validé sur Qbo (8613a33) |
 | 2 | Deux CSV générés et ancienne implémentation Whisper | Validé sur Qbo (34f5b99), CSV archivés |
-| 3 | Configurations personnelles et ancien jeton révoqué | 3A validé sur Qbo ; 3B séparation des ressources privées à qualifier |
-| 4 | Consolidation des documents historiques et outils de qualification | À examiner ; conserver les tests |
+| 3 | Configurations personnelles et ancien jeton révoqué | 3A et 3B validés sur Qbo (f0dfb15) |
+| 4 | Consolidation des documents historiques et outils de qualification | Guides actualisés ; ancien outillage archivé, validation locale à consigner |
 | 5 | Résidus locaux validés par l'opérateur | Inventaire établi ; suppression séparée |
 | 6 | Qualification groupée, bilan et fusion | En attente |
 
