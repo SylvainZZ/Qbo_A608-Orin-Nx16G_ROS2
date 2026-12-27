@@ -39,161 +39,26 @@ ros2 service call /home_intent/parse  {text, session_id, resolve, execute}
 
 ---
 
-### 1.2 Étape par étape : `"allume le bureau"`
+### 1.2 Étape par étape : exemple fictif
 
-#### A — `_handle_parse` reçoit la requête
+Exemple pédagogique, **aucune entité réelle** : « allume la lampe de la
+pièce exemple ». L'opérateur doit définir les vrais alias, objets et
+règles de sécurité dans sa configuration privée.
 
-```python
-request.text       = "allume le bureau"
-request.session_id = "test"
-request.resolve    = True
-request.execute    = True
-```
+1. `_handle_parse` reçoit le texte et les indicateurs `resolve`/`execute`.
+2. `_parse()` normalise la phrase, classe l'intention et extrait l'action,
+   la zone, la classe de périphérique et les éventuels paramètres.
+3. `_resolve()` recherche les objets de la base privée. Une entité
+   explicitement nommée doit être trouvée exactement ; une ambiguïté
+   demande une clarification.
+4. Le validateur contrôle les capacités et les règles de sécurité
+   privées. Le risque et la confirmation requise sont rattachés à l'intention.
+5. Avec `execute=false`, le service renvoie le résultat sans appeler une
+   action HA. Avec exécution explicitement autorisée, l'exécuteur utilise
+   le service HA adapté et le résultat est converti en réponse.
 
----
-
-#### B — `_parse()` → `HomeIntent(status=PARSED)`
-
-**B1 · `normalizer.normalize()`**
-
-| Transformation   | Entrée                | Sortie                  |
-|------------------|-----------------------|-------------------------|
-| lower + strip    | "allume le bureau"    | "allume le bureau"      |
-| contractions     | (aucune ici)          | "allume le bureau"      |
-| strip accents    | (aucun ici)           | "allume le bureau"      |
-| ponctuation      | (aucune ici)          | "allume le bureau"      |
-
-Résultat : `"allume le bureau"`
-
-**B2 · `classifier.classify()`**
-
-1. Regex `_CANCEL_RE` → pas de match
-2. Regex `_STATUS_RE` → pas de match
-3. Regex `_QUERY_RE` → pas de match
-4. Intersection avec `_control_verbs` : `"allume"` ∈ verbs de `turn_on` → **match**
-
-Résultat : `INTENT_CONTROL (1)`
-
-**B3 · `slot_extractor.extract()`**
-
-| Slot          | Recherche                          | Résultat      |
-|---------------|------------------------------------|---------------|
-| `action`      | fenêtres 1→6 mots dans action_map  | `turn_on`     |
-| `area`        | alias → area_id (longest match)    | `bureau`      |
-| `device_class`| alias devices (longest match)      | `""` (vide)   |
-| `entity_id`   | alias sensors (longest match)      | `""` (vide)   |
-| `parameters`  | regex numérique                    | `{}`          |
-
-**Intent produit :**
-```
-status=0 (PARSED)  action='turn_on'  area='bureau'  device_class=''  confidence=0.6
-```
-*(confidence=0.6 car device_class vide)*
-
----
-
-#### C — `_resolve()` → `HomeIntent(status=RESOLVED)`
-
-**C1 · Heuristique action → device_class**
-
-```
-action = 'turn_on'  →  _ACTION_DEFAULT_CLASS['turn_on'] = 'light'
-device_class : '' → 'light'
-```
-
-**C2 · `resolver.resolve(area='bureau', device_class='light')`**
-
-Parcours de `home_objects.yaml` + `virtual_objects.yaml` :
-```
-filtre area='bureau'    → [lumiere_bureau, volet_bureau, chauffage_bureau]
-filtre device_class='light' → [lumiere_bureau]
-→ 1 candidat unique
-```
-
-**C3 · Hydratation de la cible**
-
-```
-intent.target.entity_id    = 'light.bureau'
-intent.target.name         = 'Lumière bureau'
-intent.target.device_class = 'light'
-intent.target.aliases      = ['lumiere du bureau', 'eclairage bureau', 'bureau lumiere']
-```
-
-**C4 · `validator.validate_action('light', 'turn_on')`**
-
-```yaml
-# capabilities.yaml
-light:
-  actions: [turn_on, turn_off, set_brightness, set_color]
-```
-`turn_on` ∈ actions → `(True, "")`
-
-**C5 · `validator.get_risk('light.bureau', 'light', 'turn_on', {})`**
-
-Parcours de `safety.yaml` → aucune règle ne correspond → `risk_level=0, warning=""`
-
-**Intent produit :**
-```
-status=1 (RESOLVED)  entity_id='light.bureau'  risk_level=0  confirmation_required=False
-confidence=1.0
-```
-
----
-
-#### D — `_execute()` → `IntentResult(status=SUCCESS)`
-
-**D1 · `executor.execute(action='turn_on', entity_id='light.bureau', device_class='light')`**
-
-```python
-ha_service   = _ACTION_TO_HA_SERVICE['turn_on']    # → 'turn_on'
-domain       = _HA_DOMAIN_MAP['light']             # → 'light'
-service_data = _build_service_data('turn_on', {})  # → {} (pas de paramètre)
-```
-
-**D2 · Attente de connexion ha_bridge (2 s max)**
-
-```python
-self._call_cli.wait_for_service(timeout_sec=2.0)  # → True
-```
-
-**D3 · Log et envoi**
-
-```
-[INFO] → ha_bridge  domain=light  service=turn_on  entity_id='light.bureau'  data=''
-```
-
-Requête ROS2 envoyée à `/ha_bridge/call_service` :
-```
-req.domain       = 'light'
-req.service      = 'turn_on'
-req.entity_id    = 'light.bureau'
-req.service_data = ''
-```
-
-**D4 · Polling du future (10 ms, max 15 s)**
-
-```python
-while not future.done():
-    time.sleep(0.01)   # MultiThreadedExecutor dispatche la réponse en parallèle
-```
-
-**D5 · Résultat**
-
-```python
-resp.success = True
-spoken = _render_spoken('turn_on', 'lumiere bureau', {})
-       = "J'ai allumé lumiere bureau."
-```
-
-**IntentResult produit :**
-```
-status=0 (SUCCESS)   success=True
-spoken_response      = "J'ai allumé lumiere bureau."
-technical_message    = '{"id": 42, "type": "result", "success": true, ...}'
-affected_entities    = ['light.bureau']
-```
-
----
+Pour une qualification sans commande réelle, toujours utiliser
+`execute=false` ou le runner de scénarios YAML (hors mode `--live`).
 
 ### 1.3 Transitions de statut possibles
 
@@ -210,450 +75,97 @@ RESOLVED ──(execute)──► SUCCESS          → spoken_response = confirm
 
 ---
 
-## 2. Fichiers de configuration (`config/`)
+## 2. Fichiers de configuration privés
 
-### `config/actions.yaml`
+Les ressources nominales sont lues exclusivement depuis
+`~/qbo_private/home_intent/` (répertoire opérateur 0700).
+Aucun fallback vers `src`, `install/share` ou les exemples publics.
+Un fichier requis manquant provoque un échec explicite de chargement.
 
-Dictionnaire maître verbes → actions. Lu par `classifier.py` et
-`slot_extractor.py` au démarrage du nœud.
+Les installations existantes doivent préserver leurs YAML actuels, sans
+remplacer les règles qualifiées par des exemples. Les nouveaux opérateurs
+peuvent copier et adapter les fichiers `*.example.yaml` depuis le package
+share ou le dépôt ; retirer le suffixe `.example` dans le répertoire privé.
 
-```yaml
-control:               # actions qui modifient un état
-  <action_name>:
-    verbs: [...]       # liste de verbes/phrases normalisés (sans accents)
-    parameters: [...]  # noms de paramètres attendus (optionnel)
-    targets: [...]     # device_class ou entity_id prioritaires (optionnel)
-
-query:                 # actions qui lisent un état
-  <action_name>:
-    verbs: [...]
-    targets: [...]
+```text
+~/qbo_private/home_intent/
+├── config/
+│   ├── actions.yaml
+│   ├── areas.yaml
+│   ├── aliases.yaml
+│   ├── capabilities.yaml
+│   └── safety.yaml
+├── knowledge/
+│   ├── home_objects.yaml
+│   ├── virtual_objects.yaml
+│   └── ha_entities.json
+└── tests/
+    └── *.yaml
 ```
 
-**Actions de contrôle disponibles :**
+| Fichier | Structure / utilisation |
+| --- | --- |
+| actions.yaml | `control`, `query` ; verbes normalisés, actions, cibles documentaires, paramètres. |
+| areas.yaml | `areas` ; identifiant de zone → alias associés. |
+| aliases.yaml | `devices`, `sensors` ; alias, classe de périphérique, éventuel identifiant HA. |
+| capabilities.yaml | `capabilities` ; actions autorisées, lecture seule. |
+| safety.yaml | `risk_levels`, `rules` ; règles ordonnées, critères d'entité/domaine/action/condition, avertissement et confirmation. |
 
-| Nom               | Verbes représentatifs               | Paramètre HA           |
-|-------------------|-------------------------------------|------------------------|
-| `turn_on`         | allume, active, mets                | —                      |
-| `turn_off`        | eteins, coupe, desactive            | —                      |
-| `open`            | ouvre, leve, monte, remonte         | —                      |
-| `close`           | ferme, baisse, descends             | —                      |
-| `stop`            | stop, arrete                        | —                      |
-| `set_brightness`  | regle la luminosite, mets a         | `brightness_pct` (0-100)|
-| `set_temperature` | regle la temperature, chauffe a     | `temperature` (°C)     |
-| `set_color`       | mets en, change la couleur          | `color_name`           |
-| `set_position`    | positionne a, regle a               | `position` (0-100)     |
-| `select_option`   | mode, passe en mode                 | `option` (texte)       |
+Le modèle de sécurité public est non opérationnel et ne remplace jamais
+les règles de sécurité qualifiées du domicile. Les chemins explicites des
+constructeurs restent disponibles pour les tests unitaires.
 
-**Actions de requête disponibles :**
+## 3. Connaissances privées
 
-| Nom                 | Verbes représentatifs               |
-|---------------------|-------------------------------------|
-| `read_temperature`  | quelle temperature, il fait combien |
-| `read_state`        | quel est letat, est ce que          |
-| `read_power`        | quelle consommation, watt           |
-| `read_energy`       | combien denergie, consommation totale|
+- `home_objects.yaml` : `objects`, liste d'objets avec `entity_id`,
+  `area`, `device_class`, `label`, `aliases` et attributs associés.
+- `virtual_objects.yaml` : liste `virtual_objects`, même principe
+  pour les abstractions et associations.
+- `ha_entities.json` : export en lecture des entités HA, états,
+  attributs et zones, contenant des informations propres à l'habitation.
+  Cet inventaire n'est pas nécessaire à l'ouverture des YAML par le
+  résolveur. Il ne doit pas être publié.
 
-> **Pour ajouter un synonyme** : ajouter le verbe normalisé (minuscules,
-> sans accents) dans la liste `verbs` de l'action concernée, puis rebuild.
-
----
-
-### `config/areas.yaml`
-
-Définit les zones de la maison. Lu par `slot_extractor.py`.
-
-```yaml
-areas:
-  <area_id>:           # identifiant interne (snake_case)
-    label: "..."       # nom affiché
-    aliases: [...]     # alias normalisés (sans accents, minuscules)
-    ha_area_id: "..."  # area_id Home Assistant correspondant
-```
-
-**Champs détaillés :**
-
-| Champ        | Type   | Usage                                                          |
-|--------------|--------|----------------------------------------------------------------|
-| `area_id`    | clé    | Valeur stockée dans `HomeTarget.area`                          |
-| `label`      | string | Affichage lisible                                              |
-| `aliases`    | liste  | Ce que l'utilisateur peut dire (normalisé, sans accents)       |
-| `ha_area_id` | string | Pour filtrage futur via l'API HA `area_id`                     |
-
-**Zones définies :**
-
-| area_id        | label           | Exemples d'alias              |
-|----------------|-----------------|-------------------------------|
-| `salon`        | Salon           | sejour, living, piece principale|
-| `bureau`       | Bureau          | salle de travail, office      |
-| `cuisine`      | Cuisine         | kitchenette                   |
-| `chambre_1`    | Chambre 1       | chambre principale, chambre parents|
-| `chambre_2`    | Chambre 2       | deuxieme chambre, chambre amis|
-| `atelier`      | Atelier         | garage                        |
-| `salle_a_manger`| Salle à manger | salle manger, dining          |
-| `exterieur`    | Extérieur       | dehors, jardin, terrasse      |
-
----
-
-### `config/aliases.yaml`
-
-Alias pour les **types d'appareils** et les **capteurs individuels**. Lu par
-`slot_extractor.py`.
-
-```yaml
-devices:
-  <dev_id>:
-    aliases: [...]       # alias normalisés
-    device_class: "..."  # valeur pour HomeTarget.device_class
-    entity_id: "..."     # si l'appareil a une entité directe (optionnel)
-
-sensors:
-  <sensor_id>:
-    aliases: [...]
-    entity_id: "..."     # entité HA directe
-```
-
-**Logique de résolution dans le slot extractor :**
-
-1. Pour chaque alias (par longueur décroissante) :
-   - Si alias dans le texte → `device_class` extrait
-   - Si `entity_id` présent dans la définition → `entity_id` extrait directement
-2. Les alias `sensors` surclassent les alias `devices` (plus spécifiques).
-
-**Appareils définis :**
-
-| dev_id         | device_class | entity_id directe      | Alias représentatifs       |
-|----------------|--------------|------------------------|----------------------------|
-| `lumiere`      | light        | —                      | lumiere, lampe, eclairage  |
-| `volet`        | cover        | —                      | volet, store, rideau       |
-| `chauffage`    | climate      | —                      | chauffage, thermostat      |
-| `fil_pilote`   | select       | —                      | fil pilote, mode chauffage |
-| `portail`      | switch       | `switch.portail`       | portail, portillon, entree |
-| `porte_garage` | switch       | `switch.porte_garage`  | porte garage               |
-| `cumulus`      | switch       | `switch.cumulus`       | cumulus, chauffe eau       |
-
-**Capteurs définis :**
-
-| sensor_id          | entity_id directe                | Alias représentatifs              |
-|--------------------|----------------------------------|-----------------------------------|
-| `temperature_ext`  | `sensor.temperature_exterieure`  | temperature exterieure, dehors    |
-| `luminosite`       | `sensor.luminosite_exterieure`   | luminosite, ensoleillement        |
-| `intrusion`        | `binary_sensor.intrusion`        | intrusion, alarme                 |
-| `batterie_zendure` | `sensor.zendure_battery_level`   | batterie, zendure                 |
-| `production_solaire`| `sensor.solar_production_power` | production solaire, solaire       |
-| `eau_pluie`        | `sensor.citerne_eau_pluie`       | eau de pluie, citerne, cuve       |
-
----
-
-### `config/capabilities.yaml`
-
-Définit les actions autorisées par `device_class`. Lu par `validator.py`.
-
-```yaml
-capabilities:
-  <device_class>:
-    actions: [...]              # liste des actions de contrôle autorisées
-    queryable_properties: [...] # propriétés lisibles
-    read_only: true             # si true, toute action de contrôle est rejetée
-    supports_dimmer: true       # information contextuelle (non utilisé en validation)
-    position_range: [0, 100]    # pour couverture (non utilisé en validation)
-    temperature_range: [5, 30]  # pour climate (non utilisé en validation)
-```
-
-**Tableau complet :**
-
-| device_class    | actions autorisées                                    | read_only |
-|-----------------|-------------------------------------------------------|-----------|
-| `light`         | turn_on, turn_off, set_brightness, set_color          | non       |
-| `cover`         | open, close, stop, set_position                       | non       |
-| `climate`       | set_temperature                                       | non       |
-| `switch`        | turn_on, turn_off                                     | non       |
-| `select`        | select_option                                         | non       |
-| `sensor`        | *(aucune)*                                            | **oui**   |
-| `binary_sensor` | *(aucune)*                                            | **oui**   |
-
-> Si `device_class` inconnu (non déclaré) : la validation passe sans erreur
-> (comportement permissif pour les nouveaux types HA).
-
----
-
-### `config/safety.yaml`
-
-Règles de sécurité évaluées par `validator.get_risk()`. Lu par `validator.py`.
-
-```yaml
-risk_levels:
-  <niveau>:
-    label: "..."
-    requires_confirmation: true|false
-    verbal_warning: true         # optionnel — pour niveau 3
-
-rules:
-  - id: "..."                    # identifiant unique (debug)
-    entity_id: "..."             # filtre exact sur entity_id (vide = tous)
-    domain: "..."                # filtre sur le domaine HA (optionnel)
-    action: "..."                # filtre sur l'action interne (optionnel)
-    condition:                   # filtre numérique sur un paramètre (optionnel)
-      parameter: "temperature"
-      operator: ">"
-      value: 27.0
-    risk_level: 0|1|2|3
-    warning: "..."               # phrase à vocaliser si confirmation requise
-```
-
-**Règles configurées :**
-
-| id                  | Déclencheur                         | Niveau | Confirmation |
-|---------------------|-------------------------------------|--------|--------------|
-| `portail_open`      | turn_on sur switch.portail          | 2      | oui          |
-| `garage_open`       | turn_on sur switch.porte_garage     | 2      | oui          |
-| `cumulus_off`       | turn_off sur switch.cumulus         | 2      | oui          |
-| `all_lights_off`    | turn_off sans entity_id, domaine light | 1   | non          |
-| `all_covers_close`  | close sans entity_id, domaine cover | 1      | non          |
-| `temperature_high`  | set_temperature > 27 °C             | 2      | oui          |
-| `temperature_low`   | set_temperature < 7 °C              | 2      | oui          |
-
-**Algorithme d'évaluation :**
-
-La première règle dont tous les filtres correspondent est retournée.
-L'ordre dans le YAML détermine la priorité.
-
----
-
-## 3. Fichiers de connaissances (`knowledge/`)
-
-### `knowledge/home_objects.yaml`
-
-Base domestique **éditée manuellement**. C'est le fichier principal à enrichir
-au fur et à mesure que de nouveaux équipements sont ajoutés.
+Exemple de forme fictive pour un objet :
 
 ```yaml
 objects:
-  - id: "..."             # identifiant unique interne (snake_case)
-    label: "..."          # nom lisible (affiché dans spoken_response)
-    device_class: "..."   # light | cover | climate | switch | select | sensor | binary_sensor
-    area: "..."           # area_id (doit correspondre à une clé de areas.yaml)
-    entity_id: "..."      # entity_id Home Assistant exact
-    aliases: [...]        # alias normalisés pour la résolution par texte
-    capabilities: [...]   # actions supportées (documentation, non utilisé en validation)
-    risk_level: 0|1|2     # surcharge locale si différent de la règle safety.yaml
+  - entity_id: light.exemple
+    area: piece_exemple
+    device_class: light
+    label: lampe exemple
+    aliases: [lampe exemple]
 ```
 
-**Logique de résolution par le `resolver.py` :**
+Les exports du synchroniseur sont limités à des fichiers JSON dans
+`~/qbo_private/home_intent/knowledge/`, avec écriture atomique et
+permissions 0600. Il n'y a plus de copie automatique vers Git ou
+`install/share`. Le terminal peut afficher les données réelles : ne
+pas diffuser ce résultat ou le journaliser dans le dépôt.
 
-```
-resolve(area, device_class, name, entity_id)
-    │
-    ├─ entity_id fourni → cherche correspondance exacte → retourne
-    │
-    ├─ filtre par area    (si fourni)
-    ├─ filtre par device_class (si fourni)
-    │
-    └─ filtre par name/alias (si fourni) → retourne sous-liste
-       sinon retourne tous les candidats restants
-```
+## 4. Scénarios de qualification
 
-**Objets actuellement définis :**
+Les suites de qualification spécifiques à une habitation sont stockées
+dans `~/qbo_private/home_intent/tests/`. Les quatre suites historiques
+ont été préservées par copie opérateur lors de la migration. Les tests
+automatisés génériques sont dans `test/`.
 
-```
-Salon       : lumiere_salon, volet_salon, chauffage_jour, temperature_salon
-Bureau      : lumiere_bureau, volet_bureau, chauffage_bureau
-Chambre 1   : lumiere_chambre_1, volet_chambre_1, chauffage_chambre_1
-Chambre 2   : lumiere_chambre_2, volet_chambre_2, chauffage_chambre_2
-Atelier     : porte_garage, cumulus
-Extérieur   : portail, batterie_zendure, production_solaire, eau_pluie,
-              temperature_exterieure
-```
+Le runner appelle le service de parse/résolution avec `execute=false`
+pour chaque scénario YAML. Une suite manquante ou vide de fichiers n'est
+pas considérée comme une réussite. Le mode `--live` reste distinct et
+peut exécuter des commandes réelles.
 
-**Pour ajouter un équipement :**
-
-```yaml
-- id: lumiere_cuisine
-  label: "Lumière cuisine"
-  device_class: light
-  area: cuisine
-  entity_id: light.cuisine
-  aliases: [lumiere de la cuisine, eclairage cuisine, cuisine lumiere]
-  capabilities: [turn_on, turn_off, set_brightness]
-```
-
-Rebuild nécessaire (`colcon build --packages-select qbo_home_intent`) pour
-déployer le YAML modifié dans `share/qbo_home_intent/knowledge/`.
-
----
-
-### `knowledge/virtual_objects.yaml`
-
-Objets **sans entité HA unique** : agrégats (toutes les lumières) ou
-abstractions (mode hors-gel général). Même format que `home_objects.yaml`
-avec un champ additionnel `entities` pour les agrégats.
-
-```yaml
-virtual_objects:
-  - id: "..."
-    label: "..."
-    device_class: "..."
-    area: ""            # vide = pas de zone spécifique
-    entity_id: ""       # vide = action sur le domaine entier via HA
-    entities:           # liste d'entités pour les actions groupées (optionnel)
-      - select.chauffage_chambre_1
-      - select.chauffage_chambre_2
-    aliases: [...]
-    capabilities: [...]
-    default_option: "..." # valeur par défaut pour select_option (optionnel)
-```
-
-**Objets virtuels définis :**
-
-| id                  | Déclencheur                         | Comportement HA                         |
-|---------------------|-------------------------------------|-----------------------------------------|
-| `all_lights`        | "toutes les lumieres"               | turn_on/off domaine light entier        |
-| `all_covers`        | "tous les volets"                   | open/close domaine cover entier         |
-| `heating_frost_all` | "mode hors gel", "hors gel partout" | select_option sur 4 entités chauffage   |
-| `comfort_mode_all`  | "mode confort partout"              | select_option Confort sur 4 entités     |
-
-> **Limitation actuelle** : l'executor envoie une seule commande HA avec
-> `entity_id=''`. Pour les agrégats multi-entités (`entities`), le support
-> d'itération n'est pas encore implémenté (Étape 4).
-
----
-
-### `knowledge/ha_entities.json`
-
-Cache des entités importées automatiquement depuis les registres Home Assistant.
-Actuellement vide — sera peuplé à l'**Étape 5** via `get_all_states`.
-
-```json
-{
-  "generated_at": "2026-08-06T00:00:00",
-  "note": "Populated automatically from HA get_all_states (Étape 5).",
-  "entities": []
-}
-```
-
-Format cible (Étape 5) :
-
-```json
-{
-  "entities": [
-    {
-      "entity_id": "light.atelier",
-      "domain": "light",
-      "friendly_name": "Atelier",
-      "area_id": "atelier",
-      "state": "off"
-    }
-  ]
-}
-```
-
----
-
-## 4. Fichiers de tests (`tests/`)
-
-Les fichiers de test sont au format YAML. Ils servent de **référence de
-régression** : pour chaque phrase, on définit le résultat attendu après parse
-et resolve (sans exécution).
-
-Structure commune :
+Exemple de schéma générique non opérationnel :
 
 ```yaml
 tests:
-  - text: "..."          # phrase en français (non normalisée)
+  - text: "allume la lampe"
     expected:
-      intent_type: control|query|status|cancel
-      action: "..."      # action interne attendue
-      area: "..."        # area_id attendu (optionnel)
-      device_class: "..."
-      entity_id: "..."   # si résolution directe vers une entité
-      status: resolved|needs_clarification|rejected
-      missing_slot: "..."
-      parameters:
-        <key>: "<value>"
-      risk_level: 0|1|2|3
-      confirmation_required: true|false
-      warning: "..."
-      note: "..."        # explication (non utilisé par le runner)
+      intent_type: control
 ```
 
----
-
-### `tests/control_commands.yaml`
-
-Commandes de contrôle directes. Tous les cas doivent atteindre
-`status=resolved` après resolve.
-
-**Cas couverts :**
-
-| Phrase                                  | action           | area    | device_class |
-|-----------------------------------------|------------------|---------|--------------|
-| "allume le salon"                       | turn_on          | salon   | light        |
-| "éteins la lumière du bureau"           | turn_off         | bureau  | light        |
-| "ferme les volets du salon"             | close            | salon   | cover        |
-| "ouvre les volets du bureau"            | open             | bureau  | cover        |
-| "règle la luminosité du salon à 40%"   | set_brightness   | salon   | light        |
-| "mets le chauffage à 21 degrés"         | set_temperature  | —       | climate      |
-| "éteins toutes les lumières"            | turn_off         | —       | light        |
-| "arrête les volets"                     | stop             | —       | cover        |
-| "positionne le volet salon à 30%"       | set_position     | salon   | cover        |
-| "active le cumulus"                     | turn_on          | —       | — (entity_id direct)|
-
----
-
-### `tests/information_queries.yaml`
-
-Requêtes d'information. Doivent atteindre `intent_type=query` et résoudre
-vers le bon capteur.
-
-**Cas couverts :**
-
-| Phrase                                        | action           | entity_id / area          |
-|-----------------------------------------------|------------------|---------------------------|
-| "quelle température fait-il dans le salon"    | read_temperature | sensor.thermometre_salon… |
-| "quelle est la température extérieure"        | read_temperature | sensor.temperature_ext…   |
-| "combien fait-il dehors"                      | —                | sensor.temperature_ext…   |
-| "est-ce que le salon est allumé"              | read_state       | area=salon, device=light  |
-| "quel est le niveau de la batterie Zendure"   | —                | sensor.zendure_battery…   |
-| "quelle est la production solaire"            | —                | sensor.solar_production…  |
-| "quel est l'état du portail"                  | —                | binary_sensor.position_portail|
-| "combien y a-t-il d'eau de pluie"             | —                | sensor.citerne_eau_pluie  |
-
----
-
-### `tests/ambiguous_commands.yaml`
-
-Commandes incomplètes. Doivent déclencher `status=needs_clarification` avec
-le `missing_slot` correct.
-
-**Cas couverts :**
-
-| Phrase                     | missing_slot | Raison                                    |
-|----------------------------|--------------|-------------------------------------------|
-| "allume la lumière"        | area         | Plusieurs lumières sans zone              |
-| "ferme les volets"         | area         | Plusieurs volets sans zone                |
-| "règle le chauffage"       | value        | Consigne de température manquante         |
-| "éteins"                   | —            | Ni objet ni zone                          |
-| "mets à 50"                | —            | Valeur présente mais action/objet ambigus |
-
----
-
-### `tests/safety_commands.yaml`
-
-Commandes à risque. Vérifient que les règles de `safety.yaml` sont correctement
-appliquées.
-
-**Cas couverts :**
-
-| Phrase                           | risk_level | confirmation_required | warning                                      |
-|----------------------------------|------------|-----------------------|----------------------------------------------|
-| "ouvre le portail"               | 2          | true                  | "Je vais ouvrir le portail. Confirmez-vous ?" |
-| "ouvre la porte du garage"       | 2          | true                  | "Je vais ouvrir la porte du garage…"          |
-| "éteins toutes les lumières"     | 1          | false                 | "Je vais éteindre toutes les lumières."       |
-| "coupe le cumulus"               | 2          | true                  | "Je vais couper le cumulus. Confirmez-vous ?" |
-| "règle le chauffage à 30 degrés" | 2          | true                  | "La consigne demandée est élevée…"            |
-| "règle le chauffage à 5 degrés"  | 2          | true                  | "La consigne est très basse…"                 |
-
----
+Les résultats attendus doivent être adaptés à la configuration privée
+de l'opérateur. Ne pas remplacer les tests réels par ce seul exemple.
 
 ## 5. Heuristique action → device_class
 
@@ -679,10 +191,10 @@ _ACTION_DEFAULT_CLASS = {
 ```
 
 > Si l'utilisateur dit "allume le bureau" → `device_class=light` → resolver
-> filtre sur `(area=bureau, device_class=light)` → `light.bureau`.
+> filtre sur `(area=bureau, device_class=light)` → `light.exemple_1`.
 >
 > Si l'utilisateur dit "ouvre le salon" → `device_class=cover` → resolver
-> filtre sur `(area=salon, device_class=cover)` → `cover.volet_roulant_sw_salon`.
+> filtre sur `(area=salon, device_class=cover)` → `cover.exemple_1`.
 
 ---
 
@@ -736,119 +248,60 @@ pour que leurs callbacks puissent s'exécuter en parallèle dans le même
 
 ---
 
-## 8. Commandes de lancement
+## 8. Commandes de lancement et qualification
 
-### 8.1 Nœud principal `home_intent`
+### Nœud principal
 
 ```bash
-# Lancement standard
 ros2 launch qbo_home_intent home_intent.launch.py
-
-# Avec niveau de log verbeux
-ros2 launch qbo_home_intent home_intent.launch.py log_level:=debug
 ```
 
----
+Avant lancement, vérifier que les sept YAML nominaux sont disponibles dans
+le répertoire privé et que les règles de sécurité sont celles qualifiées.
+Le bridge HA utilise son propre fichier de paramètres privé.
 
-### 8.2 Reconnaissance vocale Whisper (`qbo_driver`)
-
-```bash
-# Lance le node qbo_listen (STT Whisper) — publie sur /listen
-ros2 launch qbo_driver voice_input.launch.py
-```
-
----
-
-### 8.3 Test runner (`runner_tests`)
+### Tests et scénarios en lecture seule
 
 ```bash
-# Tous les fichiers YAML de tests/
+# Tests génériques hors ROS et sans action HA, depuis qbo_ws/src
+PYTHONPATH="$PWD/qbo_home_intent:$PYTHONPATH" \
+  python3 -m unittest discover -s qbo_home_intent/test -v
+
+# Scénarios spécifiques à la maison (service de parse déjà démarré)
 ros2 run qbo_home_intent runner_tests
 
-# Un ou plusieurs fichiers spécifiques
-ros2 run qbo_home_intent runner_tests control_commands.yaml
-ros2 run qbo_home_intent runner_tests safety_commands.yaml ambiguous_commands.yaml
-
-# Mode vocal live : écoute /listen, exécute et répond via TTS
-ros2 run qbo_home_intent runner_tests --live
+# Sélection explicite d'une suite privée
+ros2 run qbo_home_intent runner_tests \
+    "$HOME/qbo_private/home_intent/tests/safety_commands.yaml"
 ```
 
-Mode `--live` : utilise un `MultiThreadedExecutor` + `ReentrantCallbackGroup` ;
-les commandes sont exécutées (`execute=true`) et la réponse est envoyée
-au service `/qbo_driver/say_to_TTS`.
+Le runner YAML ne déclenche pas d'action réelle. Le mode vocal historique
+`--live` active au contraire l'exécution des intentions ; ne l'utiliser
+que volontairement dans un environnement qualifié.
 
----
+### Synchronisation Home Assistant
 
-### 8.4 Synchronisation entités HA (`ha_entities_sync`)
+La synchronisation nécessite le bridge HA connecté. Elle lit les états
+et écrit l'inventaire dans le répertoire privé ; elle ne commande pas
+d'appareil. Un export filtré écrit aussi un résultat : choisir un nom
+séparé afin de ne pas remplacer l'inventaire complet.
 
 ```bash
-# Import complet → écrit ha_entities.json
 ros2 run qbo_home_intent ha_entities_sync
 
-# Afficher uniquement un domaine (pas d'écriture JSON)
-ros2 run qbo_home_intent ha_entities_sync -d light
-ros2 run qbo_home_intent ha_entities_sync -d cover
-ros2 run qbo_home_intent ha_entities_sync -d select
-
-# Plusieurs domaines simultanément
-ros2 run qbo_home_intent ha_entities_sync -d light cover switch
-
-# Filtrer par area_id HA (si assigné dans l'interface HA)
-ros2 run qbo_home_intent ha_entities_sync -a bureau
-
-# Combiner domaine + pièce
-ros2 run qbo_home_intent ha_entities_sync -d light -a salon
-
-# Sortie JSON dans un chemin personnalisé
-ros2 run qbo_home_intent ha_entities_sync -o /tmp/ha_dump.json
+ros2 run qbo_home_intent ha_entities_sync -d light \
+    -o "$HOME/qbo_private/home_intent/knowledge/ha_entities_filtered.json"
 ```
 
-> En mode filtré (`-d` ou `-a`), le fichier `ha_entities.json` n'est **pas** écrit.
-> Relancer sans filtre pour une synchro complète.
-
----
-
-### 8.5 Appels directs au service `/home_intent/parse`
+### Inspection ROS 2
 
 ```bash
-# Parse + resolve uniquement (pas d'exécution HA)
-ros2 service call /home_intent/parse qbo_home_interfaces/srv/ParseHomeCommand \
-  "{text: 'allume le bureau', session_id: 'test', resolve: true, execute: false}"
-
-# Parse + resolve + execute (action réelle sur HA)
-ros2 service call /home_intent/parse qbo_home_interfaces/srv/ParseHomeCommand \
-  "{text: 'allume le bureau', session_id: 'test', resolve: true, execute: true}"
-
-# Requête d'information
-ros2 service call /home_intent/parse qbo_home_interfaces/srv/ParseHomeCommand \
-  "{text: 'quelle température fait-il dehors', session_id: 'test', resolve: true, execute: false}"
+ros2 node list
+ros2 service list
+ros2 topic list
 ```
 
----
-
-### 8.6 Inspection des topics ROS2
-
-```bash
-# Vérifier la transcription Whisper
-ros2 topic echo /listen
-
-# Lister les nœuds actifs
-ros2 node list | grep -E "home_intent|ha_bridge|qbo"
-
-# Vérifier les services disponibles
-ros2 service list | grep home_intent
-```
-
----
-
-### 8.7 Ordre de démarrage recommandé
-
-```
-1.  ha_bridge          (passerelle Home Assistant)
-2.  home_intent        ros2 launch qbo_home_intent home_intent.launch.py
-3a. voice_input        ros2 launch qbo_driver voice_input.launch.py
- OU
-3b. runner_tests live  ros2 run qbo_home_intent runner_tests --live
- OU
-3c. runner_tests yaml  ros2 run qbo_home_intent runner_tests
-```
+Le nettoyage de la configuration ne modifie ni les types ROS, ni les
+services de parse/exécution, ni le SBE. Si le build précédent a conservé
+des copies personnelles sous `install/share`, les examiner après
+qualification avant un nettoyage local ciblé.

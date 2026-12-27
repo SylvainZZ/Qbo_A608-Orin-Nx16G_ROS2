@@ -1,0 +1,3 @@
+# Empty example only. Define actual aliases and entity IDs privately.
+devices: {}
+sensors: {}

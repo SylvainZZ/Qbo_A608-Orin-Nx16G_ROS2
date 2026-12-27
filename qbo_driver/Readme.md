@@ -1,116 +1,51 @@
-# QBO Talk & Listen - ROS 2 Usage Guide
+# qbo_driver — audio, conversation et diagnostic Orin
 
-Ce document récapitule l'utilisation des nœuds qbo_talk et qbo_listen dans ROS 2,
-les paramètres configurables, les topics à publier, et les modes de lancement disponibles.
+La chaîne nominale qualifiée utilise les profils indépendants du
+[Bringup Manager](../qbo_bringup/README.md), et non l'ancien launch
+`qbo_audio.launch.py`. En exploitation nominale, demander les profils
+via le manager ou l'interface web ; ne pas lancer les mêmes nodes en
+parallèle d'un profil actif.
 
----
+| Fonction | Profil / exécutable | Ressources |
+| --- | --- | --- |
+| Diagnostic Orin A608 | MINIMAL, `OrinA608Diag` | `config/OrinA608Diag_param.yaml` |
+| Listen | VOICE_INPUT, `listen_whisper.py` via venv Whisper | `config/listen_whisper.yaml` |
+| Talk | VOICE_OUTPUT, `qbo_tts_pico` | `config/qbo_tts_pico.yaml`, `config/qbo_tts_pico_head_v3.yaml`, dictionnaire de prononciation |
+| Conversation | CONVERSATION_ENGINE, AIML V2 via venv AIML | `config/qbo_aiml.yaml`, référentiels de connaissances et ressources AIML locales |
 
-## 🔄 Lancement avec ros2 launch
+MINIMAL est le prérequis technique des trois profils audio/conversation.
+L'orchestration sociale et l'enchaînement Listen → AIML → TTS sont des
+responsabilités distinctes : ils ne sont pas activés automatiquement par
+la simple présence des trois profils.
 
-Fichier à utiliser : qbo_audio.launch.py
+## Références opérationnelles et de qualification
 
-Exemple de lancement avec valeurs personnalisées :
+- [AIML V2](qbo_aiml.md) : démarrage, architecture, contrats, maintenance.
+- [Audit Listen/Whisper](docs/audit_listen_whisper.md) : chaîne audio,
+  segmentation, sélection du micro et qualification.
+- [Audit PicoTTS](docs/audit_pico_tts.md) : sortie, garde d'inhibition
+  et tests.
+- [Diagnostics Orin](docs/orin_diagnostics.md).
+- [Audits AIML et audio](docs/) : preuves historiques et procédures
+  spécifiques à leurs jalons.
 
-```bash
-ros2 launch qbo_driver qbo_audio.launch.py \
-  audio_in:=jabra \
-  audio_out:=usb \
-  lang:=fr \
-  volume:=80 \
-  mute_micro:=true
-```
+Pour les essais autonomes, consulter les procédures de qualification et
+arrêter au préalable les profils qui démarrent les mêmes nodes. Le launch
+`audio_stack.launch.py` reste disponible pour un usage autonome de banc ;
+il n'est pas le démarrage nominal supervisé.
 
-Arguments disponibles :
+## Compatibilité et archives
 
-| Nom de l'argument | Description                               | Valeur par défaut     |
-|:------            |:---------                                 |:------                |
-| audio_in          | Nom du micro (ex. "jabra")                | jabra                 |
-| audio_in          | Nom du haut-parleur (ex. "usb")           | usb                   |
-| lang              | Langue système initiale (ex. fr, en, es)  | fr                    |
-| volume            | Volume de lecture (0-100%)                | 30                    |
-| mute_micro        | Coupe le micro pendant la lecture         | true                  |
+`qbo_audio.launch.py` utilise encore `qbo_talk` (ancien moteur Talk)
+et reste installé pour des usages historiques. Il n'est pas le chemin
+recommandé pour le fonctionnement actuel. Les anciens launchs caméra et
+moteurs audio non arbitrés sont conservés, sans les confondre avec la
+chaîne qualifiée.
 
----
+- [Ancien guide Talk/Listen](docs/archive/Readme-legacy.md).
+- [Ancienne installation Talk/Listen](docs/archive/Setup_ListenTalk-legacy.md).
+- [Ancienne architecture AIML / Event System](docs/archive/AIML_ARCHITECTURE-legacy.md).
 
-## 🚀 Lancement avec ros2 run
-
-qbo_talk
-
-```bash
-ros2 run qbo_driver qbo_talk --ros-args \
-  -p audio_out_device_name:=usb \
-  -p audio_in_device_name:=jabra \
-  -p default_lang:=fr \
-  -p mute_micro_during_playback:=true
-```
-
-qbo_listen
-
-```bash
-ros2 run qbo_driver qbo_listen --ros-args \
-  -p audio_in_device_name:=jabra \
-  -p default_lang:=fr
-```
----
-
-## 📲 Topics ROS utilisés
-
-/system_lang
-
-Type : std_msgs/String
-
-Description : Change dynamiquement la langue des nœuds (TTS, ASR...)
-
-Exemple :
-
-```bash
-ros2 topic pub /system_lang std_msgs/String '{data: "en"}'
-```
-
-/out_volume
-
-Type : std_msgs/String
-
-Description : Ajuste dynamiquement le volume audio (0-150%)
-
-Exemple :
-```bash
-ros2 topic pub /out_volume std_msgs/String '{data: "80"}'
-```
-ros2 service call /qbo_driver/piper2wave_say qbo_msgs/srv/Text2Speach "{sentence: 'Bonjour je parle en direct '}"
----
-
-## 🛠️ Paramètres ROS2 internes (qbo_talk)
-
-| Nom                       | Type          | Description     |
-|:------                    |:---------     |:------          |
-| audio_out_device_name     | string        | Nom du device son (lecture) via sounddevice |
-| audio_in_device_name      | string        | Nom du micro via sounddevice et pactl |
-| mute_micro_during_playback| bool          | Active la mise en sourdine temporaire du micro pendant la lecture |
-| default_lang              | string        | Langue initiale (changée ensuite via topic) |
-
----
-
-## 🤖 Depuis un autre nœud Python
-
-### 📢 Pour changer la langue :
-```bash
-from std_msgs.msg import String
-publisher = node.create_publisher(String, "/system_lang", 10)
-publisher.publish(String(data="fr"))
-```
-### 🎧 Pour modifier le volume :
-```bash
-publisher = node.create_publisher(String, "/out_volume", 10)
-publisher.publish(String(data="70"))
-```
-
----
-
-## 🔧 Astuce pour initialiser la langue via un script
-```bash
-ros2 topic pub --once /system_lang std_msgs/String '{data: "fr"}'
-
-```
-
-service call /vectorize_index std_srvs/srv/Trigger "{}"
+Ces archives reproduisent les guides historiques, avec des exemples
+potentiellement obsolètes. Les audits conservent leurs chemins d'origine
+afin de ne pas rompre les références aux preuves de qualification.

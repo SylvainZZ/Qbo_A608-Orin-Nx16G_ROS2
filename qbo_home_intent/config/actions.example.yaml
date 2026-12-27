@@ -1,3 +1,4 @@
+# Public example: copy to private config/actions.yaml and adapt locally.
 # =============================================================================
 # actions.yaml — Table de correspondance verbes → actions internes
 # =============================================================================
@@ -40,20 +41,20 @@ control:
   # ---------- Volets / Portail / Porte garage ----------
   open:
     # Ouvre un volet, le portail ou la porte de garage
-    # ↳ switch.portail et switch.porte_garage sont des entités directes dans aliases.yaml
+    # ↳ switch.exemple et switch.exemple sont des entités directes dans aliases.yaml
     verbs: [ouvre, ouvrir, leve, lève, lever, monte, monter, remonte, remonter]
-    targets: [cover, switch.portail, switch.porte_garage]
+    targets: [cover, switch]
 
   close:
     # Ferme un volet, le portail ou la porte de garage
     verbs: [ferme, fermer, baisse, baisser, descends, descendre, redescends, redescendre]
-    targets: [cover, switch.portail, switch.porte_garage]
+    targets: [cover, switch]
 
   stop:
     # Arrête le mouvement d'un volet en cours de déplacement
     # ATTENTION : "arrete" est aussi dans turn_off → résolu par longueur de phrase
     verbs: [stop, stoppe, stopper, arrete, arrête, arreter, arrêter]
-    targets: [cover, switch.portail, switch.porte_garage]
+    targets: [cover, switch]
 
   # ---------- Réglages lumières ----------
   set_brightness:
@@ -123,13 +124,13 @@ query:
     targets: [light]
   open:
     verbs: [ouvre, ouvrir, leve, lève, lever, monte, monter, remonte, remonter]
-    targets: [cover, switch.portail, switch.porte_garage]
+    targets: [cover, switch]
   close:
     verbs: [ferme, fermer, baisse, baisser, descends, descendre, redescends, redescendre]
-    targets: [cover, switch.portail, switch.porte_garage]
+    targets: [cover, switch]
   stop:
     verbs: [stop, stoppe, stopper, arrete, arrête, arreter, arrêter]
-    targets: [cover, switch.portail, switch.porte_garage]
+    targets: [cover, switch]
   set_brightness:
     verbs: [regle la luminosite, règle la luminosité, mets a, mets à, dim, dimme, luminosite a, luminosité à, intensite, intensité]
     parameters: [brightness_pct]

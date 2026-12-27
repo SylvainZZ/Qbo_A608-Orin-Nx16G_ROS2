@@ -4,7 +4,6 @@ install/
 gscam2/
 log/
 ros2_shared/
-realsense-ros/
 
 # Ignorer tous les fichiers temporaires
 *.tmp
@@ -18,3 +17,38 @@ __pycache__/
 # Private face datasets (prevention only; tracked files require migration)
 faces/
 qbo_private/
+
+# Caches Python et outils de test
+*.pyo
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+
+# Fichiers temporaires des editeurs
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Journaux generes et resultats locaux d'audit
+/qbo_driver/logs/*.csv
+/.audit-local/
+
+# Configurations Home Assistant personnelles (ne pas installer depuis src)
+/qbo_home_assistant/config/secret.yaml
+/qbo_home_assistant/config/ha_bridge_params.local.yaml
+
+# Ressources Home Intent propres a une habitation (modeles .example.yaml suivis)
+/qbo_home_intent/config/actions.yaml
+/qbo_home_intent/config/areas.yaml
+/qbo_home_intent/config/aliases.yaml
+/qbo_home_intent/config/capabilities.yaml
+/qbo_home_intent/config/safety.yaml
+/qbo_home_intent/knowledge/home_objects.yaml
+/qbo_home_intent/knowledge/home_objects_old.yaml
+/qbo_home_intent/knowledge/virtual_objects.yaml
+/qbo_home_intent/knowledge/ha_entities.json
+/qbo_home_intent/tests/*.yaml

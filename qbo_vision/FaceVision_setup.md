@@ -19,10 +19,32 @@ pas une qualification pour le fonctionnement autonome.
 - Calibration : `config/calibration/left_camera_640x480.yaml`.
 - Autofocus continu autonome. Ne pas modifier la résolution ni le firmware
   de la caméra dans le cadre de la phase 4.
-- L'overlay `usb_cam` corrigé pour les horodatages doit rester actif
-  (voir `tools/usb_cam/build_overlay.sh` et les audits précédents).
+- L'overlay `usb_cam` corrigé pour les horodatages doit rester actif.
+  Version amont 0.8.1, commit `cb2ae6bc0a312de629f84fef933fb3e07dac1ef8`.
+  Le patch [0001-epoch-microseconds.patch](tools/usb_cam/0001-epoch-microseconds.patch),
+  le [script de construction](tools/usb_cam/build_overlay.sh) et le
+  [test de non-régression](tools/usb_cam/test_epoch_shift.cpp) sont versionnés
+  dans Qbo ; le checkout et les binaires restent dans `~/qbo_usb_cam_ws`.
+  Le correctif amont PR #338 rétablit l'unité microseconde de `tv_usec`.
+  Ne pas remplacer l'overlay par le package système non corrigé.
 - RealSense D435, AIML, Whisper et leurs environnements ne font pas partie
   de cette chaîne.
+
+Pour vérifier le correctif déjà installé, sans modification ni compilation :
+
+```bash
+git -C ~/qbo_usb_cam_ws/src/usb_cam rev-parse HEAD
+git -C ~/qbo_usb_cam_ws/src/usb_cam status --short
+git -C ~/qbo_usb_cam_ws/src/usb_cam apply --reverse --check \
+  "$HOME/qbo_ws/src/qbo_vision/tools/usb_cam/0001-epoch-microseconds.patch"
+```
+
+Le contrôle inverse doit réussir ; le seul fichier source modifié attendu
+est `include/usb_cam/utils.hpp`. Le script de construction rejette les
+révisions ou modifications inattendues et exécute son test déterministe
+avant de compiler. Ne le relancer que si une reconstruction est nécessaire,
+avec un protocole établi et les profils concernés arrêtés. Le lot 5 ne
+modifie ni les trois outils versionnés, ni le workspace USB Cam, ni les services.
 
 Dans un terminal ROS 2 habituel, sans environnement Python AIML/Whisper
 activé, et avec les nodes Vision arrêtés :
@@ -75,11 +97,13 @@ Pour la maintenance caméra seule :
 `ros2 launch qbo_vision camera_with_calibration.launch.py`.
 Ne pas lancer ce dernier en parallèle du launch nominal.
 
-**Attention :** `qbo_bringup/launch/profile_vision.launch.py` est encore
-le profil historique, distinct du launch autonome ; son intégration
-commune reste à réaliser. Il peut démarrer le Follower avec les valeurs
-historiques de production et la tête autorisée. Ne pas l'utiliser pour
-les essais isolés de la phase 4.
+**Profil VISION qualifié au Bringup :** `qbo_bringup/launch/profile_vision.launch.py`
+réutilise le launch autonome `qbo_face_vision.launch.py` avec
+`enable_follower=false` et `debug_image=false`. MINIMAL est un prérequis
+géré par le manager. La chaîne nominale VISION ne démarre donc pas le Follower
+ni de mouvement. Pour les essais isolés, ne pas lancer la même chaîne
+simultanément avec un profil VISION actif. Les réserves sur la reconnaissance
+en mouvement et le SBE restent inchangées.
 
 Les temporisations du launch ne garantissent pas la disponibilité
 effective des flux. Avant tout essai, Qbo immobile et actionneurs
@@ -306,8 +330,8 @@ des révocations et la séparation identité biométrique/session sociale
 restent à adapter, après validation Vision. Aucun changement de SBE
 durant cette phase.
 
-Le nettoyage final du dépôt reste différé : distinguer code nominal,
-tests de non-régression, outils d'audit et fichiers obsolètes. Les audits
-précédents et les profils de test sont conservés jusqu'à la fin des
-validations. Le guide de calibration historique reste consultable
+Le [chantier de consolidation](../docs/REPOSITORY_CLEANUP.md) préserve
+le code nominal, les tests de non-régression, les outils d'audit et les profils
+de banc. Les 16 rapports de qualification Vision conservent leurs chemins
+dans `docs/`. Le guide de calibration historique reste consultable
 dans l'historique Git ; ne pas refaire une calibration sans nécessité.

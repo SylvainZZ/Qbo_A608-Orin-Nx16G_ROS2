@@ -7,9 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
-from ament_index_python.packages import get_package_share_directory
-
-_CONFIG_DIR = Path(get_package_share_directory('qbo_home_intent')) / 'config'
+from .private_data import private_resource
 
 # Matches integers or decimals optionally followed by a unit
 _NUMBER_RE = re.compile(
@@ -34,9 +32,9 @@ class SlotExtractor:
         areas_path: Path | None = None,
         aliases_path: Path | None = None,
     ) -> None:
-        actions_path = actions_path or (_CONFIG_DIR / "actions.yaml")
-        areas_path = areas_path or (_CONFIG_DIR / "areas.yaml")
-        aliases_path = aliases_path or (_CONFIG_DIR / "aliases.yaml")
+        actions_path = actions_path or private_resource("config/actions.yaml")
+        areas_path = areas_path or private_resource("config/areas.yaml")
+        aliases_path = aliases_path or private_resource("config/aliases.yaml")
 
         with open(actions_path, encoding="utf-8") as fh:
             self._actions_data = yaml.safe_load(fh)
