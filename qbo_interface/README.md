@@ -11,8 +11,8 @@ Phase 2C validée dans son périmètre nominal le 2026-12-27 :
 MINIMAL RUNNING observé, STOP 9/9, manager périmé 8/8, retour IDLE
 8/8, interface seule/cache vide 18/18 et 8/8 (accord opérateur).
 Phase 3A : découverte du service ManageProfile et STATUS explicite
-implémentés ; qualification sur Qbo en attente. La version
-d'installation reste 0.2.0 ; suivre le commit Git.
+qualifiés sur Qbo le 2026-12-27 (36/36, commit testé `6e3bbae`).
+La version d'installation reste 0.2.0 ; suivre le commit Git.
 
 La base est le commit `6aa3a66` de `main`, après intégration du Bringup.
 La version historique de l'interface reste intacte dans `qbo_social`.
@@ -606,13 +606,37 @@ provoquer une panne matérielle. Le pilotage 3B (autorisation,
 authentification, sécurité physique, résultat et réconciliation)
 reste hors périmètre et requiert un accord séparé.
 
+### Résultats de qualification 3A sur Qbo — 2026-12-27
+
+Commit qualifié : `6e3bbae`. Compilation Colcon sans erreur déclarée
+par l'opérateur. Journal transmis `qbo_interface_phase3a.log` :
+
+| Situation | Contrôles | Résultat natif |
+|---|---:|---|
+| Interface seule | 9/9 | MISSING, service non découvert, STATUS HTTP 503 |
+| Manager seul | 9/9 | IDLE 0/5, 5 STATUS HTTP 200 / STOPPED |
+| Manager arrêté | 9/9 | STALE (âge 24,391 s), service non découvert, STATUS HTTP 503 |
+| Manager relancé | 9/9 | IDLE 0/5, 5 STATUS HTTP 200 / STOPPED |
+
+Total : 36/36. Dix réponses natives STATUS réussies, sans profil actif
+ni suivi ; deux indisponibilités explicites. Origine manquante et nom
+hors liste refusés. Les quatre étapes constatent HTTP/WS accessibles,
+absence de données SBE et observation passive préservée. Les captures
+du navigateur confirment la consultation MINIMAL réussie (STOPPED,
+code 0), le manager IDLE, NAVIGATION désactivé et les diagnostics
+repliables. Les probes 1/2C de cette session et le graphe/contrôle de
+résidus de fin de session ne figurent pas dans le journal 3A fourni ;
+aucun score ou contrôle final supplémentaire n'est revendiqué ici.
+Périmètre STATUS nominal qualifié ; aucune mutation testée.
+La phase 3B est distincte et reste soumise à accord sur le protocole.
+
 ## Tests automatisés hors robot
 
 Résultats 3A avant qualification Qbo : 68/68 tests Python, 16/16 JS,
 probes 1 (18/18), 2A (13/13), 2C absent (8/8) et 3A
 (absent, idle, stale, idle : 9/9 chacun) avec ROS simulé.
-Installation Python locale vérifiée ; Colcon et navigateur sur Qbo
-restent à qualifier.
+Installation Python locale vérifiée ; qualification Qbo 3A ensuite
+réalisée, voir résultats ci-dessus.
 
 ```bash
 cd ~/qbo_ws/src/qbo_interface

@@ -1015,3 +1015,74 @@ fixtures locales, pas en envoyant une commande physique sur Qbo.
 Il ne s'agit pas de tests DDS/ROS Humble réels ni de qualification
 matérielle. Compilation Colcon, graphe DDS, réponses du véritable
 manager et rendu navigateur restent à vérifier sur Qbo.
+
+
+## Clôture de la phase 3A — qualification sur Qbo (2026-12-27)
+
+Commit testé : `6e3bbae`. Compilation Colcon déclarée réussie.
+Source : journal opérateur `qbo_interface_phase3a.log` et trois
+captures du panneau Bringup Manager (09:55:54, 09:56:05, 09:56:25).
+
+- Absent 9/9 : MISSING, découverte false, busy false, STATUS MINIMAL
+  HTTP 503 (unavailable, success=false).
+- IDLE 9/9 : découverte true, busy false, âge diagnostic 0,391 s,
+  0/5 profils RUNNING, cinq NOT_TRACKED, NAVIGATION DISABLED.
+  Les cinq STATUS HTTP 200 répondent success=true, STOPPED (0),
+  active_nodes=[] et failed_nodes=[].
+- STALE 9/9 : diagnostic âgé de 24,391 s, compteurs null, inventaire
+  historique UNKNOWN, découverte false, STATUS MINIMAL HTTP 503.
+- Retour IDLE 9/9 : découverte true, âge 1,406 s, 0/5, les cinq
+  STATUS réussissent à nouveau (STOPPED, aucune entrée suivie).
+
+Total : 36/36 ; zéro profil démarré dans les observations. L'origine
+manquante et le profil inconnu sont rejetés dans chaque étape.
+L'interface demeure accessible HTTP/WS, lecture seule et sans données
+SBE ; les observations passives restent cohérentes. Les captures
+confirment une consultation navigateur réelle de MINIMAL datée
+09:56:12 (STOPPED code 0), le panneau de diagnostic repliable et
+l'état IDLE distinct de la réponse à la demande. NOT_TRACKED dans
+l'inventaire et STOPPED dans STATUS sont des observations natives
+différentes, non une incohérence. Le graphe détaillé, les sorties des
+probes 1/2C de cette session et le contrôle de résidus de fin ne sont
+pas joints au journal 3A ; ils ne sont pas déclarés comme contrôles
+nouvellement vérifiés. Les erreurs injectées hors robot ne deviennent
+pas des tests matériels. Phase 3A nominale qualifiée ; mutations
+toujours interdites.
+
+## Préparation de la phase 3B — proposition, non implémentée
+
+Le serveur ManageProfile du commit testé traite START/STOP/RESTART
+avec les protections existantes. Tous les profils autorisés sauf
+MINIMAL exigent MINIMAL, et le manager refuse STOP/RESTART d'un
+prérequis avec dépendants suivis. Une réponse de refus peut porter
+profile_state=ERROR alors qu'aucun nouveau profil n'est suivi :
+cette réponse ne doit pas écraser le diagnostic courant.
+
+Le manager traite les appels et son timer de diagnostic (2 s) dans
+son exécution ROS existante. ProfileProcess prévoit une grâce START
+de 0,5 s et une séquence de STOP avec attentes 12 + 3 + 2 s
+(SIGINT, SIGTERM, SIGKILL), plus surcoût. Le timeout STATUS de 3 s
+n'est donc pas adapté aux mutations. Les pauses de diagnostic
+pendant un traitement ne signifient pas nécessairement une panne.
+Une absence de réponse ne prouve pas l'absence d'exécution. En cas
+d'incertitude, aucun réessai ni libération immédiate du verrou de
+mutation ; consulter STATUS et diagnostics récents pour réconciliation,
+puis déblocage explicite selon le protocole à valider.
+
+Proposition : un seul pont asynchrone et une seule admission globale
+pour les appels ManageProfile, une route HTTP dédiée aux mutations,
+actions et profils strictement autorisés (NAVIGATION exclu),
+target_nodes=[] imposé. Contrôle d'accès explicite (secret opérateur
+hors dépôt et transport local/tunnel SSH), mode commandes verrouillé
+par défaut, confirmation et expiration de l'autorisation, vérification
+serveur de la fraîcheur des observations et de l'absence apparente
+du SBE, absence de réessai automatique. La découverte ROS ne peut
+pas constituer une preuve d'exclusivité ; protocole opérateur SBE
+arrêté et aucun autre émetteur de commandes. Les décisions de
+dépendance, refus et supervision restent au manager. Aucune
+modification du manager ni du SBE. Première étape tests non mutateurs
+et simulés ; qualification physique ultérieure avec robot sécurisé,
+accord opérateur et profils explicitement sélectionnés.
+
+Cette proposition n'est pas une autorisation d'implémenter ou d'activer
+les mutations ; détails à retenir avec l'opérateur avant 3B.
