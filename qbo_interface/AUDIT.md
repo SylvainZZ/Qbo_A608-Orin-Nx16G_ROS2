@@ -791,3 +791,122 @@ les dépendances et la supervision du manager.
   ne constituent pas une qualification matérielle des défauts.
   Les journaux attendus sont ceux du README, dont STATUS opérateur
   et absence de processus résiduels.
+
+### Qualification réelle 2C — journal du 2026-12-27
+
+Référence `5f70bae` ; compilation sans erreur rapportée. Analyse du
+fichier `qbo_interface_phase2c.log` transmis par l'opérateur. Le manager
+et MINIMAL étaient déjà démarrés avant la première étape, raccourci
+explicitement signalé. Les nouvelles captures mentionnées ne sont
+pas disponibles dans la pièce jointe reçue pour cet essai ; pas de
+qualification visuelle supplémentaire revendiquée.
+
+| Test lancé | Score enregistré | Interprétation |
+|---|---:|---|
+| absent | 5/8 | précondition non respectée (MINIMAL RUNNING) |
+| idle (premier essai) | 4/8 | précondition non respectée (MINIMAL RUNNING, profil co-reçu) |
+| minimal | non enregistré | état ACTIF et MINIMAL RUNNING effectivement observés dans les deux essais précédents |
+| idle --after-stop | 9/9 | STOP, retour IDLE, télémétrie effacée, historique conservé |
+| stale | 8/8 | manager périmé, états de profil inconnus |
+| idle (après relance) | 8/8 | retour IDLE sans ancien RUNNING réutilisé |
+
+Les échecs initiaux ne révèlent pas une anomalie du Dashboard : le
+probe compare l'état demandé au réel, et refuse d'annoncer IDLE ou
+MISSING si MINIMAL est actif. Les quatre contrôles HTTP/WS sont
+réussis dans tous les essais. Aucun score de minimal exécuté ne
+peut être déduit de ces préconditions non respectées.
+
+Mesures confirmées :
+
+- ACTIF : compteur 1/5, MINIMAL RUNNING, PID 11126, alive true,
+  manager et MINIMAL dans le même lot 158 puis 935, âge 1,239 s.
+  Les quatre autres profils sont Non suivi, NAVIGATION DISABLED.
+  Le contrôle intégrité/absence d'éviction du premier probe est OK ;
+  les critères spécifiques MINIMAL (même lot, détail non périmé,
+  état natif RUNNING niveau 0) sont également observables dans ce log.
+  C'est une preuve d'observation nominale, pas un score de probe
+  minimal explicitement exécuté.
+- Après STOP : manager IDLE, compteur 0/5, âge 0,239 s,
+  lot 1362. MINIMAL non suivi malgré son ancien détail natif RUNNING
+  du lot 1334, périmé à 34,239 s. Les indicateurs et mesures batterie
+  et thermiques sont tous null ; le contrôle des sources MINIMAL
+  périmées, télémétrie invalidée et historique conservé est OK (9/9).
+  Ceci complète le contrôle de fin de phase 2B différé.
+- Manager arrêté : à 23,239 s son dernier diagnostic est STALE,
+  compteurs null, les six lignes d'inventaire historique UNKNOWN.
+  L'ancien détail MINIMAL a 71,239 s. HTTP/WS reste opérationnel.
+- Après relance : manager IDLE 0/5, âge 1,131 s, lot 1373,
+  NAVIGATION DISABLED. L'ancien MINIMAL (lot 1334, 87,239 s)
+  reste périmé, absent du suivi courant. Pas de nouvel état RUNNING
+  inventé. La continuité du compteur de lots est cohérente avec
+  l'interface restée en service ; chaque probe ouvre son propre
+  WebSocket, et ce log ne démontre pas à lui seul la continuité d'un
+  unique socket navigateur ni l'absence de résidus en fin d'essai.
+
+**Bilan :** transitions nominales et retour du manager qualifiés
+sur Qbo, sans SBE reçu. Clôture formelle de 2C à compléter par le
+démarrage seul à cache vide et les probes 1 et 2C absent sur ce
+code (18/18 et 8/8 attendus), ainsi que la vérification d'arrêt
+sans résidus si non effectuée. Si un résultat explicite minimal
+existe, récupérer son log ; inutile de multiplier un cycle matériel
+uniquement pour le score si l'observation nominale ci-dessus est
+acceptée. Les tests de défauts simulés restent hors qualification
+matérielle. Aucun changement de code apporté à cette documentation.
+
+## Phase 3 — proposition à valider avant implémentation
+
+Conserver le panneau technique 2C et le flux de diagnostics comme
+source de supervision. Le service existant
+`/qbo_bringup/manage_profile`, type `qbo_msgs/srv/ManageProfile`,
+attend `profile_name`, `action` (START, STOP, RESTART, STATUS)
+et `target_nodes` (liste vide pour le profil entier). Sa réponse
+contient `success`, `message`, `active_nodes`, `failed_nodes`
+et `profile_state`. Dans le manager actuel, active_nodes représente
+les profils suivis, pas des nodes ROS prouvés actifs. Toujours
+restituer les messages et états du manager, sans réinterpréter un
+succès de START comme disponibilité matérielle.
+
+Proposition progressive :
+- 3A : ajouter découverte du service, distinction disponibilité du
+  service / fraîcheur des diagnostics, et STATUS sur demande. Aucun
+  démarrage de profil ; tester absence, arrivée, départ, retour,
+  succès/refus et timeout de lecture. Les anciens diagnostics
+  ne servent pas à conclure que le service répond.
+- 3B : ajouter START/STOP/RESTART dans le panneau, exclusivement
+  sur les cinq profils autorisés, NAVIGATION non commandable côté
+  serveur. Les refus et dépendances restent du ressort du manager.
+  Les diagnostics ne sont jamais modifiés par une commande locale.
+- Choix d'API à approuver : POST HTTP structuré (action/profil,
+  target_nodes toujours vide côté serveur), WebSocket maintenu en
+  lecture seule, plutôt qu'ajouter un canal de commande au WS.
+  Écoute loopback et tunnel SSH inchangés. Pour les commandes,
+  contrôle explicite du mode maintenance, origine locale exacte,
+  JSON strict, authentification simple avec secret hors Git (pas de
+  secret dans URL, journaux ou stockage persistant du navigateur),
+  limite de taille et validation serveur. Désactivé par défaut ;
+  pas d'exposition LAN publique ou d'armement au boot. Le choix
+  et la gestion du secret restent à valider avant ouverture de commandes.
+- Un seul appel perturbateur à la fois pour l'ensemble des connexions ;
+  appels asynchrones via l'executor ROS existant sans bloquer aiohttp,
+  une réponse explicite et délai fini côté HTTP, pas de réessai
+  automatique. Un timeout de commande ne signifie pas un échec
+  d'exécution : état incertain, réconciliation avant de réautoriser
+  une mutation ; pas de déverrouillage prématuré, même si le
+  navigateur se déconnecte. Vérifier la disponibilité réelle et
+  la fraîcheur avant autoriser une mutation. Ne pas dupliquer
+  supervision, gestion de processus, verrou inter-manager ni
+  graphe de dépendances.
+- Coexistence SBE : phase 3 en maintenance sans SBE actif,
+  aucune décision autonome ; l'arbitrage manuel/autonome durable
+  sera défini avant exploitation simultanée, sans faire du Dashboard
+  un second SBE. Les services ROS existants ne sont pas modifiés.
+- Qualification hors robot des appels, refus, erreurs, délais,
+  doubles clics et requêtes simultanées ; puis sur Qbo STATUS sans
+  matériel, START/STOP/RESTART MINIMAL seulement après accord
+  et protocole physique validé (support, roues libres, tête dégagée,
+  opérateur présent), aucune activation de NAVIGATION, aucun
+  firmware ni coupure d'alimentation. Ne jamais provoquer de panne
+  physique pour simuler un refus. Systemd reste hors périmètre.
+
+La phase 3 est seulement préparée ; les modifications seront
+entreprises après clôture de la 2C et validation de l'opérateur.

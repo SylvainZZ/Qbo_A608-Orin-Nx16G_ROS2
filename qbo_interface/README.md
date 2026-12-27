@@ -7,8 +7,10 @@ phase 2B : panneaux de diagnostics repliables qualifiés en observation
 sur Qbo avec MINIMAL (8/8, code 0, le 2026-12-26 ; phase 1 : 18/18).
 Correction des annonces historiques qualifiée en observation sur Qbo
 le 2026-12-27 (probes 18/18 et 8/8, 13 annonces confirmées).
-Phase 2C : supervision passive du Bringup implémentée, qualification
-sur Qbo en attente. La version d'installation reste 0.2.0 ; suivre
+Phase 2C : supervision passive du Bringup observée sur Qbo le
+2026-12-27 (MINIMAL actif, STOP 9/9, manager périmé 8/8, retour IDLE
+8/8). Test interface seule/cache vide de 2C à compléter ; voir le
+bilan ci-dessous. La version d'installation reste 0.2.0 ; suivre
 le commit Git.
 
 La base est le commit `6aa3a66` de `main`, après intégration du Bringup.
@@ -468,6 +470,38 @@ les manipulations du terminal sont toujours explicites.
 Ne pas forcer une panne matérielle. Aucun système d'alimentation
 ou service systemd à modifier. Contrat et critères dans
 [AUDIT.md](AUDIT.md).
+
+### Résultats réels du 2026-12-27
+
+Sur `5f70bae`, compilation sans erreur rapportée. Le log fourni
+`qbo_interface_phase2c.log` commence avec le manager et MINIMAL
+déjà actifs ; les probes absent (5/8) et idle (4/8) ont donc refusé
+leurs préconditions, correctement. Le log confirme ACTIF, 1/5,
+MINIMAL RUNNING, NAVIGATION DISABLED et la cohérence du lot natif.
+Il ne comporte pas de résumé explicite du probe minimal.
+STOP : 9/9, perte du manager : 8/8 et retour IDLE : 8/8 ; les mesures
+matérielles sont nulles après STOP et le diagnostic individuel ancien
+reste historique. Voir [AUDIT.md](AUDIT.md).
+
+Pour compléter le démarrage sans manager : arrêter le manager IDLE,
+après STOP de tout profil, puis arrêter l'interface et la relancer seule
+(cache vide) dans le domaine habituel. Exécuter le probe 1 (18/18
+attendu) et `python3 scripts/probe_phase2c.py absent` (8/8 attendu).
+Il n'est pas nécessaire de faire un nouveau START matériel pour ce
+contrôle. Si le log minimal explicite existe séparément, le joindre ;
+l'observation déjà reçue ne doit pas être annoncée comme score de
+probe minimal. Les captures de cet essai n'ont pas été reçues lors
+de l'analyse du journal.
+
+## Phase 3 — Préparation du pilotage des profils
+
+Avant changement de code, compléter 2C et valider le périmètre et
+l'autorisation. Le service existant `/qbo_bringup/manage_profile`
+(`qbo_msgs/srv/ManageProfile`) reste l'unique point de pilotage.
+Proposition : étape 3A découverte du service et STATUS explicite,
+puis 3B START/STOP/RESTART autorisés et contrôlés, sans dépendance au SBE.
+Aucune exposition réseau ni activation automatique. Voir le plan de
+sécurité et les critères dans [AUDIT.md](AUDIT.md).
 
 ## Tests automatisés hors robot
 
