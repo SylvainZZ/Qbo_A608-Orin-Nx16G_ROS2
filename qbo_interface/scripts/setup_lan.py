@@ -56,8 +56,11 @@ def main():
                                      'keyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\n')
         openssl('x509', '-req', '-in', 'server.csr', '-CA', 'ca.crt', '-CAkey', 'ca.key',
                 '-CAcreateserial', '-out', 'server.crt', '-days', '365', '-sha256', '-extfile', 'ext.cnf')
-        for name in ('ca.key', 'ca.srl', 'server.csr', 'ext.cnf'):
+        for name in ('ca.key', 'server.csr', 'ext.cnf'):
             (temp / name).unlink()
+        # OpenSSL versions may use a random serial without creating a .srl.
+        # Only the optional serial file may be absent; CA key cleanup is mandatory.
+        (temp / 'ca.srl').unlink(missing_ok=True)
         (temp / 'config.json').write_text(json.dumps({'address': str(iface), 'salt': salt.hex(),
                                                       'password_hash': digest.hex()}) + '\n')
         os.rename(temp, target)

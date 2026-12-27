@@ -1211,3 +1211,17 @@ dérivation vérifiées, wheel installée. Les tests de temps limite,
 concurrence et récupération sont simulés ; aucun résultat Qbo
 réel attendu avant protocole opérateur. Systemd reste à valider
 après qualification manuelle.
+
+
+### Correctif de compatibilité OpenSSL — création LAN (2026-12-27)
+
+Retour Qbo : signature du certificat arrivée à l'étape de nettoyage,
+puis FileNotFoundError sur le fichier intermédiaire facultatif ca.srl.
+La configuration n'avait pas encore été publiée (renommage atomique
+après nettoyage) ; le bloc finally retire le répertoire temporaire.
+Le correctif tolère uniquement l'absence de ca.srl ; la suppression
+de la clé privée CA et des autres fichiers intermédiaires reste
+obligatoire. Test de régression avec openssl réel, sérial présent
+et absent simulés : deux variantes réussies, mot de passe, chaîne
+et SAN IP vérifiés, aucun fichier ca.key/ca.srl conservé.
+Reprendre setup_lan.py depuis src, sans recompiler le package.
