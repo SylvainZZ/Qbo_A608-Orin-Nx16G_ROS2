@@ -951,11 +951,28 @@ révoque toutes les sessions. Serveur indépendant des sessions. Les
 modifications UX/authentification seront qualifiées séparément et ne
 sont pas des prérequis du démarrage systemd.
 
-Prochaine étape : deux services systemd indépendants, manager initialement
-IDLE, interface HTTPS disponible même sans manager, SBE distinct.
-Consulter d'abord les unités réelles et
-[la documentation systemd du Bringup](../qbo_bringup/Systemd_setup.md).
-Aucune activation, fusion ou modification des unités dans ce commit.
+## Phase 4 — Démarrage systemd (candidat, 2026-12-27)
+
+Architecture validée par l'opérateur : deux services système autonomes
+sous qbo-v2, sans timer, sans SBE ni profil matériel automatique.
+Le manager démarre via qbo_startup.launch.py (IDLE 0/5) et l'interface
+via qbo_interface.launch.py (HTTPS direct, configuration privée
+inchangée). Le serveur reste accessible même si le manager est arrêté.
+[Unité web versionnée](systemd/qbo_interface.service) et
+[unité manager](../qbo_bringup/systemd/qbo_bringup.service).
+Sourçage explicite Humble/usb_cam/qbo_ws, domaine nominal 0, noninteractive,
+SIGINT et KillMode=mixed, restart après 10 s et journald. Le compte
+UID 1000 utilise PulseAudio natif ; maintien du gestionnaire utilisateur
+par linger et socket audio, sans imposer de session graphique.
+Le protocole d'installation, sauvegarde, qualification des cinq
+profils et arrêt ordonné, activation après accord, démarrage contrôlé,
+journaux et retour arrière est centralisé dans
+[Systemd_setup.md](../qbo_bringup/Systemd_setup.md). Ne pas créer de
+deuxième exemplaire des nodes via lancement manuel. Aucune activation
+réelle ou fusion dans ce commit, aucun code de contrôleur modifié.
+Vérification statique des deux unités et des commandes bash réussie ;
+qualification Jetson/systemd 249, audio sans session graphique et boot
+encore à réaliser.
 
 ## Tests automatisés hors robot
 
