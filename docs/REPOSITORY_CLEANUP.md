@@ -73,12 +73,57 @@ Aucune compilation ou relance matérielle n'est justifiée par ce lot.
 le commit de nettoyage par un revert ciblé après revue ; les caches
 peuvent aussi être régénérés par Python.
 
+## Validation du lot 1
+
+Retour opérateur : Qbo est sur `8613a33`, aucun fichier `.pyc` n'est
+suivi et les deux services systemd sont actifs. Aucun rebuild ou
+redémarrage nécessaire pour le lot 1.
+
+## Lot 2 — journaux générés et ancienne implémentation Whisper
+
+Périmètre exact du retrait Git :
+
+- `qbo_driver/logs/11_06_2025.csv` (9 780 014 octets) :
+  résultat historique généré, à copier hors dépôt avant intégration locale.
+- `qbo_driver/logs/static_info.csv` (0 octet sur Git) :
+  fichier de sortie de DiagnosticLogger, à copier également si présent
+  localement afin de préserver une éventuelle mesure.
+- `qbo_driver/qbo_driver/listen_whisper_old.py` :
+  ancienne implémentation non désignée par les entry points ; le node
+  `qbo_listen` utilise `qbo_driver.listen_whisper:main`.
+  La recherche de références lors de l'audit n'a relevé aucun appel à
+  l'ancienne implémentation. Le launch audio nominal et les tests restent
+  inchangés.
+
+Le logger conserve son chemin de sortie `qbo_driver/logs/` et crée
+lui-même le répertoire si nécessaire. Les CSV restent ignorés par la
+règle du lot 1 ; ils peuvent être régénérés localement sans être suivis.
+Aucune modification de `setup.py`, des contrôleurs, des interfaces ou
+des services. Les autres anciens moteurs audio, profils et outils de
+qualification restent hors de ce lot.
+
+Avant le fast-forward sur Qbo : vérifier la branche et les modifications
+des fichiers concernés, copier les deux CSV hors dépôt dans un répertoire
+privé et vérifier les copies avec `cmp`. Si l'un des fichiers a été
+modifié localement ou est utilisé par le logger, ne pas forcer sa
+restauration ni la mise à jour ; examiner l'état avec l'opérateur.
+Les trois fichiers Git sont récupérables au commit `8613a33` ou par
+revert du commit de retrait. Le retrait du journal du commit courant
+ne supprime pas ses versions historiques.
+
+Après intégration : vérifier que les trois chemins ne sont plus suivis,
+que les deux services restent actifs, et que les autres modifications
+locales sont préservées. Aucun rebuild immédiat requis pour le
+fonctionnement en cours. Les résidus éventuels de l'ancien module
+dans l'installation seront examinés lors de la qualification finale,
+sans nettoyage global du workspace.
+
 ## Suite du chantier
 
 | Lot | Périmètre | État |
 | --- | --- | --- |
-| 1 | Documentation, caches Python, exclusions Git | En cours ; validation sur Qbo à consigner |
-| 2 | CSV générés et expérimentations obsolètes confirmées | À valider par fichier |
+| 1 | Documentation, caches Python, exclusions Git | Validé sur Qbo (8613a33) |
+| 2 | Deux CSV générés et ancienne implémentation Whisper | Retrait Git ; archive locale et confirmation Qbo à consigner |
 | 3 | Configurations personnelles et ancien jeton révoqué | À traiter sans divulguer de valeur |
 | 4 | Consolidation des documents historiques et outils de qualification | À examiner ; conserver les tests |
 | 5 | Résidus locaux validés par l'opérateur | Inventaire établi ; suppression séparée |
