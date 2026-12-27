@@ -18,3 +18,22 @@ __pycache__/
 # Private face datasets (prevention only; tracked files require migration)
 faces/
 qbo_private/
+
+# Caches Python et outils de test
+*.pyo
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+
+# Fichiers temporaires des editeurs
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Journaux generes et resultats locaux d'audit
+/qbo_driver/logs/*.csv
+/.audit-local/
