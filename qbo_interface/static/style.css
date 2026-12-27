@@ -681,3 +681,21 @@ header {
 .status-query-controls button { background: #2563eb; cursor: pointer; }
 .status-query-controls button:disabled { background: #334155; opacity: .65; cursor: not-allowed; }
 #statusQueryResult { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Phase 3B.1 — compact access authorization, not robot readiness. */
+.maintenance-panel .stat-row { padding-top: 0; }
+.maintenance-panel .status-query-controls { flex-wrap: wrap; }
+.maintenance-panel input {
+    flex: 1 1 145px;
+    min-width: 0;
+    padding: 8px 10px;
+    color: #e2e8f0;
+    background: #334155;
+    border: 1px solid #475569;
+    border-radius: 5px;
+    font: inherit;
+}
+.maintenance-panel button:disabled, .maintenance-panel input:disabled {
+    opacity: .5;
+    cursor: not-allowed;
+}

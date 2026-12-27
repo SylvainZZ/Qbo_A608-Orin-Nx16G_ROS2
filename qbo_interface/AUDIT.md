@@ -1086,3 +1086,58 @@ accord opérateur et profils explicitement sélectionnés.
 
 Cette proposition n'est pas une autorisation d'implémenter ou d'activer
 les mutations ; détails à retenir avec l'opérateur avant 3B.
+
+
+## Phase 3B.1 — Autorisation maintenance (2026-12-27)
+
+Accord opérateur obtenu pour commencer la sécurisation. Périmètre
+strict : aucun START/STOP/RESTART transmis, aucune modification du
+service, de qbo_bringup, du SBE ou du système. La phase 3A est
+préservée. Le commit de base est `19e8673`.
+
+### Décisions
+
+- `maintenance.py` : état d'autorisation indépendant de ROS, possédé
+  exclusivement par la boucle aiohttp. Secret opérateur aléatoire
+  256 bits dans fichier privé du compte Linux, strictement vérifié,
+  chargé au démarrage sous forme de condensat SHA-256. Ni secret
+  par défaut ni création automatique ; échec fermé. Aucun changement
+  de version du package, aucune dépendance Python externe ajoutée.
+- Lease unique de 300 s, jeton aléatoire 256 bits envoyé uniquement
+  dans réponse authentifiée, conservé côté serveur sous forme de
+  condensat. Horloge monotone, comparaison à temps constant,
+  cooldown global 2 s suite à une clé refusée, pas de réessai ni
+  renouvellement automatique. Rotation à nouvelle authentification,
+  révocation explicite et à l'arrêt, contrôle de l'expiration à
+  chaque accès. Pas de cookies ni token dans URL, WS ou snapshots.
+  Pas de persistance navigateur volontaire ; perte du jeton lors
+  d'une erreur réseau/reload n'est pas une révocation confirmée
+  côté serveur, expiration bornée et rotation possible.
+- HTTP local via tunnel SSH, POST Origin exact, taille/JSON strict,
+  no-store sur réponses d'autorisation. Inspiration bonnes pratiques
+  OWASP Session Management Cheat Sheet (expiration côté serveur,
+  révocation et non-mise en cache). Ce n'est pas un audit de sécurité
+  complet ; clients locaux, code même origine et accès direct ROS
+  restent à considérer. Aucune autorisation réseau externe ni
+  protection matérielle apportée par le secret seul.
+- Panneau compact sous STATUS : clé masquée, déverrouiller/verrouiller,
+  état et compte à rebours serveur (poll 2 s). Les commandes
+  anciennes restent bloquées, aucun nouveau dispatch. L'autorisation
+  est volontairement indépendante du manager/SBE dans cette étape ;
+  en 3B.2 l'admission de mutations sera une vérification serveur
+  supplémentaire, non déduite du badge. Le mode lecture seule est
+  inchangé. Pas de modification des interfaces ROS.
+
+### Vérifications hors robot
+
+83 tests Python réussis (15 nouveaux), 20 tests JS réussis
+(4 nouveaux). Probes avec vrai aiohttp / environnement ROS simulé :
+phase 1 18/18, 2C absent 8/8, 3A absent 9/9, 3B.1 unconfigured
+13/13, configured 22/22. Vérification du refus de clé, origine,
+corps invalides, taille, cooldown, rotation, token expiré (horloge
+simulée), révocation, absence de dispatch même authentifié et
+non-régression WS. Installation wheel locale et assets vérifiés.
+Aucune qualification réelle Colcon, ROS ou navigateur revendiquée.
+Protocole sans aucun profil démarré dans README ; expiration
+réelle et arrêt propre à vérifier. Les secrets ne font jamais partie
+des sorties des probes. Suite 3B.2 seulement après validation.

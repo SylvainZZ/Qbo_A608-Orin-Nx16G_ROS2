@@ -78,7 +78,7 @@ function connect() {
 // Even if a disabled button is re-enabled in browser developer tools,
 // the migrated frontend never sends a physical or behavioral command.
 function sendIntent() {
-    document.getElementById('statusMsg').textContent = 'Phase 3A : commandes désactivées';
+    document.getElementById('statusMsg').textContent = 'Phase 3B.1 : commandes désactivées';
 }
 function sendCustomSpeech() { sendIntent(); }
 function sendCustomGreet() { sendIntent(); }

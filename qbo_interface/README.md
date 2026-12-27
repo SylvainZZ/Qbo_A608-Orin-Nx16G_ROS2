@@ -12,6 +12,8 @@ MINIMAL RUNNING observé, STOP 9/9, manager périmé 8/8, retour IDLE
 8/8, interface seule/cache vide 18/18 et 8/8 (accord opérateur).
 Phase 3A : découverte du service ManageProfile et STATUS explicite
 qualifiés sur Qbo le 2026-12-27 (36/36, commit testé `6e3bbae`).
+Phase 3B.1 : autorisation temporaire de maintenance implémentée,
+aucune commande de profil disponible ; qualification Qbo en attente.
 La version d'installation reste 0.2.0 ; suivre le commit Git.
 
 La base est le commit `6aa3a66` de `main`, après intégration du Bringup.
@@ -629,6 +631,121 @@ résidus de fin de session ne figurent pas dans le journal 3A fourni ;
 aucun score ou contrôle final supplémentaire n'est revendiqué ici.
 Périmètre STATUS nominal qualifié ; aucune mutation testée.
 La phase 3B est distincte et reste soumise à accord sur le protocole.
+
+## Phase 3B.1 — Autorisation temporaire de maintenance
+
+Suite à l'accord opérateur : authentification locale uniquement,
+avant toute implémentation de START/STOP/RESTART. L'interface reste
+en lecture seule (y compris `read_only=true` dans les snapshots,
+WebSocket non mutateur, STATUS libre). Nouvelles routes :
+
+| Route | Fonction |
+|---|---|
+| GET /api/maintenance/status | État non secret (autorisé pour ce jeton, session active, durée restante) |
+| POST /api/maintenance/unlock | JSON strict `{"key":"…"}`, délivre un jeton temporaire |
+| POST /api/maintenance/lock | JSON vide `{}`, révoque le jeton Bearer actif |
+
+Les POST exigent Origin exact, JSON, un corps borné à 1 Kio et des
+clés uniques. Le secret généré est 256 bits (64 caractères hex);
+stockage dans `~/.config/qbo_interface/maintenance.key` de
+l'utilisateur qui exécute le node, hors dépôt. Le serveur lit une fois
+au démarrage un fichier régulier, propriétaire UID courant, sans
+permissions groupe/autres ni lien symbolique final. Absent/invalide :
+pas d'autorisation, serveur disponible. Rotation de la clé : arrêt,
+remplacement volontaire du fichier privé, relance. Aucun secret par
+paramètre ROS, URL, log, cookie ou snapshot ; uniquement la réponse
+de succès au POST et l'en-tête Authorization: Bearer pour le jeton.
+Le serveur conserve les condensats, compare en temps constant et
+limite les essais erronés (2 s globales). Une seule autorisation à
+la fois, expiration absolue côté serveur de 300 s (monotone),
+non renouvelée par la consultation. Une nouvelle authentification
+révoque le précédent jeton ; verrouillage explicite et arrêt serveur
+révoquent aussi. Rechargement de page, perte de réseau ou échec de
+verrouillage local n'assurent pas la révocation serveur : le jeton
+est oublié localement et expire au plus tard au délai prévu ; une
+nouvelle authentification peut révoquer l'ancien. Le navigateur
+ne conserve pas volontairement le jeton en stockage persistant.
+Les réponses sensibles HTTP sont `Cache-Control: no-store`.
+
+Le badge « Autorisé » signifie uniquement authentification valable,
+pas autorisation de mouvement ni disponibilité d'un profil. En 3B.1,
+l'autorisation est testable sans manager ni SBE ; aucune route de
+commande n'existe même authentifié. En 3B.2, il faudra encore vérifier
+côté serveur l'état ROS, la fraîcheur, le SBE, la confirmation,
+l'admission unique, la réconciliation des délais et l'autorisation
+à l'instant de l'envoi. La clé ne protège pas les autres clients ROS
+du domaine. Accès loopback et tunnel SSH inchangés ; aucune ouverture
+LAN ou publique. Pas d'activation systemd.
+
+### Test manuel 3B.1 — interface seule, domaine habituel
+
+Arrêter proprement les profils éventuels, le manager, le SBE et
+l'interface. Récupérer et compiler classiquement qbo_interface.
+Si le fichier privé n'existe pas encore, lancer l'interface seule sans
+clé pour vérifier la fermeture par défaut et la non-régression :
+
+```bash
+cd ~/qbo_ws/src/qbo_interface
+python3 scripts/probe_phase1.py
+python3 scripts/probe_phase2c.py absent
+python3 scripts/probe_phase3a.py absent
+python3 scripts/probe_phase3b1.py unconfigured 2>&1 | tee /tmp/qbo_interface_phase3b1.log
+echo "Code retour : ${PIPESTATUS[0]}"
+```
+
+Attendu : 18/18, 8/8, 9/9, 13/13. Badge Non configuré.
+Arrêter l'interface avec Ctrl+C. Générer une fois, sur Qbo en tant
+que qbo-v2, sans écraser un fichier existant :
+
+```bash
+install -d -m 700 ~/.config/qbo_interface
+python3 - <<'PY'
+import os
+import secrets
+from pathlib import Path
+p = Path.home() / '.config/qbo_interface/maintenance.key'
+fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+with os.fdopen(fd, 'w') as f:
+    f.write(secrets.token_hex(32) + '\n')
+PY
+stat -c '%a %U %n' ~/.config/qbo_interface/maintenance.key
+```
+
+Attendu : mode 600, propriétaire qbo-v2. Si le fichier existe,
+ne pas l'écraser ; le conserver et vérifier ses permissions.
+Ne pas transmettre la clé ou le jeton dans un log, GitHub ou chat.
+Relancer l'interface seule dans le même environnement ROS,
+actualiser le navigateur via le tunnel SSH ; badge Verrouillé.
+Avant déverrouillage navigateur :
+
+```bash
+cd ~/qbo_ws/src/qbo_interface
+python3 scripts/probe_phase3b1.py configured 2>&1 | tee -a /tmp/qbo_interface_phase3b1.log
+echo "Code retour : ${PIPESTATUS[0]}"
+```
+
+Attendu : 22/22. Le probe lit la clé locale sans l'afficher,
+vérifie refus, cooldown, autorisation, rotation, révocation, accès
+anonyme et absence de route de mutation, termine verrouillé.
+Aucun champ action/profile ni commande ROS envoyé. Dans le
+navigateur, consulter la clé uniquement dans ton terminal privé
+(`cat ~/.config/qbo_interface/maintenance.key`), la saisir,
+cliquer Déverrouiller, vérifier le compte à rebours. Cliquer
+Verrouiller et vérifier l'état. Pour qualifier l'expiration réelle,
+déverrouiller de nouveau et attendre 300 s sans nouvelle
+authentification ; badge Verrouillé, nouvelles consultations
+toujours disponibles. Ne rien démarrer, ne pas transmettre de capture
+du secret. Arrêt Ctrl+C, contrôle du node et du port 8080.
+Au besoin retour en lecture seule non configurée : arrêter
+l'interface, déplacer le fichier privé en lieu sûr et relancer.
+La phase 3B.2 requiert validation séparée.
+
+Résultats hors robot avant qualification : 83/83 Python (15 nouveaux),
+20/20 JS (4 nouveaux), probes 1 18/18, 2C absent 8/8, 3A absent 9/9,
+3B.1 non configuré 13/13 et configuré 22/22 dans un vrai serveur
+HTTP/WS avec ROS simulé. Expiration vérifiée avec horloge de test ;
+installation wheel vérifiée. Aucune validation ROS/Colcon ou
+navigateur réel à ce stade.
 
 ## Tests automatisés hors robot
 

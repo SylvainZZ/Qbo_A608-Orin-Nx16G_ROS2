@@ -8,6 +8,7 @@ from pathlib import Path
 
 from aiohttp import web, WSMsgType, WSCloseCode
 
+from .maintenance import MaintenanceAuthorization
 from .profile_status import HTTP_TIMEOUT_S, status_error, valid_profile
 
 
@@ -29,9 +30,11 @@ async def local_only(request, handler):
 class DashboardWeb:
     """Owns the snapshots and sockets exclusively on the asyncio loop."""
 
-    def __init__(self, static_dir: Path, initial_state: dict, profile_status=None):
+    def __init__(self, static_dir: Path, initial_state: dict, profile_status=None,
+                 maintenance=None):
         self.static_dir = Path(static_dir).resolve()
         self.profile_status = profile_status
+        self.maintenance = maintenance if maintenance is not None else MaintenanceAuthorization()
         self.latest = None
         self.set_snapshot(initial_state)
         self.clients = set()
@@ -40,6 +43,9 @@ class DashboardWeb:
         self.app.router.add_get('/', self.index)
         self.app.router.add_get('/ws', self.websocket)
         self.app.router.add_post('/api/profiles/status', self.status)
+        self.app.router.add_get('/api/maintenance/status', self.maintenance_status, allow_head=False)
+        self.app.router.add_post('/api/maintenance/unlock', self.maintenance_unlock)
+        self.app.router.add_post('/api/maintenance/lock', self.maintenance_lock)
         self.app.router.add_static('/static', self.static_dir)
         self.app.on_startup.append(self.start)
         self.app.on_shutdown.append(self.shutdown)
@@ -93,6 +99,60 @@ class DashboardWeb:
             return error(504, 'timeout', 'Délai HTTP STATUS dépassé.', profile)
         return web.json_response(result, status=code, headers={'Cache-Control': 'no-store'})
 
+    @staticmethod
+    def maintenance_reply(data, code=200):
+        return web.json_response(data, status=code, headers={'Cache-Control': 'no-store'})
+
+    @staticmethod
+    def bearer(request):
+        # Never accept a token in the URL, cookies or request body.
+        headers = request.headers.getall('Authorization', [])
+        if len(headers) != 1 or not headers[0].startswith('Bearer '):
+            return None
+        return headers[0][7:]
+
+    async def maintenance_status(self, request):
+        return self.maintenance_reply(self.maintenance.status(self.bearer(request)))
+
+    async def maintenance_payload(self, request):
+        if request.headers.getall('Origin', []) != [f'http://{request.host}']:
+            raise web.HTTPForbidden(text='Origine exacte requise.', headers={'Cache-Control': 'no-store'})
+        if request.content_type != 'application/json':
+            raise web.HTTPUnsupportedMediaType(headers={'Cache-Control': 'no-store'})
+
+        def unique_keys(pairs):
+            obj = {}
+            for key, value in pairs:
+                if key in obj:
+                    raise ValueError('Duplicate JSON key')
+                obj[key] = value
+            return obj
+
+        try:
+            return json.loads((await request.read()).decode('utf-8'), object_pairs_hook=unique_keys)
+        except (ValueError, UnicodeError, RecursionError):
+            raise web.HTTPBadRequest(text='JSON invalide.', headers={'Cache-Control': 'no-store'})
+
+    async def maintenance_unlock(self, request):
+        payload = await self.maintenance_payload(request)
+        if type(payload) is not dict or set(payload) != {'key'} or type(payload['key']) is not str:
+            return self.maintenance_reply({'outcome': 'invalid'}, 400)
+        code, outcome, token = self.maintenance.unlock(payload['key'])
+        # The token is returned only to this successful HTTP request,
+        # never in a snapshot, URL, log or cookie.
+        data = {'outcome': outcome, **self.maintenance.status(token)}
+        if token is not None:
+            data['token'] = token
+        return self.maintenance_reply(data, code)
+
+    async def maintenance_lock(self, request):
+        payload = await self.maintenance_payload(request)
+        if type(payload) is not dict or payload:
+            return self.maintenance_reply({'outcome': 'invalid'}, 400)
+        if not self.maintenance.lock(self.bearer(request)):
+            return self.maintenance_reply({'outcome': 'unauthorized'}, 401)
+        return self.maintenance_reply({'outcome': 'locked', **self.maintenance.status()})
+
     async def websocket(self, request):
         ws = web.WebSocketResponse(heartbeat=20.0, max_msg_size=4096)
         await ws.prepare(request)
@@ -136,6 +196,7 @@ class DashboardWeb:
         self.task = asyncio.create_task(self.broadcast())
 
     async def shutdown(self, app):
+        self.maintenance.clear()
         if self.task is not None:
             self.task.cancel()
             with suppress(asyncio.CancelledError):

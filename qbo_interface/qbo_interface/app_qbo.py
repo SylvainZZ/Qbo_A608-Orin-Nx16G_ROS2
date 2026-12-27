@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Qbo interface: passive ROS 2 collector and independent web server.
 
-Phase 3A: read-only, with explicit ManageProfile STATUS consultation.
+Phase 3B.1: read-only, temporary maintenance authorization (no commands).
 """
 
 import asyncio
@@ -26,6 +26,7 @@ from qbo_msgs.msg import WorldState, SocialEvent, BehaviorIntent, DecisionTrace
 from qbo_msgs.srv import ManageProfile
 
 from .diagnostics import DiagnosticCache
+from .maintenance import MaintenanceAuthorization, read_key_digest
 from .profile_status import ProfileStatusBridge, SERVICE_NAME
 from .web_server import DashboardWeb
 
@@ -352,7 +353,8 @@ async def serve(node, executor, static_dir):
     if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
         raise ValueError("port must be an integer from 1 to 65535")
 
-    dashboard = DashboardWeb(static_dir, node._get_full_state(), node.profile_status)
+    maintenance = MaintenanceAuthorization(read_key_digest())
+    dashboard = DashboardWeb(static_dir, node._get_full_state(), node.profile_status, maintenance)
     node.snapshot_sink = lambda snapshot: loop.call_soon_threadsafe(
         dashboard.set_snapshot, snapshot
     )
@@ -376,11 +378,12 @@ async def serve(node, executor, static_dir):
         for sig in signals:
             loop.add_signal_handler(sig, stop.set)
         await runner.setup()
-        # No authentication yet: local access through SSH only.
+        # Keep transport loopback-only: access via the existing SSH tunnel.
         site = web.TCPSite(runner, '127.0.0.1', port)
         await site.start()
         node.get_logger().info(
             f'Qbo interface read-only: http://127.0.0.1:{port}'
+            f' (maintenance key: {"configured" if maintenance.configured else "unavailable"})'
         )
         thread = threading.Thread(target=spin_ros, name='qbo-interface-ros')
         thread.start()

@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Qbo Interface</title>
-    <link rel="stylesheet" href="/static/style.css?v=7">
+    <link rel="stylesheet" href="/static/style.css?v=8">
 </head>
 <body>
     <div class="container">
@@ -15,7 +15,7 @@
             </div>
         </header>
 
-        <p class="phase-banner" role="status">Phase 3A — Lecture seule. Supervision et consultation STATUS ; commandes désactivées.
+        <p class="phase-banner" role="status">Phase 3B.1 — Lecture seule. Supervision, STATUS et accès maintenance ; commandes désactivées.
             Accès local par tunnel SSH.</p>
 
         <!-- Navigation par onglets -->
@@ -116,6 +116,20 @@
                                 <button id="statusQueryButton" disabled onclick="requestProfileStatus()">Interroger</button>
                             </div>
                             <p id="statusQueryResult" class="diag-meta" role="status">Aucune consultation effectuée.</p>
+                        </div>
+                        <div class="status-query maintenance-panel">
+                            <div class="stat-row">
+                                <label for="maintenanceKey" class="stat-label">Accès maintenance</label>
+                                <span id="maintenanceBadge" class="diag-pill diag-missing">Verrouillé</span>
+                            </div>
+                            <div class="status-query-controls">
+                                <input id="maintenanceKey" type="password" maxlength="64" autocomplete="off"
+                                       spellcheck="false" aria-label="Clé opérateur" placeholder="Clé opérateur" disabled>
+                                <button id="maintenanceUnlock" type="button" disabled>Déverrouiller</button>
+                                <button id="maintenanceLock" type="button" disabled>Verrouiller</button>
+                            </div>
+                            <p id="maintenanceNotice" class="diag-meta" role="status">En attente du serveur…</p>
+                            <p class="diag-meta">Phase 3B.1 : autorisation uniquement. START, STOP et RESTART restent bloqués.</p>
                         </div>
                         <details class="diag-family bringup-raw">
                             <summary><span class="diag-title">DIAGNOSTICS NATIFS (historique inclus)</span></summary>
@@ -275,7 +289,7 @@
         <!-- ============================================ -->
         <div id="tab-actions" class="tab-content">
             <div class="actions-container">
-                <p class="phase-banner">Commandes bloquées par le serveur pendant la phase 3A.</p>
+                <p class="phase-banner">Commandes bloquées par le serveur pendant la phase 3B.1.</p>
                 
                 <!-- Tracking Actions -->
                 <div class="action-category">
@@ -490,6 +504,7 @@
 
     <script src="/static/diagnostic_panels.js?v=7"></script>
     <script src="/static/bringup_panel.js?v=7"></script>
-    <script src="/static/dashboard.js?v=7"></script>
+    <script src="/static/dashboard.js?v=8"></script>
+    <script src="/static/maintenance.js?v=8"></script>
 </body>
 </html>
