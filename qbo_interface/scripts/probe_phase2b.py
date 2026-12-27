@@ -92,6 +92,10 @@ async def run(base=BASE):
             for entry in sorted(entries, key=lambda e: (e['hardware_id'], e['name'])):
                 print(f"  {entry['hardware_id'] or '(no hardware_id)'} | {entry['name']} | "
                       f"{entry['state']} (native={entry['level']}, age={entry['age_s']:.1f}s)")
+                if not entry['hardware_id']:
+                    # Evidence for classifying initial announcements in the UI.
+                    # Never infer the message from a matching name alone.
+                    print(f"    message={entry['message']!r}, values={len(entry['values'])}")
             print(f"BATTERY: {data.get('battery')}")
             print(f"THERMAL: {data.get('thermal')}")
     print(f'SUMMARY: {sum(checks)}/{len(checks)} checks passed', flush=True)

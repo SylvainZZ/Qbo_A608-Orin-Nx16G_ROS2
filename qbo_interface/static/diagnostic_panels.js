@@ -46,6 +46,28 @@ function diagnosticTaskMatches(name, task) {
     return name === task || name.endsWith(': ' + task);
 }
 
+// diagnostic_updater publishes "Node starting up" before the regular task
+// status. Archive only expired, empty-ID, OK startup notices with no values,
+// corroborated by exactly one newer named hardware identity. Never merge
+// cache entries or classify ordinary missing-ID diagnostics as startup notices.
+function historicalStartupEntries(entries) {
+    const byName = new Map();
+    for (const entry of entries) {
+        if (!entry.hardware_id || !entry.name) continue;
+        if (!byName.has(entry.name)) byName.set(entry.name, []);
+        byName.get(entry.name).push(entry);
+    }
+    return new Set(entries.filter(entry => {
+        if (entry.hardware_id !== '' || !entry.name || entry.expired !== true ||
+            entry.state !== 'STALE' || entry.level !== 0 ||
+            entry.message !== 'Node starting up' ||
+            !Array.isArray(entry.values) || entry.values.length !== 0) return false;
+        const matches = byName.get(entry.name) || [];
+        return matches.length === 1 && Number.isFinite(entry.age_s) &&
+            Number.isFinite(matches[0].age_s) && matches[0].age_s < entry.age_s;
+    }));
+}
+
 function buildDiagnosticGroups(entries) {
     const groups = diagnosticCatalogue.map(family => ({
         id: family.id,
@@ -57,7 +79,9 @@ function buildDiagnosticGroups(entries) {
     const rowsById = new Map(groups.flatMap(family => family.controllers.map(row => [row.id, row])));
     const other = {id: 'other', title: 'AUTRES DIAGNOSTICS', controllers: []};
     const unknownById = new Map();
+    const archived = historicalStartupEntries(entries);
     for (const entry of entries) {
+        if (archived.has(entry)) continue;
         // Listen's hardware_id is its configured PulseAudio source pattern.
         // Match its exact native task name, not a guessed audio device ID.
         const row = entry.name === 'qbo_listen'
@@ -80,6 +104,15 @@ function buildDiagnosticGroups(entries) {
         unknown.entries.push(entry);
     }
     if (other.controllers.length) groups.push(other);
+    if (archived.size) {
+        groups.push({
+            id: 'startup-history', title: 'ANNONCES DE DÉMARRAGE (HISTORIQUE)',
+            controllers: [{
+                id: 'startup-notices', title: 'Sans hardware_id — annonces initiales',
+                expected: [], entries: [...archived], missing: [], historical: true,
+            }],
+        });
+    }
 
     for (const family of groups) {
         for (const row of family.controllers) {
@@ -103,7 +136,12 @@ function diagnosticBadges(rows) {
     // All observed levels stay visible. Do not recalculate a health score,
     // modify a producer level or infer that a profile/controller is stopped.
     const counts = new Map();
+    let historical = 0;
     for (const row of rows) {
+        if (row.historical) {
+            historical += row.entries.length;
+            continue;
+        }
         for (const entry of row.entries) {
             const state = diagnosticState(entry);
             counts.set(state, (counts.get(state) || 0) + 1);
@@ -114,7 +152,8 @@ function diagnosticBadges(rows) {
         const count = counts.get(state);
         if (!count) return [];
         return [`<span class="diag-pill diag-${cls}">${label}${count > 1 ? ' ×' + count : ''}</span>`];
-    }).join('');
+    }).join('') + (historical
+        ? `<span class="diag-pill diag-missing">Historique ×${historical}</span>` : '');
 }
 
 function diagnosticDetails(row) {
@@ -148,7 +187,10 @@ function diagnosticDetails(row) {
             <span class="diag-pill diag-missing">Non reçu</span>
         </div>
     </section>`);
-    return [...received, ...missing].join('');
+    const note = row.historical
+        ? '<p class="diag-meta">Annonces initiales périmées, avec diagnostic identifié plus récent. Données natives conservées ci-dessous.</p>'
+        : '';
+    return note + [...received, ...missing].join('');
 }
 
 const diagnosticViews = new Map();
@@ -196,7 +238,7 @@ function updateDiagnosticPanels(diagnostics) {
 
     for (const family of groups) {
         if (!diagnosticViews.has(family.id)) {
-            const view = makeDiagnosticDisclosure(family.title, 'diag-family', true);
+            const view = makeDiagnosticDisclosure(family.title, 'diag-family', family.id !== 'startup-history');
             view.rows = new Map();
             view.details.dataset.family = family.id;
             root.append(view.details);

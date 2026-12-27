@@ -223,3 +223,61 @@ test('disconnect marks diagnostics historical and reconnect refresh preserves di
     assert.equal(f.elements.diagnosticPanels.children[0], family);
     assert.equal(row.open, true);
 });
+
+test('only corroborated expired startup notices are separated from live diagnostics', () => {
+    const {elements, context} = fixture();
+    const old = diagnostic('', 'base_ctrl: Base Status', 'STALE', {
+        level:0, message:'Node starting up', expired:true, age_s:50
+    });
+    const identified = diagnostic('Qboard_1', old.name, 'ERROR');
+    const entries = [old, identified];
+    const groups = context.buildDiagnosticGroups(entries);
+    const history = groups.find(g => g.id === 'startup-history');
+    assert.equal(history.controllers[0].entries[0], old);
+    assert.equal(groups.flatMap(g => g.controllers.flatMap(r => r.entries)).length, 2);
+    assert.match(context.diagnosticBadges(history.controllers), /Historique ×1/);
+    assert.doesNotMatch(context.diagnosticBadges(history.controllers), /STALE/);
+    const detail = context.diagnosticDetails(history.controllers[0]);
+    assert.match(detail, /STALE/);
+    assert.match(detail, /Niveau natif : OK/);
+    assert.match(detail, /Node starting up/);
+    assert.match(detail, /Périmé localement/);
+    assert.match(context.diagnosticBadges(groups[0].controllers), /ERROR/);
+    assert.equal(groups.some(g => g.id === 'other'), false);
+    context.updateDashboard({...snapshot, diagnostics:{entries, stale_after_s:10}});
+    const disclosure = elements.diagnosticPanels.children.find(el => el.dataset.family === 'startup-history');
+    assert.equal(disclosure.open, false);
+    assert.equal(entries.length, 2);
+    // When MINIMAL stops, the identified diagnostic becomes STALE; the
+    // startup notice should not add another active alarm.
+    const expired = {...identified, expired:true, state:'STALE', age_s:20};
+    const afterStop = context.buildDiagnosticGroups([old, expired]);
+    assert.match(context.diagnosticBadges(afterStop[0].controllers), /STALE/);
+    assert.equal(afterStop.find(g => g.id === 'startup-history').controllers[0].entries[0], old);
+});
+
+test('missing IDs, ambiguous or non-startup records are never silently archived', () => {
+    const {context} = fixture();
+    const old = diagnostic('', 'base_ctrl: Base Status', 'STALE', {
+        level:0, message:'Node starting up', expired:true, age_s:50
+    });
+    const identified = diagnostic('Qboard_1', old.name, 'OK');
+    const cases = [
+        [old],
+        [old, identified, {...identified, hardware_id:'another_board'}],
+        [old, {...identified, age_s:51}],
+        [old, {...identified, name:'other: Base Status'}],
+        [{...old, message:'Actual observation'}, identified],
+        [{...old, level:2}, identified],
+        [{...old, level:1}, identified],
+        [{...old, level:3}, identified],
+        [{...old, level:null}, identified],
+        [{...old, values:[{key:'test', value:'1'}]}, identified],
+        [{...old, expired:false, state:'OK', age_s:0.2}, identified],
+    ];
+    for (const entries of cases) {
+        const groups = context.buildDiagnosticGroups(entries);
+        assert.equal(groups.some(g => g.id === 'startup-history'), false);
+        assert.equal(groups.find(g => g.id === 'other').controllers[0].entries[0], entries[0]);
+    }
+});

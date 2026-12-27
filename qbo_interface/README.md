@@ -3,8 +3,10 @@
 Version package **0.2.0** — phase 1 validée sur Qbo le 2026-12-26 ;
 phase 2A : réception ROS réelle de diagnostics synthétiques qualifiée sur
 Qbo (13/13, code 0, le 2026-12-26). Arrêt final sans résidu confirmé ;
-phase 2B : panneaux de diagnostics repliables implémentés, qualification
-visuelle et avec MINIMAL sur Qbo en attente. La version d'installation
+phase 2B : panneaux de diagnostics repliables qualifiés en observation
+sur Qbo avec MINIMAL (8/8, code 0, le 2026-12-26 ; phase 1 : 18/18).
+Correction de présentation des annonces historiques le 2026-12-27,
+requalification ciblée sur Qbo en attente. La version d'installation
 reste 0.2.0 pendant cette itération ; suivre le commit Git.
 
 La base est le commit `6aa3a66` de `main`, après intégration du Bringup.
@@ -237,6 +239,16 @@ replié. Les détails révèlent nom natif, hardware_id, état effectif,
 niveau ROS natif, âge en secondes, distinction STALE producteur /
 péremption locale, message et toutes les paires clé/valeur d'origine.
 Un diagnostic inconnu, y compris sans hardware_id, reste consultable.
+Les annonces initiales vérifiables sont présentées dans « ANNONCES DE
+DÉMARRAGE (HISTORIQUE) », replié par défaut : hardware_id vide, STALE
+par expiration locale, niveau natif OK, message exact `Node starting up`,
+aucune paire clé/valeur et exactement une autre entrée de même nom natif,
+identifiée et plus récente. Leur niveau natif, message et âge restent
+visibles dans le détail. Elles ne s'ajoutent pas au compteur STALE des
+autres diagnostics. Aucun diagnostic n'est supprimé du cache ou du
+WebSocket. Un cas ambigu, frais, non conforme ou un véritable défaut
+reste dans sa famille habituelle. Si le diagnostic identifié expire
+après STOP, il garde son propre état STALE.
 
 Le catalogue est une aide à la présentation basée sur les noms des tâches
 connues, pas une liste des nodes lancés. Les tâches connues non reçues
@@ -306,8 +318,16 @@ echo "Code retour : ${PIPESTATUS[0]}"
    8/8 attendu si les cinq identités de producteurs (manager, System,
    qbo_dynamixel, orin-nx-16g, ReSpeaker 2886:001a) ont des données
    récentes et valides au sens du contrat JSON. Le probe rapporte
-   tous les niveaux observés, y compris WARN/ERROR : réussite du
-   probe n'est pas une qualification de la santé physique des composants.
+   tous les niveaux observés, y compris WARN/ERROR, ainsi que le message
+   exact et le nombre de valeurs des entrées sans hardware_id : réussite
+   du probe n'est pas une qualification de la santé physique des composants.
+   Pour la correction du 2026-12-27, attendre environ 15 s après la
+   stabilisation de MINIMAL (péremption : 10 s) avant ce probe ; comparer
+   le panneau historique au log. Les annonces initiales conformes doivent
+   être comptées dans ce panneau, pas dans AUTRES DIAGNOSTICS. Ne pas
+   exiger 14 annonces si DDS ne les a pas toutes reçues. Si des entrées
+   sans ID restent STALE, vérifier leur message et leurs valeurs,
+   ne pas assouplir la règle sans preuve.
    Noter les éventuelles sources manquantes, ne pas ajouter de lancement.
    Ouvrir notamment Qboard_1, Qboard_3, System, qbo_dynamixel,
    orin-nx-16g et ReSpeaker ; constater les tâches, messages, valeurs,
@@ -323,6 +343,32 @@ echo "Code retour : ${PIPESTATUS[0]}"
    Ne pas répéter les probes 1 ou 2B après l'arrêt de MINIMAL : leurs
    préconditions ne sont plus remplies. Arrêter ensuite le manager puis
    l'interface proprement, vérifier le graphe et absence de résidus.
+
+### Résultat enregistré et requalification
+
+Le 2026-12-26, sur `f071787`, compilation sans erreur rapportée,
+probe 1 : 18/18, probe 2B : 8/8 (code 0) en domaine habituel avec
+MINIMAL actif, sans données SBE. Les captures confirment les familles
+repliables et les valeurs natives, et l'opérateur confirme l'arrêt.
+Le log comporte 18 entrées identifiées OK récentes et 14 entrées
+périmées sans hardware_id. Voir l'analyse et les limites dans
+[AUDIT.md](AUDIT.md). La correction frontend ne change ni les producteurs
+ni leur état. Pour clore la correction, répéter uniquement la procédure
+nominale 2B ci-dessus (aucun domaine 77, aucune publication synthétique),
+et observer la disparition des mesures après STOP.
+
+## Phase 2C — Supervision passive du Bringup Manager (préparation)
+
+Proposition en attente de validation de la correction 2B et accord
+avant implémentation : ajouter un panneau technique dédié aux profils,
+alimenté uniquement par les diagnostics existants toutes les 2 s.
+Distinguer manager non observé / périmé, IDLE confirmé, profils suivis
+et état de leur processus launch ; les niveaux des contrôleurs restent
+indépendants. Les cinq profils autorisés et NAVIGATION désactivé
+sont annoncés par le manager. Aucune commande, aucun nouveau client de
+service ROS, aucune inférence comportementale. Le pilotage par
+`/qbo_bringup/manage_profile` reste réservé à la phase suivante.
+Contrat et critères de test dans [AUDIT.md](AUDIT.md).
 
 ## Tests automatisés hors robot
 

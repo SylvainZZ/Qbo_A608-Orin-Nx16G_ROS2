@@ -29,10 +29,13 @@ def fixture_status(hw, name, level=0):
 
 
 class Phase2bProbeTests(unittest.IsolatedAsyncioTestCase):
-    async def execute(self, missing=None):
+    async def execute(self, missing=None, startup=False):
         cache = DiagnosticCache()
         cache.ingest([fixture_status(hw, 'Test', 1) for hw in probe.MINIMAL_PRODUCERS
                       if hw != missing])
+        if startup:
+            cache.ingest([SimpleNamespace(hardware_id='', name='base_ctrl: Base Status',
+                                         level=0, message='Node starting up', values=[])])
         state = {'type':'snapshot', 'read_only':True, 'social_received':False,
                  'timestamp':'1', **cache.snapshot()}
         dashboard = DashboardWeb(ROOT / 'static', state)
@@ -66,6 +69,12 @@ class Phase2bProbeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(code, 1)
         self.assertIn('Not recently observed: 2886:001a', output)
         self.assertIn('SUMMARY: 7/8 checks passed', output)
+
+    async def test_empty_hardware_id_logs_message_and_value_count(self):
+        code, output = await self.execute(startup=True)
+        self.assertEqual(code, 0)
+        self.assertIn("message='Node starting up', values=0", output)
+        self.assertIn('SUMMARY: 8/8 checks passed', output)
 
     def test_invalid_record_not_counted_as_valid_native_data(self):
         cache = DiagnosticCache()

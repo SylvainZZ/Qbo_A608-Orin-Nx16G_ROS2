@@ -505,7 +505,7 @@ configuration, dépendance, autres packages ou services systemd.
   sur navigateur n'est revendiqué. La qualification des replis,
   de la console et du rendu est à faire dans le navigateur opérateur.
 
-### Qualification matérielle et visuelle (en attente)
+### Protocole de qualification matérielle et visuelle (établi avant essai)
 
 Suivre la procédure README : serveur seul dans le domaine habituel et
 probe 1 (18/18), manager IDLE, puis MINIMAL explicitement autorisé et
@@ -516,3 +516,190 @@ interpréter un profil arrêté avant 2C. Aucun autre profil ni SBE
 lancé et aucune commande physique dans l'interface. Arrêt du manager
 et de l'interface, absence de processus résiduels. Ne pas déduire la
 santé matérielle du seul succès du probe.
+
+
+### Résultats réels du 2026-12-26 — phase 2B
+
+Référence du code : `f071787`. Compilation classique de qbo_interface
+sans erreur rapportée par l'opérateur ; probe 1 : 18/18, probe 2B :
+8/8 (code 0) avec MINIMAL actif et aucune donnée SBE. Le log
+`qbo_interface_phase2b_probe.log` et deux captures du navigateur
+ont été examinés. Les contrôles portent sur les ressources HTTP,
+snapshots WebSocket, couverture des sources et intégrité des
+diagnostics, pas sur les performances physiques du robot.
+
+| Famille | Diagnostics identifiés récents OK |
+|---|---:|
+| Électronique / contrôleurs (System, base, batterie, IMU, LCD, nez et bouche) | 7 |
+| Pan & Tilt | 2 |
+| Jetson Orin NX | 6 |
+| ReSpeaker | 1 |
+| Bringup Manager et profil MINIMAL | 2 |
+| Total | 18 |
+
+Les 18 niveaux natifs valent 0 ; âges 0,2 à 0,8 s au moment du
+snapshot. En plus, 14 identités sans hardware_id sont périmées
+(48,2 à 59,4 s, niveau natif OK). Chacune a un nom complet exactement
+égal à celui d'une tâche identifiée plus récente : 6 Jetson, 6
+contrôleurs Arduqbo, 2 Dynamixel. Pas d'éviction signalée. Le log
+d'origine ne contient pas leur message ni leur nombre de valeurs.
+Les 14 ne sont donc pas des preuves de panne, mais leur origine
+exacte reste à confirmer par les messages natifs.
+
+Mesures instantanées du log, non moyennées :
+
+| Mesure | Valeur |
+|---|---:|
+| Batterie | 13,33 V |
+| Charge | Charging (constant current) |
+| External Power / Power PC / Power Qboard | True / True / True |
+| Runtime | non publié (null) |
+| CPU / GPU | 52,4 / 49,4 °C |
+| RAM / CPU Load | 17,0 / 7,5 % |
+| Puissance VDD_IN du Jetson | 6,9 W |
+
+Les captures prises à d'autres instants montrent des mesures légèrement
+différentes, ainsi que les familles repliées et le niveau de détail
+Jetson ouvert (noms natifs, valeurs, âge, niveau). La présentation
+semble correcte à la largeur observée ; pas de mesure de latence ou
+de ressources propres au serveur ni contrôle explicite de console,
+focus clavier et autres tailles. « Non reçu » pour Sensors Status
+est cohérent avec `enable_sensors: false` dans le YAML versionné ;
+le paramétrage réellement chargé n'a pas été vérifié. Les sources
+vision/voix non reçues sont cohérentes avec MINIMAL seul, sans que
+cela prouve leur arrêt. La barre CPU jaune à 52 °C provient de
+l'échelle historique 80 °C et du seuil générique de remplissage 65 %,
+pas d'un WARN thermique du producteur. Clarifier dans une évolution
+ultérieure (ne pas ajouter de seuils de santé dans le frontend).
+L'opérateur confirme avoir effectué l'arrêt demandé (MINIMAL,
+manager, interface). Pas de log STATUS/expiration ou de contrôle
+de processus résiduels communiqué pour cet essai particulier ;
+ces vérifications restent à consigner à la requalification.
+
+### Correction ciblée 2B — annonces initiales (2026-12-27)
+
+L'annonce `Node starting up` est bien produite par
+`Updater::addedTaskCallback` dans le
+[code amont de diagnostic_updater](https://github.com/ros/diagnostics/blob/ros2/diagnostic_updater/src/diagnostic_updater.cpp).
+Cela rend plausible le dédoublement d'identités initial sans matériel
+puis avec matériel ; le code amont consulté ne prouve pas le contenu
+effectivement reçu de la version Humble installée sur Qbo.
+
+Correction volontairement limitée à la présentation : un panneau
+« ANNONCES DE DÉMARRAGE (HISTORIQUE) » replié par défaut contient les
+entrées remplissant **toutes** les conditions :
+
+- hardware_id vide et nom non vide ;
+- STALE par expiration locale, niveau natif 0 (OK) ;
+- message exactement `Node starting up` et liste de valeurs vide ;
+- une seule entrée identifiée de même nom complet, plus récente.
+
+Le compteur de ce panneau est « Historique ×N », les états et valeurs
+natives restent consultables après dépliage. Le diagnostic identifié
+conserve sa propre sévérité même s'il est WARN, ERROR ou devenu STALE.
+Si un deuxième matériel porte le même nom, si le message est différent,
+si des valeurs existent ou si le diagnostic sans ID est frais, il demeure
+dans les groupes usuels. Aucun changement de clé, expiration, éviction,
+snapshot, node, service, configuration ou package matériel. La décision
+est recalculée par snapshot ; aucune suppression définitive ni preuve
+supposée de l'identité d'un appareil. Le probe 2B demeure en lecture seule
+et conserve ses 8 contrôles ; il journalise maintenant le message et
+le nombre de valeurs des entrées sans hardware_id pour lever l'incertitude.
+
+Qualification hors robot : 11/11 tests JS (DOM simulé, y compris
+protection des états réels et des identités ambiguës, historique replié
+et conservation du diagnostic identifié après expiration). Tests Python
+35/35, dont journalisation des annonces et transport HTTP/WS local,
+avec données synthétiques. Probes 1 : 18/18 et 2A : 13/13 rejoués
+avec substituts ROS locaux et transport HTTP/WS réel, pas une nouvelle
+qualification Humble. Pas de nouveau test matériel ou navigateur réel.
+Requalification sur Qbo : suivre README, phase 2B ; confirmer
+la signature native dans le log, le panneau historique, la conservation
+des diagnostics non conformes, puis STOP de MINIMAL et expiration
+des vrais contrôleurs. La phase 2B d'origine est qualifiée en observation ;
+la clôture de la correction est conditionnée par cet essai ciblé.
+
+## 2C — Préparation : supervision Bringup passive
+
+Périmètre proposé (aucune implémentation à ce commit). Ne pas
+réimplémenter qbo_bringup, ne pas interroger le SBE, ne pas appeler
+ManageProfile en automatique. Les diagnostics sont émis toutes les
+2 s par `qbo_bringup_manager.py`, dont le contrat est conservé depuis
+la qualification Bringup sur main `6aa3a66`.
+
+| Source native | Champs utiles et signification |
+|---|---|
+| `qbo_bringup/manager`, hardware_id `qbo_bringup_manager` | message, niveau, âge, `active_profiles_count`, `active_profiles` (RUNNING uniquement), `tracked_profiles` (suivis, y compris ERROR), `error_profiles`, `available_profiles`, `disabled_profiles` |
+| `qbo_bringup/profile/<PROFILE>`, hardware_id en minuscules | `state`, `launch_file`, `pid`, `alive` lorsqu'un processus existe, `dependencies` si présentes |
+| Diagnostics des contrôleurs | niveaux et fraîcheur existants, distincts des processus launch |
+
+Proposition de présentation : un panneau « BRINGUP MANAGER » dans la
+partie technique, à côté du système Qbo, avec un état de réception
+du manager et une ligne par profil annoncé. Retirer le placeholder
+des profils de la section SBE facultative. Garder les détails natifs
+consultables sans dupliquer leur collecte.
+
+Règles de lecture :
+- Pas de diagnostic manager reçu : indisponibilité **d'observation**,
+  pas IDLE ; aucune supposition sur l'état des profils ou la disponibilité
+  du service. Après 10 s sans diagnostic frais : périmé, derniers états
+  seulement historiques.
+- IDLE seulement si le manager est frais, la liste tracked_profiles
+  explicite et vide, cohérente avec les autres champs. Un profil exclu
+  de la liste de suivi fraîche est non suivi par le manager, pas une
+  preuve que tout contrôleur associé est arrêté. Les anciens diagnostics
+  de ce profil dans le cache ne remplacent pas la liste de suivi.
+- Pour chaque profil suivi, lire le diagnostic individuel frais et
+  son state (STOPPED / STARTING / RUNNING / STOPPING / ERROR ;
+  UNKNOWN reste indéterminé).
+  Si absent, périmé, incohérent ou ambigu, afficher état indéterminé ou
+  historique ; ne pas déduire RUNNING du seul niveau OK ni masquer un
+  ERROR suivi. Valider les champs (listes, valeurs, cohérence) et préserver
+  les diagnostics bruts. Ne pas transformer une liste absente en liste vide.
+- Les cinq profils actuels sont MINIMAL, VISION, VOICE_INPUT, VOICE_OUTPUT
+  et CONVERSATION_ENGINE ; NAVIGATION désactivé. L'inventaire réel vient
+  du manager, sans rendre une action disponible. Associer les diagnostics
+  de profil au même lot de publication que le diagnostic manager
+  (le manager les publie dans un même DiagnosticArray), pour éviter
+  de réutiliser un détail ancien après une relance. Aucun identifiant
+  de génération du manager n'est actuellement fourni ; un redémarrage
+  invisible entre deux observations ne peut pas être prouvé.
+  Aucun état « prêt » déduit d'un PID.
+- Un processus RUNNING n'implique pas que tous les contrôleurs soient
+  opérationnels. Les diagnostics des composants restent autonomes,
+  ainsi que les observations SBE ; aucune décision comportementale.
+- L'accès HTTP/WS doit survivre à l'apparition, à l'arrêt et à la relance
+  du manager. Aucune activation automatique, aucun service systemd
+  modifié. Les commandes restent bloquées côté serveur et navigateur.
+
+Plan de qualification 2C, après implémentation approuvée :
+
+1. Tests hors robot du modèle de présentation : absence, IDLE,
+   RUNNING/ERROR/transition, listes inconnues/invalides, NAVIGATION
+   désactivé, données de profil manquantes ou périmées, anciens détails
+   après STOP, perte et retour du manager, maintien du rendu SBE
+   facultatif et des protections HTTP/WS.
+2. Sur Qbo, domaine ordinaire, interface seule et cache vide :
+   probe 1 18/18 ; manager non observé ; aucune commande.
+3. Démarrer le manager seul IDLE ; vérifier arrivée passive des
+   diagnostics, cinq profils disponibles et NAVIGATION désactivé.
+   Confirmer les états via STATUS opérateur ; aucun matériel lancé.
+4. Si conditions physiques du README réunies et autorisation
+   explicite, START MINIMAL par le terminal, puis STATUS ; vérifier
+   RUNNING technique et diagnostics séparément, probe 2B 8/8.
+   Collecter captures et snapshots. STOP MINIMAL, vérifier STATUS,
+   IDLE et péremption des anciens diagnostics sans confusion.
+5. Arrêter manager IDLE (interface toujours en fonctionnement),
+   attendre au-delà de 10 s depuis le dernier diagnostic ; vérifier
+   état manager périmé et accès HTTP/WS. Relancer le manager IDLE,
+   constater retour des états sans recharger ni redémarrer l'interface.
+   Arrêter proprement manager puis interface, vérifier absence de
+   résidus. Pas de provocation volontaire de défaillance matérielle.
+6. Clôturer avec logs réels, résultats mesurés et accord utilisateur
+   avant phase 3 : commandes via ManageProfile et sécurité dédiée.
+
+La détection de la disponibilité du service par découverte ROS
+n'est pas démontrée par les diagnostics. Elle sera traitée dans la
+phase de commande (phase 3), avec vérifications d'autorisation,
+sérialisation et restitution des résultats natifs, sans reproduire
+les dépendances et la supervision du manager.
