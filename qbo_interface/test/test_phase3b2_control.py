@@ -173,6 +173,18 @@ class TestHTTPS(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(cookie['samesite'], 'Strict')
         return cookie.value
 
+    async def test_native_login_form_origin_policy(self):
+        page = await self.client.get('/login')
+        self.assertEqual(page.status, 200)
+        self.assertEqual(page.headers['Referrer-Policy'], 'same-origin')
+        self.assertIn('method="post" action="/login"', await page.text())
+        for origin in ('null', 'https://other.invalid'):
+            response = await self.client.post('/login', data={'password': 'fixture_password'},
+                                              headers={'Origin': origin}, allow_redirects=False)
+            self.assertEqual(response.status, 403)
+        token = await self.login()
+        self.assertTrue(self.auth.authorized(token))
+
     async def test_password_gate_and_websocket_revocation(self):
         self.assertEqual((await self.client.get('/', allow_redirects=False)).status, 303)
         self.assertEqual((await self.client.get('/static/dashboard.js')).status, 401)

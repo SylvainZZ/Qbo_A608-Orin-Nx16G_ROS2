@@ -107,7 +107,10 @@ class DashboardWeb:
         if not response.prepared:
             response.headers['Cache-Control'] = 'no-store'
             response.headers['X-Frame-Options'] = 'DENY'
-            response.headers['Referrer-Policy'] = 'no-referrer'
+            # Native HTML form POSTs can get Origin: null under no-referrer.
+            # same-origin preserves the exact origin for /login while still
+            # withholding the referrer on cross-origin requests.
+            response.headers['Referrer-Policy'] = 'same-origin'
             response.headers['X-Content-Type-Options'] = 'nosniff'
         return response
 

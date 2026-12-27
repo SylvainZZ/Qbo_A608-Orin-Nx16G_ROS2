@@ -1225,3 +1225,20 @@ obligatoire. Test de régression avec openssl réel, sérial présent
 et absent simulés : deux variantes réussies, mot de passe, chaîne
 et SAN IP vérifiés, aucun fichier ca.key/ca.srl conservé.
 Reprendre setup_lan.py depuis src, sans recompiler le package.
+
+
+### Correctif formulaire HTTPS — 403 après saisie du mot de passe
+
+Retour navigateur Qbo : GET /login et certificat HTTPS acceptés, puis
+403 au POST du formulaire. Le serveur fixe initialement Referrer-Policy
+à no-referrer, ce qui peut rendre Origin: null sur un envoi natif de
+formulaire (MDN Referrer-Policy, section « Effect on the Origin header »).
+Nos tests HTTP précédents renseignaient explicitement Origin, donc ne
+couvraient pas cette interaction. Politique ajustée à same-origin :
+conserve l'origine du formulaire local et aucun référent vers les
+autres origines. Le contrôle strict Origin / Host / TLS est inchangé ;
+null, origine étrangère ou absente toujours refusées. Tests HTTPS
+et commande : 10/10, dont vérification explicite de la politique
+du formulaire et des refus null/étranger. Navigateur réel à confirmer
+sur PC opérateur. Recompiler seulement qbo_interface et relancer.
+Aucune régénération du mot de passe ou du certificat.
