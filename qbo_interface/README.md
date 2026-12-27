@@ -16,9 +16,11 @@ Phase 3B.1 : autorisation temporaire de maintenance qualifiée sur Qbo
 le 2026-12-27 (13/13 + 22/22, expiration et verrouillage confirmés).
 Phase 3B : pilotage START/STOP/RESTART et accès HTTPS LAN par mot de
 passe qualifiés sur Qbo le 2026-12-27 (47/47, code 0, commit `7dd1f87`).
-Phase 4 : arrêt ordonné sous systemd (3,743 s), redémarrage Linux nominal
-confirmé après correction jtop ; résultat final du probe IDLE et contexte
-du démarrage électrique à clarifier (voir phase 4).
+Phase 4 : qualifiée nominalement sur Qbo le 2026-12-27. Arrêt ordonné sous
+systemd (3,743 s), redémarrage Linux après correction jtop et démarrage à
+froid confirmés, MINIMAL démarré manuellement après boot ; probe HTTPS
+final en IDLE **22/22** et bandeau validé (commit testé `5e65906`).
+Fusion sur main autorisée.
 La version d'installation reste 0.2.0 ; suivre le commit Git.
 
 La base est le commit `6aa3a66` de `main`, après intégration du Bringup.
@@ -982,14 +984,22 @@ redémarrage KO (cycle d'ordre jtop avec multi-user.target, confirmé par
 systemd-analyze verify sur Qbo). Correctif `d878717` : retrait de la
 seule attente de jtop, sans toucher à jtop ni au code ROS. Redémarrage
 Linux suivant : deux services active, deux nodes, IDLE 0/5 déclaré ;
-START MINIMAL depuis l'interface confirmé par 12 nodes. Le probe
-22/22 est déclaré, mais les traces jointes montrent 6/7 (connexion
-interrompue) puis 14/15 (MINIMAL actif pendant l'essai décrit à froid,
-précondition IDLE non satisfaite). Le caractère volontaire du START
-MINIMAL après le boot à froid reste à préciser et la preuve du
-22/22 en IDLE à joindre avant intégration finale. L'audio sans
-session graphique et l'alimentation QBoard3 ne sont pas qualifiés
-par ces traces. Se référer à Systemd_setup.md pour les mesures et détails.
+START MINIMAL depuis l'interface confirmé par 12 nodes. Les premières
+traces de probe montrent 6/7 (connexion interrompue, cause non déterminée)
+puis 14/15 (MINIMAL actif pendant l'essai à froid, précondition IDLE
+non satisfaite). L'opérateur confirme avoir demandé START MINIMAL
+manuellement après le démarrage à froid : aucun profil restauré ou
+démarré automatiquement dans cet essai. Après arrêt de MINIMAL, mise
+à jour du bandeau et relance du serveur, le dernier journal terminal
+sur `5e65906` confirme uniquement les deux nodes attendus et **22/22**
+contrôles HTTPS/STATUS en IDLE : cinq profils stoppés, interlocks prêts,
+NAVIGATION refusé, aucune mutation valide envoyée, accès révoqué à la
+déconnexion. Le code retour n'est pas imprimé dans cet extrait.
+Démarrage et arrêt nominaux systemd qualifiés sur Qbo, validation et
+fusion autorisées. Les essais électriques spécifiques QBoard3, l'audio
+sans session graphique, la persistance des journaux entre boots et la
+disponibilité fonctionnelle exhaustive des capacités restent à qualifier
+si requis. Se référer à Systemd_setup.md pour les mesures et détails.
 
 ### Présentation en développement
 

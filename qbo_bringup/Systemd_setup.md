@@ -1,13 +1,16 @@
 # qbo_bringup — intégration systemd
 
-**État au 27 décembre 2026 : phase 4, services systemd activés et redémarrage Linux nominal confirmé.**
+**État au 27 décembre 2026 : phase 4 nominale validée sur Qbo, services systemd activés.**
 Le démarrage/arrêt sous systemd et le pilotage des cinq profils via
 l'interface HTTPS sont qualifiés nominalement. Après correction de l'ordre
 jtop, les deux unités démarrent automatiquement et le graphe initial du
-redémarrage Linux observé n'a que les deux nodes attendus. La dernière preuve
-complète du probe HTTPS IDLE et le contexte exact de l'essai électrique
-restent à clarifier avant validation finale (voir résultats ci-dessous).
+redémarrage Linux observé n'a que les deux nodes attendus. Démarrage à froid
+confirmé par l'opérateur, MINIMAL demandé manuellement ensuite ; probe final
+HTTPS IDLE **22/22** sur `5e65906`, bandeau validé et fusion autorisée.
 Aucune restauration automatique de profil ne fait partie de l'architecture.
+La qualification ne couvre pas le défaut de synchronisation QBoard3,
+la disponibilité fonctionnelle exhaustive des contrôleurs ni l'audio hors
+session graphique.
 Voir [README.md](README.md), [AUDIT.md](AUDIT.md) et
 [la documentation qbo_interface](../qbo_interface/README.md).
 
@@ -301,33 +304,42 @@ les 12 nodes attendus (manager + interface + 10 nodes du profil)
 sont visibles, dont contrôleurs Arduqbo, Orin, Dynamixel et ReSpeaker.
 Aucun SBE/follower observé.
 
-**Résultats de probe à distinguer :** l'opérateur annonce 22/22 ;
-le journal transmis après reboot contient une tentative interrompue
-6/7 à la connexion avec le mot de passe valide attendu, sans code HTTP
-détaillé pour cette étape (cause non déterminée). Lors de l'essai décrit
-comme arrêt total à froid, le graphe joint contient MINIMAL actif
-(12 nodes) ; le probe authentifié réussit 14/15 contrôles puis refuse
-de poursuivre car le manager n'est pas IDLE et les profils ne sont pas
-tous arrêtés. Ce refus est conforme à la précondition du probe.
-Il ne s'agit pas d'une preuve d'échec de TLS ; l'authentification réussit
-dans la seconde trace. Aucun résultat 22/22 de cette séquence n'est
-joint. Déterminer si MINIMAL a été démarré manuellement après le boot
-à froid ou était déjà présent sans commande : le graphe seul ne le dit
-pas. Ne pas qualifier une restauration automatique ni la coupure
-électrique/QBoard3 à partir de ces données.
+**Résultats de probe à distinguer :** les premières traces après reboot
+contiennent une tentative interrompue 6/7 à la connexion avec le mot
+de passe valide attendu, sans code HTTP détaillé pour cette étape
+(cause non déterminée). Lors de l'essai décrit comme arrêt total à froid,
+le graphe joint contenait MINIMAL actif (12 nodes) ; le probe authentifié
+a réussi 14/15 contrôles puis refusé de poursuivre car le manager n'était
+pas IDLE. L'opérateur confirme ensuite avoir demandé manuellement
+START MINIMAL après le démarrage à froid. Il ne s'agissait donc pas
+d'une restauration automatique de ce profil ; le refus du probe était
+conforme à sa précondition. La seconde trace démontre une authentification
+HTTPS réussie, pas un échec TLS.
 
-Avant fusion : garder les deux services active, arrêter explicitement
-MINIMAL via l'interface si nécessaire en conditions physiques sûres,
-attendre IDLE 0/5 et graphe à deux nodes ; vérifier les START/STOP
-dans le journal du boot ; lancer une seule fois
-`python3 ~/qbo_ws/src/qbo_interface/scripts/probe_phase3b2.py`
-sans --exercise, saisir le mot de passe correct et joindre le SUMMARY
-22/22 et code 0. Le probe ne démarre aucun profil et révoque la session
-web. Si un START non demandé est observé au boot, interrompre la
-qualification et en chercher l'origine avant fusion. Pas de nouveau
-test électrique improvisé. Le redémarrage Linux nominal et l'arrêt
-ordonné sont déjà observés ; audio hors session graphique et QBoard3
-restent distincts.
+### Validation de clôture — 27 décembre 2026
+
+Commit testé `5e65906` : nouveau bandeau « En cours de développement »
+validé visuellement. Le journal terminal final fourni par l'opérateur
+montre exactement les nodes `/qbo_bringup_manager` et
+`/qbo_interface_web`. Probe HTTPS `scripts/probe_phase3b2.py` sans
+--exercise : **22/22 checks passed**. Accès anonyme et Origin invalide
+refusés ; mot de passe faux refusé puis connexion HTTPS vérifiée réussie ;
+session unique, WebSocket passif et rejet des commandes invalides ;
+manager IDLE, profils stoppés, interlocks prêts ; cinq STATUS réussis,
+aucune mutation valide envoyée ; déconnexion et révocation confirmées.
+La trace ne reproduit plus l'interruption à la connexion. Le code retour
+n'est pas imprimé dans ce dernier extrait, le résumé est explicite.
+
+Validation nominale clôturée et fusion sur main autorisée par l'opérateur.
+Les services ont été installés et activés, le timer historique reste
+désactivé. Démarrage à froid observé par l'opérateur, sans demande
+automatique de profil ; ne pas assimiler cette observation à une
+qualification électrique de QBoard3 ou à un test de panne générale.
+Le temps d'arrêt 3,743 s est celui du stop systemd précédent, pas un temps
+de démarrage à froid. La qualification de l'audio sans session graphique,
+la persistance des journaux entre boots et les essais de disponibilité
+fonctionnelle exhaustive sont distincts et restent à documenter si requis.
+Ne pas effectuer de coupure physique improvisée.
 
 ## Retour arrière
 
@@ -358,7 +370,6 @@ Vérification statique hors robot : les deux unités passent
 systemd-analyze verify (systemd 257) et bash -n des ExecStart ;
 assertions de chemins/ordre des overlays, signaux, modes de kill,
 domaine ROS, compte, launchs et absence de dépendance forte.
-Ce banc ne dispose ni de ROS Humble ni de Qbo : exécution des services,
-audio sans session graphique, arrêt ordonné sous systemd et démarrage
-à froid restent à qualifier sur Qbo. Aucun résultat matériel n'est
-déduit de la validation statique.
+Le banc hors robot ne dispose ni de ROS Humble ni de Qbo. Les résultats
+réels de l'exécution, de l'arrêt ordonné et du démarrage sont consignés
+ci-dessus ; aucun résultat matériel n'est déduit de la validation statique.
