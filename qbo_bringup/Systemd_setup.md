@@ -1,11 +1,13 @@
 # qbo_bringup — intégration systemd
 
-**État au 27 décembre 2026 : phase 4, services manuels qualifiés ; premier boot KO.**
+**État au 27 décembre 2026 : phase 4, services systemd activés et redémarrage Linux nominal confirmé.**
 Le démarrage/arrêt sous systemd et le pilotage des cinq profils via
-l'interface HTTPS sont qualifiés nominalement. Les deux unités ont été
-activées ; le premier redémarrage Linux ne les a pas lancées. Le correctif
-candidat ci-dessous reste à confirmer sur Qbo. Aucun profil matériel automatique,
-aucune qualification de boot ou de coupure électrique n'est revendiquée.
+l'interface HTTPS sont qualifiés nominalement. Après correction de l'ordre
+jtop, les deux unités démarrent automatiquement et le graphe initial du
+redémarrage Linux observé n'a que les deux nodes attendus. La dernière preuve
+complète du probe HTTPS IDLE et le contexte exact de l'essai électrique
+restent à clarifier avant validation finale (voir résultats ci-dessous).
+Aucune restauration automatique de profil ne fait partie de l'architecture.
 Voir [README.md](README.md), [AUDIT.md](AUDIT.md) et
 [la documentation qbo_interface](../qbo_interface/README.md).
 
@@ -278,6 +280,54 @@ si nécessaire. La persistance des journaux entre boots reste à vérifier
   Si l'hypothèse n'est pas confirmée ou si une boucle Qbo persiste,
   examiner le graphe réel avant un nouveau reboot. Aucun changement de
   firmware ou coupure électrique ; le timer demeure disabled.
+
+## Résultats après correctif jtop — 27 décembre 2026
+
+Sur le Jetson, `systemctl show jtop.service -p After` confirme
+`multi-user.target` dans les dépendances d'ordre. La vérification réelle
+`sudo systemd-analyze verify multi-user.target` montre explicitement
+la boucle qbo_bringup.service -> jtop.service -> multi-user.target et
+la suppression du job qbo_bringup.service/start pour casser cette boucle.
+Les avertissements RestartMode de snapd et syslog de nvs-service /
+nvargus-daemon sont extérieurs au chantier et n'ont pas été modifiés.
+
+Le correctif `d878717` retire uniquement l'ordre après jtop dans l'unité
+manager. Selon l'opérateur, le redémarrage Linux suivant lance
+automatiquement les deux services et le manager est IDLE 0/5.
+Le journal de retour confirme deux services active et exactement
+`/qbo_bringup_manager`, `/qbo_interface_web`. Aucun lancement ROS
+manuel requis. Puis démarrage explicite de MINIMAL depuis l'interface :
+les 12 nodes attendus (manager + interface + 10 nodes du profil)
+sont visibles, dont contrôleurs Arduqbo, Orin, Dynamixel et ReSpeaker.
+Aucun SBE/follower observé.
+
+**Résultats de probe à distinguer :** l'opérateur annonce 22/22 ;
+le journal transmis après reboot contient une tentative interrompue
+6/7 à la connexion avec le mot de passe valide attendu, sans code HTTP
+détaillé pour cette étape (cause non déterminée). Lors de l'essai décrit
+comme arrêt total à froid, le graphe joint contient MINIMAL actif
+(12 nodes) ; le probe authentifié réussit 14/15 contrôles puis refuse
+de poursuivre car le manager n'est pas IDLE et les profils ne sont pas
+tous arrêtés. Ce refus est conforme à la précondition du probe.
+Il ne s'agit pas d'une preuve d'échec de TLS ; l'authentification réussit
+dans la seconde trace. Aucun résultat 22/22 de cette séquence n'est
+joint. Déterminer si MINIMAL a été démarré manuellement après le boot
+à froid ou était déjà présent sans commande : le graphe seul ne le dit
+pas. Ne pas qualifier une restauration automatique ni la coupure
+électrique/QBoard3 à partir de ces données.
+
+Avant fusion : garder les deux services active, arrêter explicitement
+MINIMAL via l'interface si nécessaire en conditions physiques sûres,
+attendre IDLE 0/5 et graphe à deux nodes ; vérifier les START/STOP
+dans le journal du boot ; lancer une seule fois
+`python3 ~/qbo_ws/src/qbo_interface/scripts/probe_phase3b2.py`
+sans --exercise, saisir le mot de passe correct et joindre le SUMMARY
+22/22 et code 0. Le probe ne démarre aucun profil et révoque la session
+web. Si un START non demandé est observé au boot, interrompre la
+qualification et en chercher l'origine avant fusion. Pas de nouveau
+test électrique improvisé. Le redémarrage Linux nominal et l'arrêt
+ordonné sont déjà observés ; audio hors session graphique et QBoard3
+restent distincts.
 
 ## Retour arrière
 

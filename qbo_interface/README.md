@@ -16,7 +16,9 @@ Phase 3B.1 : autorisation temporaire de maintenance qualifiée sur Qbo
 le 2026-12-27 (13/13 + 22/22, expiration et verrouillage confirmés).
 Phase 3B : pilotage START/STOP/RESTART et accès HTTPS LAN par mot de
 passe qualifiés sur Qbo le 2026-12-27 (47/47, code 0, commit `7dd1f87`).
-Démarrage automatique systemd restant à qualifier.
+Phase 4 : arrêt ordonné sous systemd (3,743 s), redémarrage Linux nominal
+confirmé après correction jtop ; résultat final du probe IDLE et contexte
+du démarrage électrique à clarifier (voir phase 4).
 La version d'installation reste 0.2.0 ; suivre le commit Git.
 
 La base est le commit `6aa3a66` de `main`, après intégration du Bringup.
@@ -951,7 +953,7 @@ révoque toutes les sessions. Serveur indépendant des sessions. Les
 modifications UX/authentification seront qualifiées séparément et ne
 sont pas des prérequis du démarrage systemd.
 
-## Phase 4 — Démarrage systemd (candidat, 2026-12-27)
+## Phase 4 — Démarrage systemd (2026-12-27)
 
 Architecture validée par l'opérateur : deux services système autonomes
 sous qbo-v2, sans timer, sans SBE ni profil matériel automatique.
@@ -968,11 +970,36 @@ Le protocole d'installation, sauvegarde, qualification des cinq
 profils et arrêt ordonné, activation après accord, démarrage contrôlé,
 journaux et retour arrière est centralisé dans
 [Systemd_setup.md](../qbo_bringup/Systemd_setup.md). Ne pas créer de
-deuxième exemplaire des nodes via lancement manuel. Aucune activation
-réelle ou fusion dans ce commit, aucun code de contrôleur modifié.
-Vérification statique des deux unités et des commandes bash réussie ;
-qualification Jetson/systemd 249, audio sans session graphique et boot
-encore à réaliser.
+deuxième exemplaire des nodes via lancement manuel. Aucun code de
+contrôleur modifié. Vérifications statiques des deux unités et commandes
+bash réussies.
+
+Résultats réels : cinq profils sous service manager, 18 nodes simultanés ;
+capture et transcription Whisper observées, arrêt ordonné des cinq en
+3,743 s, interface toujours accessible, retour à deux nodes après relance.
+Les deux services ont été activés, ancien timer disabled. Premier
+redémarrage KO (cycle d'ordre jtop avec multi-user.target, confirmé par
+systemd-analyze verify sur Qbo). Correctif `d878717` : retrait de la
+seule attente de jtop, sans toucher à jtop ni au code ROS. Redémarrage
+Linux suivant : deux services active, deux nodes, IDLE 0/5 déclaré ;
+START MINIMAL depuis l'interface confirmé par 12 nodes. Le probe
+22/22 est déclaré, mais les traces jointes montrent 6/7 (connexion
+interrompue) puis 14/15 (MINIMAL actif pendant l'essai décrit à froid,
+précondition IDLE non satisfaite). Le caractère volontaire du START
+MINIMAL après le boot à froid reste à préciser et la preuve du
+22/22 en IDLE à joindre avant intégration finale. L'audio sans
+session graphique et l'alimentation QBoard3 ne sont pas qualifiés
+par ces traces. Se référer à Systemd_setup.md pour les mesures et détails.
+
+### Présentation en développement
+
+Le bandeau affiche désormais « En cours de développement » plutôt que
+le numéro de phase ; la mention WebSocket en Lecture seule, pilotage
+technique authentifié des profils et commandes matérielles historiques
+désactivées reste inchangée. Aucun changement de fonctionnalité,
+de sécurité ni de version d'installation. Le test HTTP vérifie le nouveau
+libellé et l'absence de « Phase 3B » dans la page. Tests hors robot du
+bandeau et de non-régression : 94/94 Python et 21/21 JavaScript.
 
 ## Tests automatisés hors robot
 
