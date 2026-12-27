@@ -1,9 +1,11 @@
 # qbo_bringup — intégration systemd
 
-**État au 27 décembre 2026 : phase 4, unités candidates à qualifier sur Qbo.**
-Le démarrage/arrêt manuel du Bringup et le pilotage des cinq profils via
-l'interface HTTPS sont déjà qualifiés. Aucun démarrage automatique matériel,
-aucune activation systemd ni validation à froid n'est revendiquée à ce stade.
+**État au 27 décembre 2026 : phase 4, services manuels qualifiés ; premier boot KO.**
+Le démarrage/arrêt sous systemd et le pilotage des cinq profils via
+l'interface HTTPS sont qualifiés nominalement. Les deux unités ont été
+activées ; le premier redémarrage Linux ne les a pas lancées. Le correctif
+candidat ci-dessous reste à confirmer sur Qbo. Aucun profil matériel automatique,
+aucune qualification de boot ou de coupure électrique n'est revendiquée.
 Voir [README.md](README.md), [AUDIT.md](AUDIT.md) et
 [la documentation qbo_interface](../qbo_interface/README.md).
 
@@ -33,8 +35,8 @@ ou activées par Colcon) :
 - [systemd/qbo_bringup.service](systemd/qbo_bringup.service) : lance
   uniquement `qbo_startup.launch.py` ; manager initialement IDLE 0/5,
   sans profil, sans SBE. Dépendance faible au gestionnaire utilisateur
-  UID 1000 ; ordre après celui-ci et jtop si présent, pas de Requires
-  réseau, jtop, audio ou DISPLAY. PulseAudio utilise le runtime du
+  UID 1000 ; ordre après celui-ci, **aucun ordre ni dépendance envers jtop**,
+  pas de Requires réseau, jtop, audio ou DISPLAY. PulseAudio utilise le runtime du
   même utilisateur, sans changement de backend ni du pilote.
 - [qbo_interface.service](../qbo_interface/systemd/qbo_interface.service) :
   lance uniquement `qbo_interface.launch.py`. Attente réseau pour
@@ -43,8 +45,8 @@ ou activées par Colcon) :
   Requires/Wants/BindsTo au Bringup**. Accessible sans manager ; si
   l'adresse configurée n'est pas encore présente, le serveur réessaie
   via systemd, sans ouvrir de listener wildcard.
-- Pas de timer ; les deux unités seront attachées à multi-user.target
-  après qualification. Le SBE (`qbo_system.launch.py`) n'est pas prévu
+- Pas de timer ; les deux unités sont prévues pour multi-user.target
+  et ont été activées après qualification nominale manuelle. Le SBE (`qbo_system.launch.py`) n'est pas prévu
   au boot. Aucun profil restauré ou démarré par systemd. Les demandes
   manuelles restent exclusivement du ressort de l'opérateur et du manager.
 
@@ -218,6 +220,64 @@ Si une session graphique est auto-ouverte, ne pas déclarer la
 qualification audio sans session graphique ; vérifier ultérieurement
 si nécessaire. La persistance des journaux entre boots reste à vérifier
 (`journalctl --list-boots` ; journald n'est pas reconfiguré ici).
+
+## Résultats réels du 27 décembre 2026 et première correction de boot
+
+- Commit candidat initial `1732880` : installation locale, essais manuels
+  sous systemd, cinq profils lancés, 18 nodes (manager et interface compris),
+  PulseAudio ReSpeaker RUNNING et transcriptions Whisper journalisées,
+  PicoTTS prêt (sortie sonore non qualifiée par ce journal). Le probe HTTPS
+  22/22 est déclaré par l'opérateur ; le fichier transmis montre une première
+  tentative interrompue 6/7 à la connexion, cause non déterminée.
+- Arrêt réel manager seul : **3,743 s**, SIGINT transmis par le launch au
+  manager ; VISION, CONVERSATION_ENGINE, VOICE_INPUT, VOICE_OUTPUT, MINIMAL
+  arrêtés dans cet ordre. Tous les processus launch/enfants visibles
+  terminent proprement, journal All profiles stopped, unité inactive,
+  interface active et seul node web visible ; absence de résidus déclarée.
+  Les journaux rosout après invalidation du contexte ROS n'ont pas empêché
+  le nettoyage ; une erreur IMU ponctuelle, timeout vidéo et avertissement
+  pkg_resources relevés, non corrigés dans le chantier interface.
+- Relance séparée des deux unités : deux nodes, HTTPS écoute sur
+  192.168.1.72:8080, aucun autre node applicatif. Audio sans session
+  graphique, readiness exhaustive et panne du manager avec profils actifs
+  non qualifiés.
+- Après enable et sudo systemctl reboot : deux unités enabled mais inactive
+  (dead), ancien timer disabled, aucun node ni entrée de journal dédiée,
+  aucun job restant, réseau IP nominal et dépendances actives.
+  Les liens multi-user.target.wants des deux unités existent et sont
+  corrects ; graphical.target par défaut. Les dépendances effectives
+  montrent que le Bringup est ordonné avant multi-user.target et après
+  jtop.service ; le web après le Bringup. Les erreurs SSSD observées ne
+  démontrent pas un lien avec Qbo.
+- Hypothèse forte : certaines versions de jetson_stats ont
+  `After=multi-user.target` dans jtop.service
+  ([issue jetson_stats #563](https://github.com/rbonghi/jetson_stats/issues/563)).
+  Vérifier la version réellement installée :
+  `systemctl show jtop.service -p After`. Si l'ordre est présent,
+  cycle multi-user.target -> qbo_bringup.service -> jtop.service ->
+  multi-user.target (relations d'attente). La présence de cette relation sur
+  Qbo n'était pas encore communiquée au moment de ce correctif candidat.
+  Sur un graphe de test systemd 257 avec unité jtop synthétique ordonnée
+  après multi-user.target, `systemd-analyze verify multi-user.target`
+  a reproduit la suppression du job qbo_bringup.service pour briser la
+  boucle ; après retrait du seul After=jtop.service, aucune boucle n'est
+  signalée dans ce scénario. Ce test n'est pas le graphe réel du Jetson.
+  Un retour verify code 0 seul ne garantit pas l'absence d'une boucle
+  corrigée par retrait de jobs : lire les messages.
+- Correction minimale candidate : retirer jtop.service de After= du
+  manager, qui démarre IDLE et n'utilise jtop que dans MINIMAL explicit.
+  Ne modifier ni jtop, ni l'environnement audio, ni les autres unités,
+  ni les launchs. Vérifier le graphe réel avec
+  `sudo systemd-analyze verify multi-user.target` ; si la boucle Qbo/jtop
+  est confirmée, actualiser la seule unité manager versionnée avec
+  `sudo install -m 0644 qbo_bringup/systemd/qbo_bringup.service /etc/systemd/system/qbo_bringup.service`,
+  puis daemon-reload, verify multi-user.target et contrôler les deux
+  liens enabled. Si aucune boucle liée à Qbo n'est signalée après
+  correction, renouveler le reboot Linux contrôlé avec manager IDLE,
+  sans profils ni SBE, et appliquer le contrôle post-boot ci-dessus.
+  Si l'hypothèse n'est pas confirmée ou si une boucle Qbo persiste,
+  examiner le graphe réel avant un nouveau reboot. Aucun changement de
+  firmware ou coupure électrique ; le timer demeure disabled.
 
 ## Retour arrière
 
