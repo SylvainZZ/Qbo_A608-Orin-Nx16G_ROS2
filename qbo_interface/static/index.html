@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Qbo Interface</title>
+    <link rel="stylesheet" href="/static/style.css?v=9">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <div class="timestamp">
+                <div id="timestampDate">--</div>
+                <div id="timestampTime">--</div>
+            </div>
+        </header>
+
+        <p class="phase-banner" role="status">En cours de développement — Supervision (WebSocket en Lecture seule). Pilotage technique authentifié des profils.
+            Les commandes matérielles historiques restent désactivées.</p>
+
+        <!-- Navigation par onglets -->
+        <nav class="tabs">
+            <button class="tab-button active" onclick="switchTab('dashboard')">Dashboard</button>
+            <button class="tab-button" onclick="switchTab('actions')">Actions</button>
+            <div class="status-msg" id="statusMsg">En attente de connexion...</div>
+        </nav>
+
+        <!-- ============================================ -->
+        <!-- ONGLET DASHBOARD -->
+        <!-- ============================================ -->
+        <div id="tab-dashboard" class="tab-content active">
+            <div class="grid dashboard-grid">
+                <div class="dashboard-column">
+                    <!-- Système Qbo (Thermique + Batterie) -->
+                    <div class="panel qbo-system-panel">
+                        <h2>🌡️ SYSTÈME (Qbo)</h2>
+                        <div class="stat-row">
+                            <span class="stat-label">CPU:</span>
+                            <span class="stat-value">
+                                <span id="cpuTemp">--</span>°C
+                                <div class="progress-bar"><div class="progress-fill" id="cpuBar"></div></div>
+                            </span>
+                        </div>
+                        <div class="stat-row">
+                            <span class="stat-label">GPU:</span>
+                            <span class="stat-value">
+                                <span id="gpuTemp">--</span>°C
+                                <div class="progress-bar"><div class="progress-fill" id="gpuBar"></div></div>
+                            </span>
+                        </div>
+                        <div class="stat-row">
+                            <span class="stat-label">CPU Load:</span>
+                            <span class="stat-value"><span id="cpuPct">--</span>%</span>
+                        </div>
+                        <div class="stat-row">
+                            <span class="stat-label">RAM:</span>
+                            <span class="stat-value">
+                                <span id="ramPct">--</span>%
+                                <div class="progress-bar"><div class="progress-fill" id="ramBar"></div></div>
+                            </span>
+                        </div>
+                        <div class="stat-row">
+                            <span class="stat-label">Power:</span>
+                            <span class="stat-value"><span id="power">--</span> W</span>
+                        </div>
+                        <div class="stat-row">
+                            <span class="stat-label">🔋 Batterie:</span>
+                            <span class="stat-value">
+                                <span id="batteryV">--</span> V
+                            </span>
+                        </div>
+                        <div class="stat-row">
+                            <span class="stat-label">Charge:</span>
+                            <span class="stat-value" id="charging">--</span>
+                        </div>
+                        <div class="stat-row">
+                            <span class="stat-label">External Power:</span>
+                            <span class="stat-value" id="externalPower">--</span>
+                        </div>
+                        <div class="stat-row">
+                            <span class="stat-label">Power PC:</span>
+                            <span class="stat-value" id="powerPC">--</span>
+                        </div>
+                        <div class="stat-row">
+                            <span class="stat-label">Power Qboard:</span>
+                            <span class="stat-value" id="powerQboard">--</span>
+                        </div>
+                    </div>
+
+                    <!-- Supervision technique du Bringup, en lecture seule -->
+                    <section class="panel bringup-panel" id="bringupPanel">
+                        <h2 class="bringup-heading">⚙️ BRINGUP MANAGER
+                            <span id="bringupState" class="diag-pill diag-missing">Non reçu</span>
+                        </h2>
+                        <p id="bringupNotice" class="diag-notice">En attente du serveur…</p>
+                        <div class="stat-row">
+                            <span class="stat-label">Profils RUNNING annoncés</span>
+                            <span id="bringupCount" class="stat-value">--</span>
+                        </div>
+                        <div id="bringupRows" class="bringup-rows"></div>
+                        <p class="diag-meta">État des processus launch, pas des capacités matérielles.</p>
+                        <div class="stat-row">
+                            <span class="stat-label">Service ManageProfile</span>
+                            <span class="diag-pill diag-missing" id="profileServiceState">Inconnu</span>
+                        </div>
+                        <div class="status-query">
+                            <label for="statusProfile" class="stat-label">Profil / consultation STATUS</label>
+                            <div class="status-query-controls">
+                                <select id="statusProfile">
+                                    <option value="MINIMAL">MINIMAL</option>
+                                    <option value="VISION">VISION</option>
+                                    <option value="VOICE_INPUT">VOICE_INPUT</option>
+                                    <option value="VOICE_OUTPUT">VOICE_OUTPUT</option>
+                                    <option value="CONVERSATION_ENGINE">CONVERSATION_ENGINE</option>
+                                </select>
+                                <button id="statusQueryButton" disabled onclick="requestProfileStatus()">Interroger</button>
+                            </div>
+                            <p id="statusQueryResult" class="diag-meta" role="status">Aucune consultation effectuée.</p>
+                        </div>
+                        <div class="status-query maintenance-panel">
+                            <div class="stat-row">
+                                <label for="maintenanceKey" class="stat-label">Accès maintenance</label>
+                                <span id="maintenanceBadge" class="diag-pill diag-missing">Verrouillé</span>
+                            </div>
+                            <div class="status-query-controls">
+                                <input id="maintenanceKey" type="password" maxlength="64" autocomplete="off"
+                                       spellcheck="false" aria-label="Clé opérateur" placeholder="Clé opérateur" disabled>
+                                <button id="maintenanceUnlock" type="button" disabled>Déverrouiller</button>
+                                <button id="maintenanceLock" type="button" disabled>Verrouiller</button>
+                            </div>
+                            <p id="maintenanceNotice" class="diag-meta" role="status">En attente du serveur…</p>
+                            <div class="status-query-controls">
+                                <button id="profileStart" type="button" disabled>Démarrer</button>
+                                <button id="profileStop" type="button" disabled>Arrêter</button>
+                                <button id="profileRestart" type="button" disabled>Redémarrer</button>
+                                <button id="profileReconcile" type="button" disabled hidden>Réconcilier</button>
+                            </div>
+                            <p id="commandNotice" class="diag-meta" role="status">Pilotage verrouillé.</p>
+                            <p id="commandResult" class="diag-meta" role="status">Aucune commande effectuée.</p>
+                        </div>
+                        <details class="diag-family bringup-raw">
+                            <summary><span class="diag-title">DIAGNOSTICS NATIFS (historique inclus)</span></summary>
+                            <div class="diag-body" id="bringupRaw"></div>
+                        </details>
+                    </section>
+
+                    <details class="panel diag-family sbe-panel" id="sbePanel">
+                        <summary>
+                            <span class="diag-title">SBE — OBSERVATIONS OPTIONNELLES</span>
+                            <span class="diag-pill diag-missing" id="sbeStatus">Non reçu</span>
+                        </summary>
+                        <p class="diag-meta">Données historiques non qualifiées, indépendantes de la supervision technique.</p>
+                        <div class="sbe-body">
+                            <!-- Système -->
+                            <div class="panel">
+                                <h2>⚙️ SYSTÈME (SBE)</h2>
+                                <div class="stat-row">
+                                    <span class="stat-label">Mode:</span>
+                                    <span class="stat-value" id="mode">--</span>
+                                </div>
+                                <div class="stat-row">
+                                    <span class="stat-label">Nœuds manquants:</span>
+                                    <span class="stat-value" id="missing">--</span>
+                                </div>
+                            </div>
+
+                            <!-- WorldState -->
+                            <div class="panel">
+                                <h2>🌍 WORLD STATE</h2>
+                                <div class="stat-row">
+                                    <span class="stat-label">Visage:</span>
+                                    <span class="stat-value" id="face">--</span>
+                                </div>
+                                <div class="stat-row">
+                                    <span class="stat-label">Personne:</span>
+                                    <span class="stat-value" id="person">--</span>
+                                </div>
+                                <div class="stat-row">
+                                    <span class="stat-label">Engagement:</span>
+                                    <span class="stat-value">
+                                        <span id="engagement">--</span>
+                                        <div class="progress-bar"><div class="progress-fill" id="engagementBar"></div></div>
+                                    </span>
+                                </div>
+                                <div class="stat-row">
+                                    <span class="stat-label">Tracking:</span>
+                                    <span class="stat-value" id="tracking">--</span>
+                                </div>
+                                <div class="stat-row">
+                                    <span class="stat-label">Conversation:</span>
+                                    <span class="stat-value" id="conversation">--</span>
+                                </div>
+                            </div>
+
+                            <!-- Session Active -->
+                            <div class="panel">
+                                <h2>📊 SESSION ACTIVE</h2>
+                                <div class="stat-row">
+                                    <span class="stat-label">État:</span>
+                                    <span class="stat-value" id="sessionStatus">
+                                        <span class="status-dim">En attente de données SBE</span>
+                                    </span>
+                                </div>
+                                <div class="stat-row">
+                                    <span class="stat-label">Personne:</span>
+                                    <span class="stat-value" id="sessionPerson">--</span>
+                                </div>
+                                <div class="stat-row">
+                                    <span class="stat-label">Durée:</span>
+                                    <span class="stat-value" id="sessionDuration">--</span>
+                                </div>
+                                <div class="stat-row">
+                                    <span class="stat-label">Dernière vue:</span>
+                                    <span class="stat-value" id="sessionLastSeen">--</span>
+                                </div>
+                                <div class="stat-row">
+                                    <span class="stat-label">Timeout:</span>
+                                    <span class="stat-value" id="sessionTimeout">--</span>
+                                </div>
+                            </div>
+
+                            <!-- Position & Carte -->
+                            <div class="panel">
+                                <h2>📍 POSITION & CARTE</h2>
+                                <canvas id="mapCanvas" width="300" height="300" style="border: 1px solid #334155; border-radius: 4px; background: #0f172a;"></canvas>
+                                <div class="stat-row" style="margin-top: 10px;">
+                                    <span class="stat-label">Position:</span>
+                                    <span class="stat-value" id="posXYZ">--</span>
+                                </div>
+                                <div class="stat-row">
+                                    <span class="stat-label">Distance:</span>
+                                    <span class="stat-value" id="posDist">--</span>
+                                </div>
+                                <div class="stat-row">
+                                    <span class="stat-label">Angle:</span>
+                                    <span class="stat-value" id="posAngle">--</span>
+                                </div>
+                            </div>
+
+                            <!-- Intent Pipeline -->
+                            <div class="panel">
+                                <h2>🎯 INTENT PIPELINE</h2>
+                                <div class="intent-flow">
+                                    <div>
+                                        <div class="stat-label">Raw Intent</div>
+                                        <div class="intent-box" id="rawIntent">---</div>
+                                    </div>
+                                    <div class="intent-arrow">→</div>
+                                    <div>
+                                        <div class="stat-label">Filtered Intent</div>
+                                        <div class="intent-box" id="filteredIntent">---</div>
+                                    </div>
+                                    <div class="intent-arrow">→</div>
+                                    <div>
+                                        <div class="stat-label">Status</div>
+                                        <div class="intent-box" id="intentStatus">---</div>
+                                    </div>
+                                </div>
+                                <div class="stat-row" style="margin-top: 15px;">
+                                    <span class="stat-label">Raison:</span>
+                                    <span class="stat-value" id="intentReason">--</span>
+                                </div>
+                            </div>
+                            <!-- Log SBE historique -->
+                            <div class="panel">
+                                <h2>📋 LOG (14 derniers événements)</h2>
+                                <div style="margin-bottom: 10px;">
+                                    <span class="stat-label">
+                                        Events: <span id="eventCount">0</span> |
+                                        Intents: <span id="intentCount">0</span> |
+                                        Bloqués: <span id="blockedCount">0</span>
+                                    </span>
+                                </div>
+                                <div class="log-container" id="logContainer">
+                                    <div class="status-dim">En attente d'événements...</div>
+                                </div>
+                            </div>
+
+                        </div>
+                    </details>
+                </div>
+                <div class="dashboard-column">
+                    <!-- Diagnostics natifs -->
+                    <div class="panel diagnostic-panel">
+                        <h2>🔌 DIAGNOSTICS</h2>
+                        <p id="diagnosticNotice" class="diag-notice">En attente du serveur...</p>
+                        <div id="diagnosticPanels" class="diag-panels"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <!-- Fin onglet Dashboard -->
+
+        <!-- ============================================ -->
+        <!-- ONGLET ACTIONS -->
+        <!-- ============================================ -->
+        <div id="tab-actions" class="tab-content">
+            <div class="actions-container">
+                <p class="phase-banner">Commandes matérielles historiques bloquées ; les profils se pilotent dans le Dashboard.</p>
+                
+                <!-- Tracking Actions -->
+                <div class="action-category">
+                    <h2>👁️ TRACKING & RECHERCHE</h2>
+                    <div class="action-buttons">
+                        <button disabled class="btn-action btn-tracking" onclick="sendIntent('TRACK_FACE_HEAD_ONLY')">
+                            🎯 Suivi Tête Seule
+                        </button>
+                        <button disabled class="btn-action btn-tracking" onclick="sendIntent('TRACK_FACE_FULL')">
+                            🎯 Suivi Complet (Tête + Base)
+                        </button>
+                        <button disabled class="btn-action btn-stop" onclick="sendIntent('STOP_FACE_TRACKING')">
+                            ⏹️ Arrêter Suivi
+                        </button>
+                        <button disabled class="btn-action btn-tracking" onclick="sendIntent('START_PERSON_SEARCH')">
+                            🔍 Recherche Personne
+                        </button>
+                        <button disabled class="btn-action btn-stop" onclick="sendIntent('STOP_PERSON_SEARCH')">
+                            ⏹️ Arrêter Recherche
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Display Actions - Nez LED -->
+                <div class="action-category">
+                    <h2>💡 NEZ LED (Auto-extinction 2s)</h2>
+                    <div class="action-buttons">
+                        <button disabled class="btn-action btn-led" onclick="sendIntent('SET_NOSE_COLOR', {color: 4, duration: 2.0})">
+                            🟢 Vert (2s)
+                        </button>
+                        <button disabled class="btn-action btn-led" onclick="sendIntent('SET_NOSE_COLOR', {color: 1, duration: 2.0})">
+                            🔴 Rouge (2s)
+                        </button>
+                        <button disabled class="btn-action btn-led" onclick="sendIntent('SET_NOSE_COLOR', {color: 2, duration: 2.0})">
+                            🔵 Bleu (2s)
+                        </button>
+                        <button disabled class="btn-action btn-led" onclick="sendIntent('SET_NOSE_COLOR', {color: 5, duration: 2.0})">
+                            🟡 Jaune (2s)
+                        </button>
+                        <button disabled class="btn-action btn-led" onclick="sendIntent('SET_NOSE_COLOR', {color: 6, duration: 2.0})">
+                            🔵 Cyan (2s)
+                        </button>
+                        <button disabled class="btn-action btn-led" onclick="sendIntent('SET_NOSE_COLOR', {color: 7, duration: 2.0})">
+                            ⚪ Blanc (2s)
+                        </button>
+                        <button disabled class="btn-action btn-led" onclick="sendIntent('SET_NOSE_COLOR', {color: 4, duration: 0})">
+                            🟢 Permanent
+                        </button>
+                        <button disabled class="btn-action btn-stop" onclick="sendIntent('SET_NOSE_COLOR', {color: 0, duration: 0})">
+                            ⚫ OFF
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Display Actions - Bouche LED -->
+                <div class="action-category">
+                    <h2>😊 BOUCHE LED (Auto-extinction 2s)</h2>
+                    <div class="action-buttons">
+                        <button disabled class="btn-action btn-display" onclick="sendIntent('SHOW_SMILE', {variant: 'happy', duration: 2.0})">
+                            😄 Très Heureux
+                        </button>
+                        <button disabled class="btn-action btn-display" onclick="sendIntent('SHOW_SMILE', {variant: 'big', duration: 2.0})">
+                            😃 Grand Sourire
+                        </button>
+                        <button disabled class="btn-action btn-display" onclick="sendIntent('SHOW_SMILE', {variant: 'normal', duration: 2.0})">
+                            🙂 Sourire Normal
+                        </button>
+                        <button disabled class="btn-action btn-display" onclick="sendIntent('SHOW_SMILE', {variant: 'wink', duration: 2.0})">
+                            😉 Clin d'Œil
+                        </button>
+                        <button disabled class="btn-action btn-display" onclick="sendIntent('SHOW_SMILE', {variant: 'excited', duration: 2.0})">
+                            🤩 Excité
+                        </button>
+                        <button disabled class="btn-action btn-display" onclick="sendIntent('SHOW_SMILE', {variant: 'surprised', duration: 2.0})">
+                            😮 Surpris
+                        </button>
+                        <button disabled class="btn-action btn-display" onclick="sendIntent('SHOW_SMILE', {variant: 'thinking', duration: 2.0})">
+                            🤔 Réflexion
+                        </button>
+                        <button disabled class="btn-action btn-display" onclick="sendIntent('SHOW_SMILE', {variant: 'neutral', duration: 2.0})">
+                            😐 Neutre
+                        </button>
+                        <button disabled class="btn-action btn-display" onclick="sendIntent('SHOW_SMILE', {variant: 'worried', duration: 2.0})">
+                            😟 Inquiet
+                        </button>
+                        <button disabled class="btn-action btn-display" onclick="sendIntent('SHOW_SMILE', {variant: 'sad', duration: 2.0})">
+                            😢 Triste
+                        </button>
+                        <button disabled class="btn-action btn-display" onclick="sendIntent('SHOW_SMILE', {variant: 'angry', duration: 2.0})">
+                            😠 En Colère
+                        </button>
+                        <button disabled class="btn-action btn-display" onclick="sendIntent('SHOW_SMILE', {variant: 'sleepy', duration: 2.0})">
+                            😴 Endormi
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Display Actions - LCD -->
+                <div class="action-category">
+                    <h2>📺 ÉCRAN LCD</h2>
+                    <div class="action-buttons">
+                        <button disabled class="btn-action btn-display" onclick="sendIntent('DISPLAY_TEXT', {line1: 'Hello!', line2: 'Test QBO'})">
+                            📺 Texte Test
+                        </button>
+                        <button disabled class="btn-action btn-stop" onclick="sendIntent('CLEAR_DISPLAY')">
+                            🗑️ Effacer LCD
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Speech Actions -->
+                <div class="action-category">
+                    <h2>🔊 PAROLE & TTS</h2>
+                    <div class="action-buttons">
+                        <button disabled class="btn-action btn-speech" onclick="sendIntent('SAY_SHORT_PHRASE', {text: 'Bonjour !', language: 'fr'})">
+                            👋 Dire "Bonjour"
+                        </button>
+                        <button disabled class="btn-action btn-speech" onclick="sendIntent('SAY_SHORT_PHRASE', {text: 'Je suis prêt', language: 'fr'})">
+                            ✅ Dire "Je suis prêt"
+                        </button>
+                        <button disabled class="btn-action btn-speech" onclick="sendIntent('SAY_SHORT_PHRASE', {text: 'Test de synthèse vocale', language: 'fr'})">
+                            🎤 Test TTS
+                        </button>
+                        <button disabled class="btn-action btn-stop" onclick="sendIntent('STOP_SPEAKING')">
+                            🔇 Arrêter Parole
+                        </button>
+                    </div>
+                    <div class="custom-speech">
+                        <input disabled type="text" id="customSpeechText" placeholder="Texte personnalisé..." class="input-text">
+                        <button disabled class="btn-action btn-speech" onclick="sendCustomSpeech()">
+                            💬 Parler
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Social Actions -->
+                <div class="action-category">
+                    <h2>🤝 INTERACTIONS SOCIALES (Bouche + Parole)</h2>
+                    
+                    <!-- Salutations -->
+                    <h3 style="color: #94a3b8; font-size: 14px; margin: 15px 0 10px 0;">👋 Salutations</h3>
+                    <div class="action-buttons">
+                        <button disabled class="btn-action btn-social" onclick="sendIntent('GREET_PERSON', {name: 'Utilisateur', smile: 'happy', duration: 3.0})">
+                            😄 Saluer Joyeusement
+                        </button>
+                        <button disabled class="btn-action btn-social" onclick="sendIntent('GREET_PERSON', {name: 'Utilisateur', smile: 'normal', duration: 2.5})">
+                            🙂 Saluer Normalement
+                        </button>
+                        <button disabled class="btn-action btn-social" onclick="sendIntent('EXPRESS_RECOGNITION', {name: 'Utilisateur', smile: 'wink', duration: 2.5})">
+                            😉 Reconnaissance (Clin d'Œil)
+                        </button>
+                        <button disabled class="btn-action btn-social" onclick="sendIntent('EXPRESS_RECOGNITION', {name: 'Utilisateur', smile: 'excited', duration: 3.0})">
+                            🤩 Reconnaissance Enthousiaste
+                        </button>
+                    </div>
+                    
+                    <!-- Émotions complètes -->
+                    <h3 style="color: #94a3b8; font-size: 14px; margin: 15px 0 10px 0;">🎭 Émotions (Nez + Bouche + Voix)</h3>
+                    <div class="action-buttons">
+                        <button disabled class="btn-action btn-social" onclick="sendIntent('EXPRESS_EMOTION', {emotion: 'happy', speak: true})">
+                            😊 Content
+                        </button>
+                        <button disabled class="btn-action btn-social" onclick="sendIntent('EXPRESS_EMOTION', {emotion: 'excited', speak: true})">
+                            🤩 Excité
+                        </button>
+                        <button disabled class="btn-action btn-social" onclick="sendIntent('EXPRESS_EMOTION', {emotion: 'surprised', speak: true})">
+                            😮 Surpris
+                        </button>
+                        <button disabled class="btn-action btn-social" onclick="sendIntent('EXPRESS_EMOTION', {emotion: 'thinking', speak: true})">
+                            🤔 Réflexion
+                        </button>
+                        <button disabled class="btn-action btn-social" onclick="sendIntent('EXPRESS_EMOTION', {emotion: 'worried', speak: true})">
+                            😟 Inquiet
+                        </button>
+                        <button disabled class="btn-action btn-social" onclick="sendIntent('EXPRESS_EMOTION', {emotion: 'sad', speak: true})">
+                            😢 Triste
+                        </button>
+                        <button disabled class="btn-action btn-social" onclick="sendIntent('EXPRESS_EMOTION', {emotion: 'angry', speak: true})">
+                            😠 En Colère
+                        </button>
+                        <button disabled class="btn-action btn-social" onclick="sendIntent('EXPRESS_EMOTION', {emotion: 'sleepy', speak: true})">
+                            😴 Fatigué
+                        </button>
+                        <button disabled class="btn-action btn-social" onclick="sendIntent('EXPRESS_EMOTION', {emotion: 'neutral', speak: false})">
+                            😐 Neutre (Silent)
+                        </button>
+                    </div>
+                    
+                    <!-- Personnalisé -->
+                    <h3 style="color: #94a3b8; font-size: 14px; margin: 15px 0 10px 0;">✏️ Personnalisé</h3>
+                    <div class="custom-speech">
+                        <input disabled type="text" id="customPersonName" placeholder="Nom de la personne..." class="input-text">
+                        <button disabled class="btn-action btn-social" onclick="sendCustomGreet()">
+                            👋 Saluer
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Log des actions -->
+                <div class="action-category">
+                    <h2>📋 LOG DES ACTIONS</h2>
+                    <div class="action-log" id="actionLog">
+                        <div class="status-dim">Aucune action envoyée</div>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+        <!-- Fin onglet Actions -->
+
+    </div>
+
+    <script src="/static/diagnostic_panels.js?v=7"></script>
+    <script src="/static/bringup_panel.js?v=7"></script>
+    <script src="/static/dashboard.js?v=9"></script>
+    <script src="/static/maintenance.js?v=9"></script>
+</body>
+</html>

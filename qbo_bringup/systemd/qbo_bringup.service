@@ -1,0 +1,30 @@
+[Unit]
+Description=Qbo ROS 2 Bringup Manager (IDLE at startup)
+# Keep the user audio runtime ordered before the manager.
+# Do not order after jtop: some jetson_stats units start after multi-user.target,
+# which would create a boot cycle (this service is WantedBy multi-user.target).
+Wants=user@1000.service
+After=user@1000.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=qbo-v2
+WorkingDirectory=/home/qbo-v2/qbo_ws
+Environment=HOME=/home/qbo-v2
+Environment=XDG_RUNTIME_DIR=/run/user/1000
+Environment=PULSE_SERVER=unix:/run/user/1000/pulse/native
+Environment=ROS_DOMAIN_ID=0 ROS_LOCALHOST_ONLY=0 PYTHONUNBUFFERED=1
+# Noninteractive launch explicitly forwards SIGINT to the manager.
+ExecStart=/bin/bash -c 'source /opt/ros/humble/setup.bash && source /home/qbo-v2/qbo_usb_cam_ws/install/setup.bash && source /home/qbo-v2/qbo_ws/install/setup.bash && exec ros2 launch --noninteractive qbo_bringup qbo_startup.launch.py'
+Restart=always
+RestartSec=10
+# Signal only the launch leader first; preserve the manager's stop order.
+KillMode=mixed
+KillSignal=SIGINT
+TimeoutStopSec=120
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
