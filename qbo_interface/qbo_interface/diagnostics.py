@@ -6,6 +6,8 @@ import math
 import re
 import time
 
+from .bringup import bringup_snapshot
+
 
 LEVEL_NAMES = {0: 'OK', 1: 'WARN', 2: 'ERROR', 3: 'STALE'}
 MAX_ENTRIES = 256
@@ -70,19 +72,26 @@ class DiagnosticCache:
         self.clock = clock
         self.records = OrderedDict()
         self.evictions = 0
+        self.batch_id = 0
 
     def ingest(self, statuses):
         """Copy ROS DiagnosticStatus fields; an array is not a full inventory."""
         received = self.clock()
+        self.batch_id += 1
+        seen = set()
         for status in statuses:
             key = (status.hardware_id, status.name)
             self.records[key] = (received, {
+                # Identity of the received array, not the ROS time or age.
+                'batch_id': self.batch_id,
+                'duplicate_in_batch': key in seen,
                 'hardware_id': status.hardware_id,
                 'name': status.name,
                 'level': native_level(status.level),
                 'message': status.message,
                 'values': [{'key': pair.key, 'value': pair.value} for pair in status.values],
             })
+            seen.add(key)
             self.records.move_to_end(key)
             if len(self.records) > MAX_ENTRIES:
                 self.records.popitem(last=False)
@@ -126,6 +135,7 @@ class DiagnosticCache:
                 'evictions': self.evictions,
                 'entries': entries,
             },
+            'bringup': bringup_snapshot(entries),
             'battery': battery,
             'thermal': thermal,
         }

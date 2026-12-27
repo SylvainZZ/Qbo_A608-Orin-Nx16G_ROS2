@@ -178,89 +178,6 @@ header {
     background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%);
 }
 
-/* ========================================= */
-/* PROFILS - Interface en cartes */
-/* ========================================= */
-
-.profile-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-    gap: 15px;
-    margin-top: 15px;
-}
-
-.profile-card {
-    background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
-    border: 2px solid #334155;
-    border-radius: 10px;
-    padding: 15px;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    transition: all 0.3s;
-}
-
-.profile-card:hover {
-    border-color: #06b6d4;
-    transform: translateY(-2px);
-    box-shadow: 0 4px 12px rgba(6, 182, 212, 0.3);
-}
-
-.profile-title {
-    font-weight: bold;
-    font-size: 13px;
-    color: #06b6d4;
-    text-align: center;
-    border-bottom: 1px solid #334155;
-    padding-bottom: 8px;
-}
-
-.profile-buttons {
-    display: flex;
-    gap: 8px;
-    justify-content: center;
-}
-
-.btn-play-small,
-.btn-stop-small {
-    flex: 1;
-    padding: 10px;
-    border: none;
-    border-radius: 6px;
-    cursor: pointer;
-    font-size: 18px;
-    font-family: 'Consolas', 'Monaco', monospace;
-    transition: all 0.2s;
-    font-weight: bold;
-}
-
-.btn-play-small {
-    background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
-    color: white;
-}
-
-.btn-play-small:hover {
-    background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
-    transform: scale(1.05);
-    box-shadow: 0 2px 8px rgba(59, 130, 246, 0.5);
-}
-
-.btn-stop-small {
-    background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%);
-    color: white;
-}
-
-.btn-stop-small:hover {
-    background: linear-gradient(135deg, #dc2626 0%, #b91c1c 100%);
-    transform: scale(1.05);
-    box-shadow: 0 2px 8px rgba(239, 68, 68, 0.5);
-}
-
-.btn-play-small:active,
-.btn-stop-small:active {
-    transform: scale(0.95);
-}
-
 .custom-speech {
     margin-top: 15px;
     display: flex;
@@ -696,4 +613,41 @@ header {
     #mapCanvas { max-width: 100%; height: auto; }
     .diag-badges { max-width: 58%; }
     .diag-family > summary, .diag-controller > summary { padding: 9px 6px; gap: 5px; }
+}
+
+/* Phase 2C: process supervision and optional legacy observations. */
+.bringup-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+.bringup-rows {
+    display: grid;
+    gap: 7px;
+    margin-top: 12px;
+}
+.bringup-row {
+    background: #172235;
+    border: 1px solid #334155;
+    border-radius: 5px;
+    padding: 10px;
+}
+.bringup-row-heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    font-size: .85em;
+}
+.bringup-row-heading strong { min-width: 0; overflow-wrap: anywhere; }
+.bringup-raw { margin-top: 14px; }
+.sbe-panel { padding: 8px; }
+.sbe-panel > .diag-meta { margin: 8px 10px; }
+.sbe-body { display: grid; gap: 10px; }
+@media (max-width: 1200px) {
+    .dashboard-grid .bringup-panel { order: 1; }
+    .dashboard-grid .diagnostic-panel { order: 2; }
+    .dashboard-grid .sbe-panel { order: 3; }
 }

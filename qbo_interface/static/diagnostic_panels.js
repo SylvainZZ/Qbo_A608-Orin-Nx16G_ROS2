@@ -225,7 +225,9 @@ function updateDiagnosticPanels(diagnostics) {
     const root = document.getElementById('diagnosticPanels');
     const notice = document.getElementById('diagnosticNotice');
     const entries = Array.isArray(diagnostics?.entries) ? diagnostics.entries : [];
-    const groups = buildDiagnosticGroups(entries);
+    // The dedicated Bringup panel presents its raw entries, including history.
+    // Unknown or noncanonical identities remain visible here.
+    const groups = buildDiagnosticGroups(entries.filter(entry => !isBringupDiagnostic(entry)));
     const stale = diagnostics?.stale_after_s;
     const evictions = diagnostics?.evictions;
     notice.textContent = Number.isFinite(stale)
@@ -238,7 +240,7 @@ function updateDiagnosticPanels(diagnostics) {
 
     for (const family of groups) {
         if (!diagnosticViews.has(family.id)) {
-            const view = makeDiagnosticDisclosure(family.title, 'diag-family', family.id !== 'startup-history');
+            const view = makeDiagnosticDisclosure(family.title, 'diag-family', false);
             view.rows = new Map();
             view.details.dataset.family = family.id;
             root.append(view.details);

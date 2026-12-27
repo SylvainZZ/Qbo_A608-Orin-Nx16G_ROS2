@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Qbo Interface</title>
-    <link rel="stylesheet" href="/static/style.css?v=5">
+    <link rel="stylesheet" href="/static/style.css?v=6">
 </head>
 <body>
     <div class="container">
@@ -15,8 +15,8 @@
             </div>
         </header>
 
-        <p class="phase-banner" role="status">Phase 2B — Lecture seule. Diagnostics natifs ; données SBE historiques non qualifiées ;
-            commandes et gestion des profils désactivées. Accès local par tunnel SSH.</p>
+        <p class="phase-banner" role="status">Phase 2C — Lecture seule. Supervision technique et profils ; commandes désactivées.
+            Accès local par tunnel SSH.</p>
 
         <!-- Navigation par onglets -->
         <nav class="tabs">
@@ -87,120 +87,158 @@
                         </div>
                     </div>
 
-                    <!-- Système -->
-                    <div class="panel">
-                        <h2>⚙️ SYSTÈME (SBE optionnel)</h2>
+                    <!-- Supervision technique du Bringup, en lecture seule -->
+                    <section class="panel bringup-panel" id="bringupPanel">
+                        <h2 class="bringup-heading">⚙️ BRINGUP MANAGER
+                            <span id="bringupState" class="diag-pill diag-missing">Non reçu</span>
+                        </h2>
+                        <p id="bringupNotice" class="diag-notice">En attente du serveur…</p>
                         <div class="stat-row">
-                            <span class="stat-label">Mode:</span>
-                            <span class="stat-value" id="mode">--</span>
+                            <span class="stat-label">Profils RUNNING annoncés</span>
+                            <span id="bringupCount" class="stat-value">--</span>
                         </div>
-                        <div class="stat-row">
-                            <span class="stat-label">Profils (phase 3):</span>
-                            <span class="stat-value" id="profile">--</span>
-                        </div>
-                        <div class="stat-row">
-                            <span class="stat-label">Nœuds manquants:</span>
-                            <span class="stat-value" id="missing">--</span>
-                        </div>
-                    </div>
+                        <div id="bringupRows" class="bringup-rows"></div>
+                        <p class="diag-meta">État des processus launch, pas des capacités matérielles.</p>
+                        <details class="diag-family bringup-raw">
+                            <summary><span class="diag-title">DIAGNOSTICS NATIFS (historique inclus)</span></summary>
+                            <div class="diag-body" id="bringupRaw"></div>
+                        </details>
+                    </section>
 
-                    <!-- WorldState -->
-                    <div class="panel">
-                        <h2>🌍 WORLD STATE</h2>
-                        <div class="stat-row">
-                            <span class="stat-label">Visage:</span>
-                            <span class="stat-value" id="face">--</span>
-                        </div>
-                        <div class="stat-row">
-                            <span class="stat-label">Personne:</span>
-                            <span class="stat-value" id="person">--</span>
-                        </div>
-                        <div class="stat-row">
-                            <span class="stat-label">Engagement:</span>
-                            <span class="stat-value">
-                                <span id="engagement">--</span>
-                                <div class="progress-bar"><div class="progress-fill" id="engagementBar"></div></div>
-                            </span>
-                        </div>
-                        <div class="stat-row">
-                            <span class="stat-label">Tracking:</span>
-                            <span class="stat-value" id="tracking">--</span>
-                        </div>
-                        <div class="stat-row">
-                            <span class="stat-label">Conversation:</span>
-                            <span class="stat-value" id="conversation">--</span>
-                        </div>
-                    </div>
-
-                    <!-- Session Active -->
-                    <div class="panel">
-                        <h2>📊 SESSION ACTIVE</h2>
-                        <div class="stat-row">
-                            <span class="stat-label">État:</span>
-                            <span class="stat-value" id="sessionStatus">
-                                <span class="status-dim">En attente de données SBE</span>
-                            </span>
-                        </div>
-                        <div class="stat-row">
-                            <span class="stat-label">Personne:</span>
-                            <span class="stat-value" id="sessionPerson">--</span>
-                        </div>
-                        <div class="stat-row">
-                            <span class="stat-label">Durée:</span>
-                            <span class="stat-value" id="sessionDuration">--</span>
-                        </div>
-                        <div class="stat-row">
-                            <span class="stat-label">Dernière vue:</span>
-                            <span class="stat-value" id="sessionLastSeen">--</span>
-                        </div>
-                        <div class="stat-row">
-                            <span class="stat-label">Timeout:</span>
-                            <span class="stat-value" id="sessionTimeout">--</span>
-                        </div>
-                    </div>
-
-                    <!-- Position & Carte -->
-                    <div class="panel">
-                        <h2>📍 POSITION & CARTE</h2>
-                        <canvas id="mapCanvas" width="300" height="300" style="border: 1px solid #334155; border-radius: 4px; background: #0f172a;"></canvas>
-                        <div class="stat-row" style="margin-top: 10px;">
-                            <span class="stat-label">Position:</span>
-                            <span class="stat-value" id="posXYZ">--</span>
-                        </div>
-                        <div class="stat-row">
-                            <span class="stat-label">Distance:</span>
-                            <span class="stat-value" id="posDist">--</span>
-                        </div>
-                        <div class="stat-row">
-                            <span class="stat-label">Angle:</span>
-                            <span class="stat-value" id="posAngle">--</span>
-                        </div>
-                    </div>
-
-                    <!-- Intent Pipeline -->
-                    <div class="panel">
-                        <h2>🎯 INTENT PIPELINE</h2>
-                        <div class="intent-flow">
-                            <div>
-                                <div class="stat-label">Raw Intent</div>
-                                <div class="intent-box" id="rawIntent">---</div>
+                    <details class="panel diag-family sbe-panel" id="sbePanel">
+                        <summary>
+                            <span class="diag-title">SBE — OBSERVATIONS OPTIONNELLES</span>
+                            <span class="diag-pill diag-missing" id="sbeStatus">Non reçu</span>
+                        </summary>
+                        <p class="diag-meta">Données historiques non qualifiées, indépendantes de la supervision technique.</p>
+                        <div class="sbe-body">
+                            <!-- Système -->
+                            <div class="panel">
+                                <h2>⚙️ SYSTÈME (SBE)</h2>
+                                <div class="stat-row">
+                                    <span class="stat-label">Mode:</span>
+                                    <span class="stat-value" id="mode">--</span>
+                                </div>
+                                <div class="stat-row">
+                                    <span class="stat-label">Nœuds manquants:</span>
+                                    <span class="stat-value" id="missing">--</span>
+                                </div>
                             </div>
-                            <div class="intent-arrow">→</div>
-                            <div>
-                                <div class="stat-label">Filtered Intent</div>
-                                <div class="intent-box" id="filteredIntent">---</div>
+
+                            <!-- WorldState -->
+                            <div class="panel">
+                                <h2>🌍 WORLD STATE</h2>
+                                <div class="stat-row">
+                                    <span class="stat-label">Visage:</span>
+                                    <span class="stat-value" id="face">--</span>
+                                </div>
+                                <div class="stat-row">
+                                    <span class="stat-label">Personne:</span>
+                                    <span class="stat-value" id="person">--</span>
+                                </div>
+                                <div class="stat-row">
+                                    <span class="stat-label">Engagement:</span>
+                                    <span class="stat-value">
+                                        <span id="engagement">--</span>
+                                        <div class="progress-bar"><div class="progress-fill" id="engagementBar"></div></div>
+                                    </span>
+                                </div>
+                                <div class="stat-row">
+                                    <span class="stat-label">Tracking:</span>
+                                    <span class="stat-value" id="tracking">--</span>
+                                </div>
+                                <div class="stat-row">
+                                    <span class="stat-label">Conversation:</span>
+                                    <span class="stat-value" id="conversation">--</span>
+                                </div>
                             </div>
-                            <div class="intent-arrow">→</div>
-                            <div>
-                                <div class="stat-label">Status</div>
-                                <div class="intent-box" id="intentStatus">---</div>
+
+                            <!-- Session Active -->
+                            <div class="panel">
+                                <h2>📊 SESSION ACTIVE</h2>
+                                <div class="stat-row">
+                                    <span class="stat-label">État:</span>
+                                    <span class="stat-value" id="sessionStatus">
+                                        <span class="status-dim">En attente de données SBE</span>
+                                    </span>
+                                </div>
+                                <div class="stat-row">
+                                    <span class="stat-label">Personne:</span>
+                                    <span class="stat-value" id="sessionPerson">--</span>
+                                </div>
+                                <div class="stat-row">
+                                    <span class="stat-label">Durée:</span>
+                                    <span class="stat-value" id="sessionDuration">--</span>
+                                </div>
+                                <div class="stat-row">
+                                    <span class="stat-label">Dernière vue:</span>
+                                    <span class="stat-value" id="sessionLastSeen">--</span>
+                                </div>
+                                <div class="stat-row">
+                                    <span class="stat-label">Timeout:</span>
+                                    <span class="stat-value" id="sessionTimeout">--</span>
+                                </div>
                             </div>
+
+                            <!-- Position & Carte -->
+                            <div class="panel">
+                                <h2>📍 POSITION & CARTE</h2>
+                                <canvas id="mapCanvas" width="300" height="300" style="border: 1px solid #334155; border-radius: 4px; background: #0f172a;"></canvas>
+                                <div class="stat-row" style="margin-top: 10px;">
+                                    <span class="stat-label">Position:</span>
+                                    <span class="stat-value" id="posXYZ">--</span>
+                                </div>
+                                <div class="stat-row">
+                                    <span class="stat-label">Distance:</span>
+                                    <span class="stat-value" id="posDist">--</span>
+                                </div>
+                                <div class="stat-row">
+                                    <span class="stat-label">Angle:</span>
+                                    <span class="stat-value" id="posAngle">--</span>
+                                </div>
+                            </div>
+
+                            <!-- Intent Pipeline -->
+                            <div class="panel">
+                                <h2>🎯 INTENT PIPELINE</h2>
+                                <div class="intent-flow">
+                                    <div>
+                                        <div class="stat-label">Raw Intent</div>
+                                        <div class="intent-box" id="rawIntent">---</div>
+                                    </div>
+                                    <div class="intent-arrow">→</div>
+                                    <div>
+                                        <div class="stat-label">Filtered Intent</div>
+                                        <div class="intent-box" id="filteredIntent">---</div>
+                                    </div>
+                                    <div class="intent-arrow">→</div>
+                                    <div>
+                                        <div class="stat-label">Status</div>
+                                        <div class="intent-box" id="intentStatus">---</div>
+                                    </div>
+                                </div>
+                                <div class="stat-row" style="margin-top: 15px;">
+                                    <span class="stat-label">Raison:</span>
+                                    <span class="stat-value" id="intentReason">--</span>
+                                </div>
+                            </div>
+                            <!-- Log SBE historique -->
+                            <div class="panel">
+                                <h2>📋 LOG (14 derniers événements)</h2>
+                                <div style="margin-bottom: 10px;">
+                                    <span class="stat-label">
+                                        Events: <span id="eventCount">0</span> |
+                                        Intents: <span id="intentCount">0</span> |
+                                        Bloqués: <span id="blockedCount">0</span>
+                                    </span>
+                                </div>
+                                <div class="log-container" id="logContainer">
+                                    <div class="status-dim">En attente d'événements...</div>
+                                </div>
+                            </div>
+
                         </div>
-                        <div class="stat-row" style="margin-top: 15px;">
-                            <span class="stat-label">Raison:</span>
-                            <span class="stat-value" id="intentReason">--</span>
-                        </div>
-                    </div>
+                    </details>
                 </div>
                 <div class="dashboard-column">
                     <!-- Diagnostics natifs -->
@@ -209,22 +247,6 @@
                         <p id="diagnosticNotice" class="diag-notice">En attente du serveur...</p>
                         <div id="diagnosticPanels" class="diag-panels"></div>
                     </div>
-
-                    <!-- Log (à droite, dynamique) -->
-                    <div class="panel">
-                        <h2>📋 LOG (14 derniers événements)</h2>
-                        <div style="margin-bottom: 10px;">
-                            <span class="stat-label">
-                                Events: <span id="eventCount">0</span> |
-                                Intents: <span id="intentCount">0</span> |
-                                Bloqués: <span id="blockedCount">0</span>
-                            </span>
-                        </div>
-                        <div class="log-container" id="logContainer">
-                            <div class="status-dim">En attente d'événements...</div>
-                        </div>
-                    </div>
-
                 </div>
             </div>
         </div>
@@ -235,7 +257,7 @@
         <!-- ============================================ -->
         <div id="tab-actions" class="tab-content">
             <div class="actions-container">
-                <p class="phase-banner">Commandes bloquées par le serveur pendant la phase 2B.</p>
+                <p class="phase-banner">Commandes bloquées par le serveur pendant la phase 2C.</p>
                 
                 <!-- Tracking Actions -->
                 <div class="action-category">
@@ -434,55 +456,6 @@
                     </div>
                 </div>
 
-                <!-- Profile Actions -->
-                <div class="action-category">
-                    <h2>⚙️ GESTION PROFILS</h2>
-                    <div class="profile-grid">
-                        <div class="profile-card">
-                            <div class="profile-title">MINIMAL</div>
-                            <div class="profile-buttons">
-                                <button disabled class="btn-play-small" onclick="sendIntent('START_PROFILE', {profile: 'MINIMAL'})" title="Démarrer MINIMAL">▶️</button>
-                                <button disabled class="btn-stop-small" onclick="sendIntent('STOP_PROFILE', {profile: 'MINIMAL'})" title="Arrêter MINIMAL">⏹️</button>
-                            </div>
-                        </div>
-                        <div class="profile-card">
-                            <div class="profile-title">VISION</div>
-                            <div class="profile-buttons">
-                                <button disabled class="btn-play-small" onclick="sendIntent('START_PROFILE', {profile: 'VISION'})" title="Démarrer VISION">▶️</button>
-                                <button disabled class="btn-stop-small" onclick="sendIntent('STOP_PROFILE', {profile: 'VISION'})" title="Arrêter VISION">⏹️</button>
-                            </div>
-                        </div>
-                        <div class="profile-card">
-                            <div class="profile-title">NAVIGATION</div>
-                            <div class="profile-buttons">
-                                <button disabled class="btn-play-small" onclick="sendIntent('START_PROFILE', {profile: 'NAVIGATION'})" title="Démarrer NAVIGATION">▶️</button>
-                                <button disabled class="btn-stop-small" onclick="sendIntent('STOP_PROFILE', {profile: 'NAVIGATION'})" title="Arrêter NAVIGATION">⏹️</button>
-                            </div>
-                        </div>
-                        <div class="profile-card">
-                            <div class="profile-title">VOICE OUTPUT</div>
-                            <div class="profile-buttons">
-                                <button disabled class="btn-play-small" onclick="sendIntent('START_PROFILE', {profile: 'VOICE_OUTPUT'})" title="Démarrer VOICE_OUTPUT">▶️</button>
-                                <button disabled class="btn-stop-small" onclick="sendIntent('STOP_PROFILE', {profile: 'VOICE_OUTPUT'})" title="Arrêter VOICE_OUTPUT">⏹️</button>
-                            </div>
-                        </div>
-                        <div class="profile-card">
-                            <div class="profile-title">VOICE INPUT</div>
-                            <div class="profile-buttons">
-                                <button disabled class="btn-play-small" onclick="sendIntent('START_PROFILE', {profile: 'VOICE_INPUT'})" title="Démarrer VOICE_INPUT">▶️</button>
-                                <button disabled class="btn-stop-small" onclick="sendIntent('STOP_PROFILE', {profile: 'VOICE_INPUT'})" title="Arrêter VOICE_INPUT">⏹️</button>
-                            </div>
-                        </div>
-                        <div class="profile-card">
-                            <div class="profile-title">CONVERSATION</div>
-                            <div class="profile-buttons">
-                                <button disabled class="btn-play-small" onclick="sendIntent('START_PROFILE', {profile: 'CONVERSATION_ENGINE'})" title="Démarrer CONVERSATION_ENGINE">▶️</button>
-                                <button disabled class="btn-stop-small" onclick="sendIntent('STOP_PROFILE', {profile: 'CONVERSATION_ENGINE'})" title="Arrêter CONVERSATION_ENGINE">⏹️</button>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
                 <!-- Log des actions -->
                 <div class="action-category">
                     <h2>📋 LOG DES ACTIONS</h2>
@@ -497,7 +470,8 @@
 
     </div>
 
-    <script src="/static/diagnostic_panels.js?v=5"></script>
-    <script src="/static/dashboard.js?v=5"></script>
+    <script src="/static/diagnostic_panels.js?v=6"></script>
+    <script src="/static/bringup_panel.js?v=6"></script>
+    <script src="/static/dashboard.js?v=6"></script>
 </body>
 </html>

@@ -5,9 +5,11 @@ phase 2A : réception ROS réelle de diagnostics synthétiques qualifiée sur
 Qbo (13/13, code 0, le 2026-12-26). Arrêt final sans résidu confirmé ;
 phase 2B : panneaux de diagnostics repliables qualifiés en observation
 sur Qbo avec MINIMAL (8/8, code 0, le 2026-12-26 ; phase 1 : 18/18).
-Correction de présentation des annonces historiques le 2026-12-27,
-requalification ciblée sur Qbo en attente. La version d'installation
-reste 0.2.0 pendant cette itération ; suivre le commit Git.
+Correction des annonces historiques qualifiée en observation sur Qbo
+le 2026-12-27 (probes 18/18 et 8/8, 13 annonces confirmées).
+Phase 2C : supervision passive du Bringup implémentée, qualification
+sur Qbo en attente. La version d'installation reste 0.2.0 ; suivre
+le commit Git.
 
 La base est le commit `6aa3a66` de `main`, après intégration du Bringup.
 La version historique de l'interface reste intacte dans `qbo_social`.
@@ -19,7 +21,10 @@ ne doit être lancé pour utiliser la page.
 ## Architecture actuelle
 
 - `app_qbo.py` : collecte passive ROS 2, executor mono-thread distinct, snapshots.
-- `diagnostics.py` : cache natif des diagnostics, fraîcheur et mesures (phase 2A).
+- `diagnostics.py` : cache natif des diagnostics, fraîcheur et mesures (phase 2A),
+  identifiant local de lot reçu (2C).
+- `bringup.py` : projection passive des diagnostics du manager et des profils
+  pour le panneau technique ; aucune dépendance d'exécution à qbo_bringup.
 - `web_server.py` : HTTP et WebSocket aiohttp, lecture seule. Pas de client
   de service, d'intent publié ni de gestion de profils.
 - `static/` : HTML/CSS/JS et les cinq images historiques conservées ;
@@ -27,7 +32,8 @@ ne doit être lancé pour utiliser la page.
 - Les observations SBE historiques demeurent facultatives et provisoires.
   L'absence de données initiales est indiquée. La fraîcheur des diagnostics
   natifs est validée en 2A ; les panneaux détaillés sont implémentés en 2B.
-  L'interprétation des états des profils appartient à la phase 2C.
+  La supervision des profils (2C) reste indépendante du SBE, dont
+  les observations historiques sont regroupées dans une section repliée.
 
 ## Installation et premier test manuel
 
@@ -232,8 +238,9 @@ les vrais contrôleurs restent à définir/valider séparément.
 
 Le Dashboard regroupe les diagnostics par familles (électronique, Pan &
 Tilt, Jetson, vision, audio/conversation, autres diagnostics découverts).
-Les familles sont ouvertes au départ et chaque contrôleur est replié ;
-les deux niveaux sont actionnables au clavier via details/summary natif.
+Les familles et chaque contrôleur sont repliés au départ (2C,
+auparavant les familles étaient ouvertes) ; les deux niveaux sont
+actionnables au clavier via details/summary natif.
 Les comptes des états observés restent visibles lorsqu'un panneau est
 replié. Les détails révèlent nom natif, hardware_id, état effectif,
 niveau ROS natif, âge en secondes, distinction STALE producteur /
@@ -253,8 +260,9 @@ après STOP, il garde son propre état STALE.
 Le catalogue est une aide à la présentation basée sur les noms des tâches
 connues, pas une liste des nodes lancés. Les tâches connues non reçues
 restent explicitement « Non reçu », même à côté d'une tâche OK.
-Les diagnostics du manager/profils sont affichés tels que reçus dans
-« AUTRES DIAGNOSTICS » ; pas d'interprétation de profil avant 2C.
+En 2B les diagnostics du manager/profils étaient affichés dans
+« AUTRES DIAGNOSTICS ». À partir de 2C ils sont consultables dans
+« DIAGNOSTICS NATIFS » du panneau Bringup dédié, sans doublon.
 Les valeurs désactivées annoncées par Arduqbo sont consultables dans
 System, sans déduire un état comportemental ni réimplémenter le manager.
 Le panneau technique affiche également CPU Load et les trois indicateurs
@@ -355,20 +363,111 @@ périmées sans hardware_id. Voir l'analyse et les limites dans
 [AUDIT.md](AUDIT.md). La correction frontend ne change ni les producteurs
 ni leur état. Pour clore la correction, répéter uniquement la procédure
 nominale 2B ci-dessus (aucun domaine 77, aucune publication synthétique),
-et observer la disparition des mesures après STOP.
+et observer la disparition des mesures après STOP. Le 2026-12-27,
+la requalification en observation sur `ad5e0cf` confirme 18/18 et
+8/8, 13 annonces initiales effectivement reconnues (message et valeurs
+confirmés par le log et les captures) et 18 entrées identifiées OK.
+L'expiration après STOP sera consignée avec le probe 2C.
 
-## Phase 2C — Supervision passive du Bringup Manager (préparation)
+## Phase 2C — Supervision passive du Bringup Manager
 
-Proposition en attente de validation de la correction 2B et accord
-avant implémentation : ajouter un panneau technique dédié aux profils,
-alimenté uniquement par les diagnostics existants toutes les 2 s.
-Distinguer manager non observé / périmé, IDLE confirmé, profils suivis
-et état de leur processus launch ; les niveaux des contrôleurs restent
-indépendants. Les cinq profils autorisés et NAVIGATION désactivé
-sont annoncés par le manager. Aucune commande, aucun nouveau client de
-service ROS, aucune inférence comportementale. Le pilotage par
-`/qbo_bringup/manage_profile` reste réservé à la phase suivante.
-Contrat et critères de test dans [AUDIT.md](AUDIT.md).
+Le panneau BRINGUP MANAGER utilise uniquement les diagnostics natifs
+publiés toutes les 2 s. Aucune commande ou client de service ROS.
+Le panneau illustre la réception du manager (Non reçu, IDLE, ACTIF,
+TRANSITION, ERROR, Périmé ou Indéterminé) et son inventaire annoncé ;
+avant la première publication, l'inventaire est inconnu, non inventé.
+Le compteur RUNNING est celui annoncé par le manager, pas un compteur
+de capacités réellement prêtes. Un profil non suivi n'est pas une
+preuve d'arrêt de tous ses contrôleurs. Les diagnostics d'origine,
+y compris historiques, restent consultables dans un repli dédié.
+Les anciens boutons de profils désactivés dans Actions sont retirés ;
+les autres commandes demeurent bloquées côté navigateur et serveur.
+Les observations SBE historiques restent disponibles sous un seul
+repli, fermé par défaut. Les familles de diagnostics sont repliées
+au départ, leurs comptes visibles.
+
+### Qualification manuelle (aucune publication synthétique)
+
+Utiliser le domaine ROS habituel et les sources Humble / USB caméra /
+workspace habituelles. Si MINIMAL est encore actif, l'arrêter par le
+manager puis arrêter manager et interface avant de reconstruire.
+Vérifier l'absence de services systemd ou launches concurrents.
+Récupérer et compiler classiquement le package, ouvrir l'interface
+dans le navigateur avec le tunnel SSH existant. Ne pas recharger
+l'interface au cours des transitions ci-dessous.
+
+Terminal 1 : `ros2 launch qbo_interface qbo_interface.launch.py`.
+Terminal de test :
+
+```bash
+cd ~/qbo_ws/src/qbo_interface
+python3 scripts/probe_phase1.py
+python3 scripts/probe_phase2c.py absent 2>&1 | tee /tmp/qbo_interface_phase2c.log
+echo "Code retour : ${PIPESTATUS[0]}"
+```
+
+Attendu : 18/18 et 8/8, manager Non reçu et inventaire non reçu.
+Terminal 2 : `ros2 launch qbo_bringup qbo_startup.launch.py`.
+Attendre ses diagnostics ; vérification STATUS avec la fonction
+`profile` définie dans le protocole 2B ci-dessus (aucun START automatique).
+
+```bash
+python3 scripts/probe_phase2c.py idle 2>&1 | tee -a /tmp/qbo_interface_phase2c.log
+echo "Code retour : ${PIPESTATUS[0]}"
+```
+
+Attendu : 8/8, IDLE, 0/5 RUNNING, NAVIGATION DISABLED et cinq profils
+Non suivi. Capturer l'écran. Puis seulement avec les conditions de
+sécurité physique de 2B réunies (support, roues libres, tête dégagée,
+alimentation stable, opérateur présent et aucun concurrent), START
+MINIMAL via `profile MINIMAL START`, puis STATUS. Attendre la
+stabilisation de MINIMAL, environ 15 s, et vérifier :
+
+```bash
+python3 scripts/probe_phase2c.py minimal 2>&1 | tee -a /tmp/qbo_interface_phase2c.log
+echo "Code retour : ${PIPESTATUS[0]}"
+python3 scripts/probe_phase2b.py 2>&1 | tee /tmp/qbo_interface_phase2c_diag.log
+echo "Code retour : ${PIPESTATUS[0]}"
+```
+
+Attendu : 8/8 et 8/8, ACTIF, 1/5 RUNNING, MINIMAL RUNNING,
+diagnostics matériels séparés. En cas d'anomalie arrêter le profil
+par le manager, ne pas lancer d'autre profil.
+
+Arrêter MINIMAL par `profile MINIMAL STOP`, vérifier
+`profile MINIMAL STATUS` et attendre au moins 15 s après la dernière
+publication du matériel. Sans arrêter l'interface :
+
+```bash
+python3 scripts/probe_phase2c.py idle --after-stop 2>&1 | tee -a /tmp/qbo_interface_phase2c.log
+echo "Code retour : ${PIPESTATUS[0]}"
+```
+
+Attendu : 9/9, IDLE, 0/5, MINIMAL non suivi, diagnostic individuel
+conservé et périmé, mesures nulles, diagnostics matériels STALE.
+Arrêter le manager IDLE par Ctrl+C. Attendre au moins 15 s après
+sa dernière publication, sans arrêter l'interface :
+
+```bash
+python3 scripts/probe_phase2c.py stale 2>&1 | tee -a /tmp/qbo_interface_phase2c.log
+echo "Code retour : ${PIPESTATUS[0]}"
+```
+
+Attendu : 8/8, manager Périmé, inventaire historique avec états
+Inconnu et compteur inconnu. Relancer le manager seul (terminal 2),
+attendre son premier diagnostic ; refaire le probe idle (8/8).
+L'interface doit demeurer accessible, sans rechargement du navigateur.
+Ne pas relancer MINIMAL pour cet essai de reprise.
+
+Arrêter proprement le manager IDLE puis l'interface par Ctrl+C.
+Vérifier `ros2 node list --no-daemon --spin-time 5`, les processus de
+lancement et `ss -ltnp | grep ':8080'` (aucun listener attendu).
+Récupérer le log 2C, celui de 2B et les captures des étapes.
+Les probes 2C ne publient et n'envoient aucune commande ;
+les manipulations du terminal sont toujours explicites.
+Ne pas forcer une panne matérielle. Aucun système d'alimentation
+ou service systemd à modifier. Contrat et critères dans
+[AUDIT.md](AUDIT.md).
 
 ## Tests automatisés hors robot
 

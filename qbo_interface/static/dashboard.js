@@ -48,6 +48,7 @@ function connect() {
     ws.onopen = () => {
         document.getElementById('statusMsg').textContent = 'Connecté — lecture seule';
         markDiagnosticsOffline('En attente d’un nouveau snapshot…');
+        markBringupOffline('En attente d’un nouveau snapshot…');
     };
     ws.onmessage = event => {
         try {
@@ -64,10 +65,12 @@ function connect() {
     ws.onerror = () => {
         document.getElementById('statusMsg').textContent = 'Erreur connexion';
         markDiagnosticsOffline('Erreur de connexion — dernières données connues.');
+        markBringupOffline('Erreur de connexion.');
     };
     ws.onclose = () => {
         document.getElementById('statusMsg').textContent = 'Déconnecté — dernières données affichées';
         markDiagnosticsOffline('Déconnecté — derniers diagnostics connus, non actualisés.');
+        markBringupOffline('Déconnecté — données non actualisées.');
         reconnectTimeout = setTimeout(connect, 3000);
     };
 }
@@ -75,7 +78,7 @@ function connect() {
 // Even if a disabled button is re-enabled in browser developer tools,
 // the migrated frontend never sends a physical or behavioral command.
 function sendIntent() {
-    document.getElementById('statusMsg').textContent = 'Phase 2B : commandes désactivées';
+    document.getElementById('statusMsg').textContent = 'Phase 2C : commandes désactivées';
 }
 function sendCustomSpeech() { sendIntent(); }
 function sendCustomGreet() { sendIntent(); }
@@ -92,7 +95,6 @@ function updateDashboard(data) {
     // No false measurements or readiness claims before qualification.
     document.getElementById('mode').textContent =
         data.mode && data.mode !== 'UNKNOWN' ? data.mode : 'Non reçu';
-    document.getElementById('profile').textContent = 'Non qualifié';
     document.getElementById('missing').textContent =
         Array.isArray(data.missing_nodes) ?
             (data.missing_nodes.length ? data.missing_nodes.join(', ') : 'Aucun signalé par le SBE') :
@@ -116,7 +118,10 @@ function updateDashboard(data) {
     document.getElementById('power').textContent = displayNumber(data.thermal.power_w);
 
     // Native diagnostic details, independent of SBE.
+    updateBringupPanel(data.bringup, data.diagnostics);
     updateDiagnosticPanels(data.diagnostics);
+    document.getElementById('sbeStatus').textContent =
+        data.social_received ? 'Données reçues' : 'Non reçu';
 
     // Optional SBE observations, not a proof of SBE availability.
     if (data.world_received) {

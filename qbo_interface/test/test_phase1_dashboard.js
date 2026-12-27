@@ -10,6 +10,7 @@ const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map(match => match[1]);
 const script = fs.readFileSync(path.join(root, 'dashboard.js'), 'utf8');
 const diagnosticScript = fs.readFileSync(path.join(root, 'diagnostic_panels.js'), 'utf8');
+const bringupScript = fs.readFileSync(path.join(root, 'bringup_panel.js'), 'utf8');
 
 class FakeElement {
     constructor() {
@@ -55,6 +56,7 @@ function fixture() {
         setTimeout() {}, clearTimeout() {},
     });
     vm.runInContext(diagnosticScript, context);
+    vm.runInContext(bringupScript, context);
     vm.runInContext(script, context);
     return {elements, context, socket: () => socket};
 }
@@ -79,7 +81,10 @@ test('initial snapshot does not invent telemetry or SBE readiness', () => {
     assert.equal(elements.powerQboard.textContent, '--');
     assert.equal(elements.face.textContent, '--');
     assert.equal(elements.mode.textContent, 'Non reçu');
-    assert.equal(elements.profile.textContent, 'Non qualifié');
+    assert.equal(elements.bringupState.textContent, 'Non reçu');
+    assert.equal(elements.bringupCount.textContent, '--');
+    assert.equal(elements.sbeStatus.textContent, 'Non reçu');
+    assert.doesNotMatch(html, /id="profile"/);
     assert.equal(elements.sessionStatus.textContent, 'En attente de données SBE');
 });
 
@@ -167,6 +172,7 @@ test('opens disclosures once and preserves their identity across updates', () =>
     const entries = [diagnostic('Qboard_1', 'Base Status', 'OK')];
     context.updateDashboard({...snapshot, diagnostics:{entries, stale_after_s:10}});
     const family = elements.diagnosticPanels.children[0];
+    assert.equal(family.open, false);
     const controller = family.children[1].children.find(el => el.dataset.controller === 'Qboard_1');
     assert.equal(controller.open, false);
     controller.open = true;
@@ -280,4 +286,58 @@ test('missing IDs, ambiguous or non-startup records are never silently archived'
         assert.equal(groups.some(g => g.id === 'startup-history'), false);
         assert.equal(groups.find(g => g.id === 'other').controllers[0].entries[0], entries[0]);
     }
+});
+
+test('Bringup rendering and separation from SBE and other diagnostics', () => {
+    const {elements, context} = fixture();
+    const entries = [
+        diagnostic('qbo_bringup_manager','qbo_bringup/manager','OK'),
+        diagnostic('minimal','qbo_bringup/profile/MINIMAL','OK'),
+        diagnostic('wrong','qbo_bringup/profile/MINIMAL','ERROR'),
+        diagnostic('Qboard_1','Base Status','ERROR')
+    ];
+    const view = {state:'ACTIVE', native_state:'OK', reason:'<img src=x>', age_s:0.5,
+        running_count:1, available_count:5, profiles:[
+            {name:'MINIMAL',state:'RUNNING'}, {name:'VISION',state:'NOT_TRACKED'},
+            {name:'NAVIGATION',state:'DISABLED'}, {name:'<script>',state:'UNKNOWN',reason:'<img>'}
+        ]};
+    context.updateDashboard({...snapshot, bringup:view, diagnostics:{entries, stale_after_s:10}});
+    assert.equal(elements.bringupState.textContent, 'ACTIF');
+    assert.equal(elements.bringupNotice.textContent, '<img src=x> · Diagnostic : OK · Âge : 0.5 s');
+    assert.equal(elements.bringupCount.textContent, '1 / 5');
+    assert.match(elements.bringupRows.innerHTML, /RUNNING/);
+    assert.match(elements.bringupRows.innerHTML, /DISABLED/);
+    assert.doesNotMatch(elements.bringupRows.innerHTML, /<script>|<img>/);
+    assert.match(elements.bringupRaw.innerHTML, /qbo_bringup\/profile\/MINIMAL/);
+    const other = elements.diagnosticPanels.children.find(el => el.dataset.family === 'other');
+    assert.equal(other.children[1].children.length, 1);
+    assert.equal(other.children[1].children[0].dataset.controller, 'other:wrong');
+    assert.match(markup(elements.diagnosticPanels), /ERROR/);
+    assert.equal(elements.sbeStatus.textContent, 'Non reçu');
+    assert.match(html, /<details[^>]*id="sbePanel"[^>]*>/);
+    assert.doesNotMatch(html, /<details[^>]*id="sbePanel"[^>]*\bopen\b/);
+    assert.doesNotMatch(html, /sendIntent\('START_PROFILE'/);
+});
+
+test('Bringup expired view and reconnect never show old RUNNING as current', () => {
+    const f = fixture();
+    f.context.connect();
+    const view = {state:'ACTIVE',native_state:'OK',reason:'running',running_count:1,
+        available_count:5,profiles:[{name:'MINIMAL',state:'RUNNING'}]};
+    f.socket().onmessage({data:JSON.stringify({...snapshot,bringup:view})});
+    assert.match(f.elements.bringupRows.innerHTML, /RUNNING/);
+    f.socket().onclose();
+    assert.equal(f.elements.bringupState.textContent, 'Non actualisé');
+    assert.equal(f.elements.bringupCount.textContent, '--');
+    assert.doesNotMatch(f.elements.bringupRows.innerHTML, /RUNNING/);
+    f.context.connect();
+    f.socket().onopen();
+    f.socket().onmessage({data:JSON.stringify({...snapshot,bringup:{...view,state:'STALE',
+        running_count:null,available_count:null,profiles:[{name:'MINIMAL',state:'UNKNOWN'}]}})});
+    assert.equal(f.elements.bringupState.textContent, 'Périmé');
+    assert.doesNotMatch(f.elements.bringupRows.innerHTML,/RUNNING/);
+    f.socket().onmessage({data:JSON.stringify({...snapshot,bringup:{...view,state:'IDLE',
+        running_count:0,profiles:[{name:'MINIMAL',state:'NOT_TRACKED'}]}})});
+    assert.equal(f.elements.bringupState.textContent, 'IDLE');
+    assert.match(f.elements.bringupRows.innerHTML, /Non suivi/);
 });

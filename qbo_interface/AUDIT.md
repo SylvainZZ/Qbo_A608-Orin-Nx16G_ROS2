@@ -619,10 +619,36 @@ des diagnostics non conformes, puis STOP de MINIMAL et expiration
 des vrais contrôleurs. La phase 2B d'origine est qualifiée en observation ;
 la clôture de la correction est conditionnée par cet essai ciblé.
 
-## 2C — Préparation : supervision Bringup passive
+### Requalification réelle du 2026-12-27 — correction 2B
 
-Périmètre proposé (aucune implémentation à ce commit). Ne pas
-réimplémenter qbo_bringup, ne pas interroger le SBE, ne pas appeler
+Sur la référence `ad5e0cf`, l'opérateur rapporte compilation réussie,
+probe 1 18/18 et probe 2B 8/8. Le log
+`qbo_interface_phase2b_final.log` et deux captures ont été examinés :
+31 identités, dont 18 identifiées OK récentes (0,0 à 1,5 s) et
+13 annonces sans hardware_id périmées (23,0 à 34,5 s).
+Les 13 ont exactement le message `Node starting up`, zéro valeur,
+niveau natif 0, et un nom correspondant à une seule identité matérielle
+plus récente. Le panneau historique affiche effectivement ×13,
+et le groupe AUTRES DIAGNOSTICS uniquement OK ×2 (manager et MINIMAL).
+Cette différence avec les 14 annonces de la veille ne constitue pas
+une anomalie de couverture ; les annonces initiales ne sont pas
+garanties reçues en totalité. L'origine des entrées observées est
+confirmée. Aucune éviction, aucune donnée SBE, mode lecture seule.
+La correction est qualifiée en observation nominale sur Qbo.
+Les captures/logs fournis concernent MINIMAL actif : pas de preuve
+supplémentaire de la péremption après STOP ; ce contrôle est repris
+explicitement dans le protocole 2C. L'opérateur valide le passage à 2C.
+
+Mesures instantanées du log : batterie 14,32 V, Fully charged,
+External Power / Power PC / Power Qboard True, runtime null ;
+CPU 54,1 °C, GPU 50,9 °C, RAM 12,5 %, CPU Load 20,3 %, VDD_IN 8,4 W.
+Les captures varient légèrement comme attendu pour des instantanés
+différents. Ce ne sont pas des mesures de ressources du serveur web.
+
+## 2C — Supervision Bringup passive
+
+Périmètre approuvé le 2026-12-27 et implémenté dans qbo_interface.
+Ne pas réimplémenter qbo_bringup, ne pas interroger le SBE, ne pas appeler
 ManageProfile en automatique. Les diagnostics sont émis toutes les
 2 s par `qbo_bringup_manager.py`, dont le contrat est conservé depuis
 la qualification Bringup sur main `6aa3a66`.
@@ -633,11 +659,46 @@ la qualification Bringup sur main `6aa3a66`.
 | `qbo_bringup/profile/<PROFILE>`, hardware_id en minuscules | `state`, `launch_file`, `pid`, `alive` lorsqu'un processus existe, `dependencies` si présentes |
 | Diagnostics des contrôleurs | niveaux et fraîcheur existants, distincts des processus launch |
 
-Proposition de présentation : un panneau « BRINGUP MANAGER » dans la
-partie technique, à côté du système Qbo, avec un état de réception
-du manager et une ligne par profil annoncé. Retirer le placeholder
-des profils de la section SBE facultative. Garder les détails natifs
-consultables sans dupliquer leur collecte.
+Présentation retenue : un panneau « BRINGUP MANAGER » sous le système
+Qbo, état de réception, compteur de profils RUNNING annoncés, ligne
+par profil annoncé. Avant réception, pas d'inventaire inventé.
+Retrait du placeholder de profils et des anciennes cartes de commande
+de profils (déjà bloquées) ; les autres commandes restent visibles
+et désactivées. Tous les détails natifs de Bringup sont consultables
+dans son panneau sous un repli, pas de duplication dans AUTRES
+DIAGNOSTICS. Les autres identités restent dans leur famille habituelle.
+Les familles de diagnostics et observations SBE sont repliées au
+départ pour alléger le Dashboard ; les comptes sont visibles.
+La section SBE contient les anciennes cartes World State, Session,
+Position, Intent et Log ; aucune observation n'est supprimée.
+Le compteur SBE indique seulement reçu/non reçu, pas une disponibilité
+du SBE (fraîcheur de ces données toujours hors qualification).
+
+Implémentation : `bringup.py` interprète uniquement le contrat natif
+dans le snapshot (nouveau champ `bringup`). `diagnostics.py` ajoute
+`batch_id` local strictement croissant à chaque ingestion de
+DiagnosticArray et `duplicate_in_batch` à chaque entrée ; il ne s'agit
+ni du temps DDS ni d'une preuve d'identité du publisher. Un identifiant
+de lot permet de distinguer deux réceptions même si leurs âges arrondis
+sont identiques. Une identité dupliquée dans un même lot reste la
+dernière entrée dans le cache (comportement historique), mais sa
+projection Bringup est indéterminée. La clé, les niveaux, valeurs,
+péremption et limite du cache restent inchangés. Le compteur manager
+est annoncé, un détail individuel n'est pas accepté hors même lot.
+Si RUNNING mais `alive` n'est pas exactement true, état individuel
+indéterminé. Les identités natives sont exactes (nom complet et ID).
+Pas de modification de topic, type ROS, client de service, publisher,
+timer ROS, système de sécurité HTTP ni de qbo_bringup. Pas d'état
+« prêt » inféré, pas de contrôle du service ; un diagnostic périmé
+n'est pas une preuve d'arrêt du manager. Le flux DDS n'est pas
+authentifié ; deux publishers utilisant la même identité dans des
+lots distincts ne sont pas distinguables par ce cache.
+
+Le panneau est actualisé à chaque snapshot WebSocket, et en cas de
+déconnexion le compteur et les lignes courantes sont retirés, les
+détails natifs conservés explicitement historiques jusqu'au retour.
+Pas d'exécution de commande dans le frontend ou le backend. Les
+diagnostics des composants gardent leur fonctionnement 2A/2B.
 
 Règles de lecture :
 - Pas de diagnostic manager reçu : indisponibilité **d'observation**,
@@ -672,7 +733,7 @@ Règles de lecture :
   du manager. Aucune activation automatique, aucun service systemd
   modifié. Les commandes restent bloquées côté serveur et navigateur.
 
-Plan de qualification 2C, après implémentation approuvée :
+Plan de qualification 2C (voir les commandes précises dans README) :
 
 1. Tests hors robot du modèle de présentation : absence, IDLE,
    RUNNING/ERROR/transition, listes inconnues/invalides, NAVIGATION
@@ -703,3 +764,30 @@ n'est pas démontrée par les diagnostics. Elle sera traitée dans la
 phase de commande (phase 3), avec vérifications d'autorisation,
 sérialisation et restitution des résultats natifs, sans reproduire
 les dépendances et la supervision du manager.
+
+
+### Tests hors robot de l'implémentation 2C (2026-12-27)
+
+- 50/50 tests Python, dont 15 nouveaux : inventaire dynamique,
+  états manager/profils et ERROR distinct, listes invalides, clés
+  dupliquées, lot incomplet ou ambigu, STOP, expiration, reprise,
+  vérification dans un vrai transport aiohttp local avec fixtures,
+  contrôles du probe 2C. Le test de STOP vérifie aussi l'expiration
+  de la télémétrie.
+- 13/13 tests JavaScript avec DOM simulé : présentation du panneau
+  et séparation des identités, déconnexion/reconnexion sans ancien
+  RUNNING courant, maintien des protections et des replis.
+- Syntaxe Python et JS, HTML équilibré avec IDs uniques ; installation
+  locale classique du module et de l'asset JS. Probes 1 (18/18) et
+  2A (13/13) avec substituts ROS locaux et transport réel.
+  Probe 2B 8/8 et séquence complète du probe 2C rejoués via
+  HTTP/WS local et fixtures sans ROS : absent 8/8, idle 8/8,
+  minimal 8/8, idle --after-stop 9/9, stale 8/8, idle 8/8.
+- Aucun test matériel ou rendu navigateur réel de 2C revendiqué.
+  Qualification sur Qbo en attente ; le nouveau `probe_phase2c.py`
+  lit exclusivement HTTP/WS, 8 contrôles par état absent, idle,
+  minimal, stale, et 9 avec idle --after-stop. Il ne modifie aucun
+  état du manager. Les transitions et défauts testés hors robot
+  ne constituent pas une qualification matérielle des défauts.
+  Les journaux attendus sont ceux du README, dont STATUS opérateur
+  et absence de processus résiduels.
