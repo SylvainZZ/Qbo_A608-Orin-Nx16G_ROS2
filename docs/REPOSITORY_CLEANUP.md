@@ -298,6 +298,37 @@ Retour arrière Git : revert ciblé du lot 5 si nécessaire. Aucun changement
 fonctionnel, de gitlink, de firmware, de service ou d'overlay ; aucune
 modification locale du patch RealSense ou du probe demandée.
 
+## Validation du lot 5 et complément — patchs et probe de référence
+
+Retour opérateur : commit `cb7c226`, patch RealSense présent, patch USB Cam
+présent, overlay USB Cam correctement résolu et deux services actifs. Les
+modifications locales préexistantes sont conservées.
+
+- Le diff exact du launch RealSense fourni par l'opérateur modifie seulement
+  les valeurs par défaut de `camera_name` et `camera_namespace` en
+  `camera_d435`. Versionner le patch dans
+  [tools/realsense](../qbo_vision/tools/realsense/0001-camera-d435-defaults.patch),
+  sans modifier le gitlink. Hors robot, application sur le blob amont
+  `14f3139c`, résultat `5a482c08` identique au diff local, inversion OK.
+  Le patch local `~/qbo_realsense_4.56.3_local.patch` reste protégé.
+- Conserver le probe local Python indépendant, utilisé au banc firmware V3
+  RC1 (rapport phase 1) : 204 lignes, 8 585 octets, SHA-256
+  `315d29a2e02310e836790e879f73ca45f79ba5c7cdfc8bd225c4f5ee6fa12fa5`.
+  Le placer à l'identique dans
+  [qbo_arduqbo/tools/qboard2_serial_probe.py](../qbo_arduqbo/tools/qboard2_serial_probe.py)
+  pour distinguer le banc série du probe ROS et des sources de production.
+  Autotest hors matériel : PASS Python wire codec. Attribution d'origine
+  à TheCorpora conservée ; le texte de licence firmware mentionné dans le
+  script n'est pas inclus dans le dépôt et doit être conservé avec ses sources.
+  Aucun essai matériel ni exécution de `--exercise`. Ne pas ouvrir le port série
+  concurrent du contrôleur ni utiliser ce probe comme service. Les deux
+  autres probes qualifiés restent inchangés.
+- Sur Qbo, vérifier l'identité de la copie versionnée avec la copie locale
+  `qbo_arduqbo/src/qboard2_probe.py` et réexécuter uniquement l'autotest.
+  Si les deux copies sont identiques, la copie locale non suivie sera à
+  retirer au lot 6 après accord de l'opérateur. Aucun changement dans le
+  build ni dans l'installation en exploitation.
+
 ## Nettoyage local après qualification et traitement des sauvegardes
 
 Selon la décision opérateur, supprimer les sauvegardes temporaires
@@ -320,7 +351,7 @@ archive documentaire, à distinguer du dataset opérationnel.
 | 2 | Deux CSV générés et ancienne implémentation Whisper | Validé sur Qbo (34f5b99), CSV archivés |
 | 3 | Configurations personnelles et ancien jeton révoqué | 3A et 3B validés sur Qbo (f0dfb15) |
 | 4 | Consolidation des documents historiques et outils de qualification | Validé sur Qbo (ad05483) |
-| 5 | Sous-module RealSense, overlay USB Cam et probe QBoard2 local | Métadonnées Git régularisées ; vérifications et décision probe locales à consigner |
+| 5 | Sous-module RealSense, overlay USB Cam et probe QBoard2 local | Validé sur Qbo (cb7c226) ; patch RealSense et probe de référence versionnés, contrôle complémentaire à consigner |
 | 6 | Résidus locaux validés par l'opérateur | Inventaire établi ; suppression séparée |
 | 7 | Qualification groupée, bilan et fusion | En attente |
 

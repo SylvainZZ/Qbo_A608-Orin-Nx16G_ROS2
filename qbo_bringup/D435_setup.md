@@ -11,6 +11,21 @@ Sur le robot existant, le lancement `realsense2_camera/launch/rs_launch.py`
 comporte une modification locale. Conserver cette modification et le fichier
 `~/qbo_realsense_4.56.3_local.patch`, dont la présence doit être vérifiée.
 Le gitlink fixe uniquement la version amont, pas le contenu modifié localement.
+Le [patch Qbo versionné](../qbo_vision/tools/realsense/0001-camera-d435-defaults.patch)
+reproduit les deux modifications fournies par l'opérateur (valeurs par défaut
+`camera_name` et `camera_namespace` : `camera_d435`). Il a été testé hors robot
+contre la source au commit épinglé : application, empreinte du blob résultant
+`5a482c08`, puis application inverse réussies. Le patch local reste conservé.
+
+Vérifier sur Qbo, sans appliquer de changement :
+
+```bash
+git -C ~/qbo_ws/src/realsense-ros apply --reverse --check \
+  "$HOME/qbo_ws/src/qbo_vision/tools/realsense/0001-camera-d435-defaults.patch"
+```
+
+Le code de la caméra n'est pas recopié dans le dépôt Qbo ; ce patch ne change
+ni la configuration matérielle ni le profil VISION nominal.
 Ne pas lancer `git submodule update`, `git restore`, `git submodule deinit`
 ou `git submodule absorbgitdirs` sur ce robot pour régulariser son état.
 La déclaration peut être initialisée dans la configuration Git par
@@ -19,8 +34,17 @@ locale et le patch doivent rester en place.
 
 Sur un **nouveau checkout sans travail local**, uniquement si RealSense est
 nécessaire, `git submodule update --init -- realsense-ros` récupère le commit
-épinglé. Le correctif local et les prérequis JetPack 6.1 restent à prendre en
-compte ; la procédure d'installation complète n'est pas requalifiée.
+épinglé. Sur ce nouveau checkout propre au commit épinglé, si les valeurs
+Qbo sont nécessaires, vérifier puis appliquer le patch versionné :
+
+```bash
+cd ~/qbo_ws/src/realsense-ros
+git apply --check ../qbo_vision/tools/realsense/0001-camera-d435-defaults.patch
+git apply ../qbo_vision/tools/realsense/0001-camera-d435-defaults.patch
+```
+
+Ne pas réappliquer ce patch sur Qbo déjà corrigé. Les prérequis JetPack 6.1
+restent à prendre en compte ; l'installation complète n'est pas requalifiée.
 
 **Attention :** la procédure historique ci-dessous contient des commandes
 APT, de compilation et de suppression des répertoires Colcon. Ne pas les

@@ -272,6 +272,35 @@ ros2 service call /qbo_arduqbo/mouth_ctrl/test_leds qbo_msgs/srv/TestLeds "{}"
 ros2 topic echo /qbo_arduqbo/sens_ctrl/distance_sensors_state/front_right_srf10
 ```
 
+## Outils de qualification QBoard2
+
+Trois outils complémentaires sont conservés (voir les rapports
+[phase 1](docs/audit_qboard2_phase1.md), [phase 2A](docs/audit_qboard2_phase2a.md)
+et [phase 2B](docs/audit_qboard2_phase2b.md)) :
+
+- [qboard2_serial_probe.py](tools/qboard2_serial_probe.py) : référence Python
+  indépendante du pilote de production et de ROS 2 pour le protocole série
+  QBoard2 V3 RC1 (phase 1), conservée à l'identique depuis le fichier local.
+- [qbo_head_probe.cpp](src/qbo_head_probe.cpp) : banc via le pilote C++
+  de production, V2/V3, sans node ROS (phase 2A).
+- [qboard2_ros_probe.py](tools/qboard2_ros_probe.py) : banc des contrôleurs
+  ROS 2, diagnostics, services et arbitrage (phase 2B).
+
+Seul l'autotest Python suivant ne sollicite aucun matériel et peut être
+exécuté sans arrêter les services :
+
+```bash
+python3 ~/qbo_ws/src/qbo_arduqbo/tools/qboard2_serial_probe.py --self-test
+```
+
+Sans `--self-test`, le probe Python ouvre et configure le port série.
+`--exercise` envoie des commandes réelles d'animation, de nez, de bouche,
+et déclenche volontairement le watchdog ; `--visual` ralentit les essais.
+Ne jamais lancer un probe série en parallèle du contrôleur qui détient le port.
+Le verrou consultatif du script n'est pas une garantie d'exclusion des autres
+processus. Réserver les essais matériels à un banc isolé selon les rapports.
+Ne pas lancer les probes actifs pendant la consolidation documentaire.
+
 ##  Compilation
 ```bash
 colcon build --packages-select qbo_arduqbo   --cmake-clean-cache   --allow-overriding qbo_arduqbo
