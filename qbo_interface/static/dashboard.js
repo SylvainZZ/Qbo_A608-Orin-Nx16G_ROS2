@@ -78,7 +78,7 @@ function connect() {
 // Even if a disabled button is re-enabled in browser developer tools,
 // the migrated frontend never sends a physical or behavioral command.
 function sendIntent() {
-    document.getElementById('statusMsg').textContent = 'Phase 2C : commandes désactivées';
+    document.getElementById('statusMsg').textContent = 'Phase 3A : commandes désactivées';
 }
 function sendCustomSpeech() { sendIntent(); }
 function sendCustomGreet() { sendIntent(); }
@@ -119,6 +119,7 @@ function updateDashboard(data) {
 
     // Native diagnostic details, independent of SBE.
     updateBringupPanel(data.bringup, data.diagnostics);
+    updateProfileService(data.manage_profile_service);
     updateDiagnosticPanels(data.diagnostics);
     document.getElementById('sbeStatus').textContent =
         data.social_received ? 'Données reçues' : 'Non reçu';

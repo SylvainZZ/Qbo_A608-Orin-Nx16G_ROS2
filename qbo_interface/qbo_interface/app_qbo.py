@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Qbo interface: passive ROS 2 collector and independent web server.
 
-Phase 2A: strictly read-only. SBE topics are optional observations.
+Phase 3A: read-only, with explicit ManageProfile STATUS consultation.
 """
 
 import asyncio
@@ -23,8 +23,10 @@ from rclpy.signals import SignalHandlerOptions
 from diagnostic_msgs.msg import DiagnosticArray
 from rcl_interfaces.msg import ParameterDescriptor
 from qbo_msgs.msg import WorldState, SocialEvent, BehaviorIntent, DecisionTrace
+from qbo_msgs.srv import ManageProfile
 
 from .diagnostics import DiagnosticCache
+from .profile_status import ProfileStatusBridge, SERVICE_NAME
 from .web_server import DashboardWeb
 
 
@@ -43,6 +45,9 @@ class QboDashboardNode(Node):
             self.get_parameter('diagnostic_stale_after_s').value
         )
         self.snapshot_sink = None
+        # No waiting for a service at startup and no automatic STATUS calls.
+        status_client = self.create_client(ManageProfile, SERVICE_NAME)
+        self.profile_status = ProfileStatusBridge(status_client, ManageProfile.Request)
 
         # ── Données système ──────────────────────────────────────────────
         self.state = {
@@ -124,6 +129,7 @@ class QboDashboardNode(Node):
             'profile': self.state['profile'],
             'missing_nodes': self.state['missing_nodes'],
             **self.diagnostics.snapshot(),
+            'manage_profile_service': self.profile_status.snapshot(),
             'world': {
                 'face_present': self.state['face_present'],
                 'face_stable': self.state['face_stable'],
@@ -346,7 +352,7 @@ async def serve(node, executor, static_dir):
     if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
         raise ValueError("port must be an integer from 1 to 65535")
 
-    dashboard = DashboardWeb(static_dir, node._get_full_state())
+    dashboard = DashboardWeb(static_dir, node._get_full_state(), node.profile_status)
     node.snapshot_sink = lambda snapshot: loop.call_soon_threadsafe(
         dashboard.set_snapshot, snapshot
     )
@@ -358,6 +364,9 @@ async def serve(node, executor, static_dir):
         try:
             while not stopping.is_set() and rclpy.ok():
                 executor.spin_once(timeout_sec=0.1)
+                if stopping.is_set() or not rclpy.ok():
+                    break
+                node.profile_status.tick()
         except Exception as exc:
             failures.append(exc)
         finally:
@@ -380,10 +389,11 @@ async def serve(node, executor, static_dir):
         stopping.set()
         try:
             if thread is not None:
-                # The collector only has non-blocking passive callbacks.
+                # The collector and STATUS bridge do not wait for service responses.
                 thread.join()
         finally:
             node.snapshot_sink = None
+            node.profile_status.close()
             try:
                 await runner.cleanup()
             finally:

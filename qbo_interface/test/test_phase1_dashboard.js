@@ -53,7 +53,7 @@ function fixture() {
         window: {location: {protocol: 'http:', host: '127.0.0.1:8080'}, addEventListener() {}},
         WebSocket: FakeSocket,
         console: {error: error => { throw error instanceof Error ? error : Error(String(error)); }},
-        setTimeout() {}, clearTimeout() {},
+        setTimeout() {}, clearTimeout() {}, AbortController,
     });
     vm.runInContext(diagnosticScript, context);
     vm.runInContext(bringupScript, context);
@@ -340,4 +340,73 @@ test('Bringup expired view and reconnect never show old RUNNING as current', () 
         running_count:0,profiles:[{name:'MINIMAL',state:'NOT_TRACKED'}]}})});
     assert.equal(f.elements.bringupState.textContent, 'IDLE');
     assert.match(f.elements.bringupRows.innerHTML, /Non suivi/);
+});
+
+test('service discovery is distinct from diagnostics and no automatic query', () => {
+    const f = fixture();
+    f.context.fetch = () => { throw Error('automatic request forbidden'); };
+    f.context.updateDashboard({...snapshot, manage_profile_service:{available:true,busy:false}});
+    assert.equal(f.elements.bringupState.textContent,'Non reçu');
+    assert.equal(f.elements.profileServiceState.textContent,'Découvert');
+    assert.equal(f.elements.statusQueryButton.disabled,false);
+    f.context.updateDashboard({...snapshot,manage_profile_service:{available:false,busy:false}});
+    assert.equal(f.elements.profileServiceState.textContent,'Non découvert');
+    assert.equal(f.elements.statusQueryButton.disabled,true);
+    f.context.updateDashboard({...snapshot,manage_profile_service:{available:true,busy:true}});
+    assert.equal(f.elements.statusQueryButton.disabled,true);
+    f.context.markBringupOffline('offline');
+    assert.equal(f.elements.profileServiceState.textContent,'Inconnu');
+    assert.equal(f.elements.statusQueryButton.disabled,true);
+});
+
+test('one explicit STATUS POST returns historical native response, never drives live view', async () => {
+    const f = fixture();
+    let calls = [];
+    let release;
+    f.context.fetch = (url, opts) => {
+        calls.push({url,opts});
+        return new Promise(resolve => { release = resolve; });
+    };
+    f.elements.statusProfile.value = 'MINIMAL';
+    f.context.updateDashboard({...snapshot,manage_profile_service:{available:true,busy:false}});
+    const requested = f.context.requestProfileStatus();
+    assert.equal(f.elements.statusQueryButton.disabled,true);
+    await f.context.requestProfileStatus();
+    assert.equal(calls.length,1);
+    assert.equal(calls[0].url,'/api/profiles/status');
+    assert.equal(calls[0].opts.method,'POST');
+    assert.deepEqual(JSON.parse(calls[0].opts.body),{profile:'MINIMAL'});
+    release({ok:true,status:200,json:async()=>({profile:'MINIMAL',action:'STATUS',
+        outcome:'response',success:true,profile_state:2,message:'<script>native</script>',
+        active_nodes:['MINIMAL'],failed_nodes:[]})});
+    await requested;
+    assert.match(f.elements.statusQueryResult.textContent,/RUNNING/);
+    assert.match(f.elements.statusQueryResult.textContent,/<script>native<\/script>/);
+    assert.equal(f.elements.statusQueryResult.innerHTML,'');
+    assert.equal(f.elements.bringupState.textContent,'Non reçu');
+    assert.equal(f.elements.bringupCount.textContent,'--');
+    assert.equal(f.elements.statusQueryButton.disabled,false);
+    f.elements.statusProfile.value = 'NAVIGATION';
+    await f.context.requestProfileStatus();
+    assert.equal(calls.length,1);
+});
+
+test('STATUS timeout or refusal is explicit and never retries', async () => {
+    const f = fixture();
+    let calls=0;
+    f.elements.statusProfile.value='VISION';
+    f.context.updateProfileService({available:true,busy:false});
+    f.context.fetch = async () => { calls++; return {ok:false,status:504,json:async()=>({
+        profile:'VISION',action:'STATUS',outcome:'timeout',message:'Délai dépassé.'
+    })}; };
+    await f.context.requestProfileStatus();
+    assert.equal(calls,1);
+    assert.match(f.elements.statusQueryResult.textContent,/504/);
+    f.context.fetch = async () => { calls++; throw Error('network'); };
+    await f.context.requestProfileStatus();
+    assert.equal(calls,2);
+    assert.match(f.elements.statusQueryResult.textContent,/Aucun réessai/);
+    f.context.markBringupOffline('offline');
+    await f.context.requestProfileStatus();
+    assert.equal(calls,2);
 });

@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Qbo Interface</title>
-    <link rel="stylesheet" href="/static/style.css?v=6">
+    <link rel="stylesheet" href="/static/style.css?v=7">
 </head>
 <body>
     <div class="container">
@@ -15,7 +15,7 @@
             </div>
         </header>
 
-        <p class="phase-banner" role="status">Phase 2C — Lecture seule. Supervision technique et profils ; commandes désactivées.
+        <p class="phase-banner" role="status">Phase 3A — Lecture seule. Supervision et consultation STATUS ; commandes désactivées.
             Accès local par tunnel SSH.</p>
 
         <!-- Navigation par onglets -->
@@ -99,6 +99,24 @@
                         </div>
                         <div id="bringupRows" class="bringup-rows"></div>
                         <p class="diag-meta">État des processus launch, pas des capacités matérielles.</p>
+                        <div class="stat-row">
+                            <span class="stat-label">Service ManageProfile</span>
+                            <span class="diag-pill diag-missing" id="profileServiceState">Inconnu</span>
+                        </div>
+                        <div class="status-query">
+                            <label for="statusProfile" class="stat-label">Consultation STATUS</label>
+                            <div class="status-query-controls">
+                                <select id="statusProfile">
+                                    <option value="MINIMAL">MINIMAL</option>
+                                    <option value="VISION">VISION</option>
+                                    <option value="VOICE_INPUT">VOICE_INPUT</option>
+                                    <option value="VOICE_OUTPUT">VOICE_OUTPUT</option>
+                                    <option value="CONVERSATION_ENGINE">CONVERSATION_ENGINE</option>
+                                </select>
+                                <button id="statusQueryButton" disabled onclick="requestProfileStatus()">Interroger</button>
+                            </div>
+                            <p id="statusQueryResult" class="diag-meta" role="status">Aucune consultation effectuée.</p>
+                        </div>
                         <details class="diag-family bringup-raw">
                             <summary><span class="diag-title">DIAGNOSTICS NATIFS (historique inclus)</span></summary>
                             <div class="diag-body" id="bringupRaw"></div>
@@ -257,7 +275,7 @@
         <!-- ============================================ -->
         <div id="tab-actions" class="tab-content">
             <div class="actions-container">
-                <p class="phase-banner">Commandes bloquées par le serveur pendant la phase 2C.</p>
+                <p class="phase-banner">Commandes bloquées par le serveur pendant la phase 3A.</p>
                 
                 <!-- Tracking Actions -->
                 <div class="action-category">
@@ -470,8 +488,8 @@
 
     </div>
 
-    <script src="/static/diagnostic_panels.js?v=6"></script>
-    <script src="/static/bringup_panel.js?v=6"></script>
-    <script src="/static/dashboard.js?v=6"></script>
+    <script src="/static/diagnostic_panels.js?v=7"></script>
+    <script src="/static/bringup_panel.js?v=7"></script>
+    <script src="/static/dashboard.js?v=7"></script>
 </body>
 </html>

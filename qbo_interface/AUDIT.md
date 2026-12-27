@@ -910,3 +910,108 @@ Proposition progressive :
 
 La phase 3 est seulement préparée ; les modifications seront
 entreprises après clôture de la 2C et validation de l'opérateur.
+
+
+### Clôture de la phase 2C — 2026-12-27
+
+Sur le code 2C, l'opérateur fournit les contrôles complémentaires
+demandés au bilan : probe 1 18/18, probe 2C absent 8/8.
+Le snapshot confirme `state=MISSING`, `native_state=null`,
+`age_s=null`, compteurs null, profils vides, raison « Aucun diagnostic
+du manager reçu. ». Aucun diagnostic de matériel, aucune donnée SBE,
+absence de valeurs batterie/température fabriquées, deux clients,
+reconnexion et rejet des commandes vérifiés. Avec le journal nominal
+précédent (MINIMAL RUNNING observé, STOP 9/9, stale 8/8, retour IDLE 8/8),
+le périmètre nominal de 2C est validé et clôturé avec l'accord de
+l'opérateur, qui valide l'organisation de la phase 3A.
+Le probe minimal explicite non enregistré n'est pas présenté comme
+un score 8/8 ; pas de nouvelle qualification de défaut matériel ni
+preuve de capture navigateur ou d'absence de résidus pour ce dernier
+test. Vérifier l'arrêt en fin de qualification 3A.
+
+## Phase 3A — Implémentation de la consultation STATUS (2026-12-27)
+
+Périmètre approuvé : découverte du service et consultation non mutante
+à la demande, SBE indépendant, ni START, ni STOP, ni RESTART.
+Aucune modification de qbo_bringup/qbo_msgs ou package matériel,
+ni activation systemd. Version package inchangée 0.2.0.
+Le service et la structure de sa réponse ont été vérifiés sur la branche
+de référence `7771224` ; client Humble
+[`call_async`, `service_is_ready`, `remove_pending_request`](https://github.com/ros2/rclpy/blob/humble/rclpy/rclpy/client.py)
+vérifiés dans le code amont de rclpy. Pas de qualification Humble
+réelle revendiquée avant essai sur Qbo.
+
+### Architecture et décision
+
+Le node crée un seul client ManageProfile (service présent ou absent,
+pas de wait_for_service au lancement). Le pont `profile_status.py`
+est indépendant de ROS pour tests, reçoit le client et factory de
+requête, verrouille uniquement l'admission d'un unique job. Le thread
+aiohttp soumet un job et attend un concurrent Future via asyncio avec
+délai ; l'executor ROS vérifie et dépile entre deux spin_once, appelle
+call_async et lit le résultat quand il est terminé. Pas de seconde
+boucle d'exécution ROS, pas de spin_until_future_complete, aucun
+appel bloquant d'attente de service ou de résultat. Découverte
+échantillonnée dans le snapshot (champ `manage_profile_service`,
+available true/false/null et busy bool), sans appel STATUS automatique.
+Les diagnostics, états de profils et télémétrie de 2C sont inchangés.
+
+Le Dashboard a une ligne de découverte DDS et un sélecteur compact
+pour STATUS des cinq profils connus et autorisés uniquement. Il ne
+modifie pas l'inventaire dynamique du manager. NAVIGATION non
+sélectionnable et rejeté serveur. Réponse datée séparée de l'état
+courant (message et champs natifs, codes STOPPED=0, STARTING=1,
+RUNNING=2, STOPPING=3, ERROR=4). Les commandes d'origine restent
+désactivées. Un POST local dédié à STATUS selon le choix validé
+au lieu de détourner le WebSocket. Aucune commande d'intent, ni
+appel service mutateur. Le serveur fixe action STATUS et target_nodes
+vide, même si un client tente d'envoyer d'autres champs ; en pratique
+toute requête ne contenant pas exactement profile valide est refusée
+avant admission. Taille HTTP 1 Kio, JSON strict et clés uniques,
+Host loopback et Origin exact requis ; tunnel SSH seul comme avant.
+Pas de secret d'administration ni autorisation de mutation en 3A.
+Origin protège le contexte navigateur, ne constitue pas un contrôle
+d'identité (un client local peut envoyer cet en-tête). Authentification
+et mode maintenance avant tout START/STOP/RESTART en 3B.
+
+Un seul slot global (sans queue de plusieurs appels). HTTP 409 si
+occupé. Délai monotone de 3 s dès soumission, même pour une requête
+pas encore envoyée. L'attente HTTP est bornée à 3,5 s indépendamment
+de l'executor, le navigateur à 6 s ; une déconnexion HTTP ne libère
+pas prématurément le slot, le thread ROS le clôture. Sur timeout,
+détacher le future de la liste client sans réessayer et ignorer la
+réponse tardive. Cela ne cancelle pas le service déjà reçu ; ici
+STATUS est non mutant, la politique de réconciliation pour les futures
+mutations ne doit donc pas être déduite de celle de 3A. En fin de
+spin, libérer une éventuelle attente avant le nettoyage HTTP.
+Le statut de découverte n'est pas une garantie de disponibilité
+opérationnelle ; si le snapshot se fige malgré une connexion, il
+reste le dernier instantané reçu, et le HTTP a son propre délai.
+Un garde de fraîcheur du snapshot et la réconciliation des délais
+de commande seront requis avant autorisation des mutations.
+
+### Qualification prévue
+
+Voir README : interface seule (phase 1, 2C absent, 3A absent),
+manager IDLE et cinq STATUS (STOPPED) sans matériel, disparition
+(manager périmé et service non découvert), reprise IDLE sans
+reconnexion volontaire, vérification graphique de consultation,
+arrêt sans résidus. Probe 3A : 9 contrôles par étape, aucun appel
+mutateur, aucune publication. Les refus d'action mutante, limites
+de taille, timeout et concurrence sont exercés exclusivement avec
+fixtures locales, pas en envoyant une commande physique sur Qbo.
+
+### Vérifications hors robot (2026-12-27)
+
+- Suite Python : 68/68 tests réussis, dont 18 nouveaux tests 3A.
+- Suite JavaScript : 16/16 tests réussis.
+- Probes 1 (18/18) et 2A (13/13) avec environnement ROS simulé.
+- Serveur aiohttp réel, client ManageProfile simulé : probe 2C absent
+  8/8 et probe 3A absent, idle, stale, idle : 9/9 à chaque étape.
+- Compilation syntaxique Python/JS, structure HTML et installation
+  Python classique (wheel locale, sans dépendances) vérifiées ;
+  module profile_status, executable et assets présents.
+
+Il ne s'agit pas de tests DDS/ROS Humble réels ni de qualification
+matérielle. Compilation Colcon, graphe DDS, réponses du véritable
+manager et rendu navigateur restent à vérifier sur Qbo.

@@ -7,11 +7,12 @@ phase 2B : panneaux de diagnostics repliables qualifiés en observation
 sur Qbo avec MINIMAL (8/8, code 0, le 2026-12-26 ; phase 1 : 18/18).
 Correction des annonces historiques qualifiée en observation sur Qbo
 le 2026-12-27 (probes 18/18 et 8/8, 13 annonces confirmées).
-Phase 2C : supervision passive du Bringup observée sur Qbo le
-2026-12-27 (MINIMAL actif, STOP 9/9, manager périmé 8/8, retour IDLE
-8/8). Test interface seule/cache vide de 2C à compléter ; voir le
-bilan ci-dessous. La version d'installation reste 0.2.0 ; suivre
-le commit Git.
+Phase 2C validée dans son périmètre nominal le 2026-12-27 :
+MINIMAL RUNNING observé, STOP 9/9, manager périmé 8/8, retour IDLE
+8/8, interface seule/cache vide 18/18 et 8/8 (accord opérateur).
+Phase 3A : découverte du service ManageProfile et STATUS explicite
+implémentés ; qualification sur Qbo en attente. La version
+d'installation reste 0.2.0 ; suivre le commit Git.
 
 La base est le commit `6aa3a66` de `main`, après intégration du Bringup.
 La version historique de l'interface reste intacte dans `qbo_social`.
@@ -22,13 +23,16 @@ ne doit être lancé pour utiliser la page.
 
 ## Architecture actuelle
 
-- `app_qbo.py` : collecte passive ROS 2, executor mono-thread distinct, snapshots.
+- `app_qbo.py` : collecte ROS 2, executor mono-thread distinct, snapshots,
+  client ManageProfile (lecture STATUS uniquement à la demande).
 - `diagnostics.py` : cache natif des diagnostics, fraîcheur et mesures (phase 2A),
   identifiant local de lot reçu (2C).
 - `bringup.py` : projection passive des diagnostics du manager et des profils
   pour le panneau technique ; aucune dépendance d'exécution à qbo_bringup.
-- `web_server.py` : HTTP et WebSocket aiohttp, lecture seule. Pas de client
-  de service, d'intent publié ni de gestion de profils.
+- `profile_status.py` : pont borné et asynchrone entre HTTP et l'executor ROS,
+  réservé à STATUS, distinct de la supervision passive.
+- `web_server.py` : HTTP et WebSocket aiohttp, lecture seule. POST dédié à
+  STATUS ; aucune commande de profil, publication d'intent ou action shell.
 - `static/` : HTML/CSS/JS et les cinq images historiques conservées ;
   commandes visibles, désactivées côté navigateur **et côté serveur**.
 - Les observations SBE historiques demeurent facultatives et provisoires.
@@ -374,7 +378,8 @@ L'expiration après STOP sera consignée avec le probe 2C.
 ## Phase 2C — Supervision passive du Bringup Manager
 
 Le panneau BRINGUP MANAGER utilise uniquement les diagnostics natifs
-publiés toutes les 2 s. Aucune commande ou client de service ROS.
+publiés toutes les 2 s ; ce panneau de supervision reste indépendant de
+la consultation du service introduite en 3A. Aucune commande de profil.
 Le panneau illustre la réception du manager (Non reçu, IDLE, ACTIF,
 TRANSITION, ERROR, Périmé ou Indéterminé) et son inventaire annoncé ;
 avant la première publication, l'inventaire est inconnu, non inventé.
@@ -483,27 +488,131 @@ STOP : 9/9, perte du manager : 8/8 et retour IDLE : 8/8 ; les mesures
 matérielles sont nulles après STOP et le diagnostic individuel ancien
 reste historique. Voir [AUDIT.md](AUDIT.md).
 
-Pour compléter le démarrage sans manager : arrêter le manager IDLE,
-après STOP de tout profil, puis arrêter l'interface et la relancer seule
-(cache vide) dans le domaine habituel. Exécuter le probe 1 (18/18
-attendu) et `python3 scripts/probe_phase2c.py absent` (8/8 attendu).
-Il n'est pas nécessaire de faire un nouveau START matériel pour ce
-contrôle. Si le log minimal explicite existe séparément, le joindre ;
-l'observation déjà reçue ne doit pas être annoncée comme score de
-probe minimal. Les captures de cet essai n'ont pas été reçues lors
-de l'analyse du journal.
+L'opérateur confirme le démarrage interface seule/cache vide : probe 1
+18/18 et probe 2C absent 8/8, état MISSING, aucun profil ni inventaire
+inventé. Qualification nominale 2C clôturée avec son accord. L'état
+MINIMAL RUNNING a été observé dans le journal précédent ; aucun score
+explicite de probe minimal n'est revendiqué. Voir AUDIT.md.
 
-## Phase 3 — Préparation du pilotage des profils
+## Phase 3A — Découverte de ManageProfile et consultation STATUS
 
-Avant changement de code, compléter 2C et valider le périmètre et
-l'autorisation. Le service existant `/qbo_bringup/manage_profile`
-(`qbo_msgs/srv/ManageProfile`) reste l'unique point de pilotage.
-Proposition : étape 3A découverte du service et STATUS explicite,
-puis 3B START/STOP/RESTART autorisés et contrôlés, sans dépendance au SBE.
-Aucune exposition réseau ni activation automatique. Voir le plan de
-sécurité et les critères dans [AUDIT.md](AUDIT.md).
+Le nouveau client ROS utilise le service existant
+`/qbo_bringup/manage_profile`, type `qbo_msgs/srv/ManageProfile`.
+L'interface démarre même si le service est absent ; `service_is_ready()`
+est échantillonné dans le snapshot et indique la découverte DDS, pas
+la certitude d'une réponse. Les diagnostics 2C restent indépendants.
+Aucun appel STATUS périodique ni automatique.
+
+Dans le panneau Bringup, le badge « Service ManageProfile » affiche
+Découvert, Non découvert, Inconnu ou Découvert · Occupé. Une sélection
+limitée aux cinq profils actuels et un bouton « Interroger » permettent
+de consulter STATUS explicitement. NAVIGATION n'est pas sélectionnable.
+La réponse est affichée séparément et datée ; elle ne remplace jamais
+les diagnostics courants, même si les deux observations diffèrent.
+Les champs natifs success, message, profile_state, active_nodes (profils
+suivis dans le manager actuel), failed_nodes sont conservés.
+
+Le seul POST ajouté est `/api/profiles/status`, corps JSON
+`{"profile":"MINIMAL"}`. Le serveur impose action STATUS et
+target_nodes vide. Origine HTTP locale exacte requise, JSON de 1 Kio
+maximum, un seul champ, profil dans la liste des cinq, pas de clés
+dupliquées. START, STOP, RESTART et tout autre champ sont rejetés.
+Le WebSocket reste en lecture seule et rejette tout message entrant.
+Écoute loopback et tunnel SSH inchangés ; aucun token ajouté pour
+cette consultation non mutante. L'authentification dédiée des
+commandes reste à définir avant 3B ; Origin n'est pas une authentification.
+Un unique STATUS en cours pour l'ensemble des connexions, sans backlog.
+Délai ROS de 3 s, délai HTTP de 3,5 s et navigateur de 6 s, sans réessai.
+Les appels ne bloquent pas le serveur Web ni l'executor en attendant la
+réponse. HTTP 200 signifie réponse native (y compris success=false) ;
+503 service indisponible, 409 occupé, 504 délai dépassé, 502 erreur ROS,
+400 données invalides, 403 origine refusée, 415 type incorrect,
+413 corps trop grand. La suppression d'un future local ne peut pas
+annuler un traitement distant ; STATUS seul est autorisé.
+
+### Qualification manuelle 3A (aucun profil à démarrer)
+
+Domaine ROS habituel, pas de domaine synthétique. Le manager doit
+être IDLE ou arrêté, le SBE et les services concurrents arrêtés.
+Si un profil est encore actif, l'arrêter proprement par le manager,
+vérifier STATUS avant arrêt et reconstruire interface arrêtée.
+Récupérer la branche et compiler classiquement qbo_interface comme
+dans l'installation ci-dessus. Lancer l'interface seule (terminal 1),
+ouvrir le navigateur via le tunnel SSH existant et recharger une
+fois pour recevoir les nouveaux assets.
+
+Terminal de test :
+
+```bash
+cd ~/qbo_ws/src/qbo_interface
+python3 scripts/probe_phase1.py
+python3 scripts/probe_phase2c.py absent
+python3 scripts/probe_phase3a.py absent 2>&1 | tee /tmp/qbo_interface_phase3a.log
+echo "Code retour : ${PIPESTATUS[0]}"
+```
+
+Attendu : 18/18, 8/8 et 9/9. Manager non reçu, service non découvert,
+bouton désactivé ; le POST STATUS de test retourne HTTP 503 sans
+appel ROS. Le probe vérifie aussi le refus d'une origine manquante
+et d'un nom de profil inoffensif inconnu. Il ne transmet aucune
+action mutante, ni requête de démarrage, ni message ROS synthétique.
+
+Avec les environnements ROS sourcés, vérifier :
+
+```bash
+ros2 node info /qbo_interface_web
+```
+
+Attendu : client `/qbo_bringup/manage_profile` du type ManageProfile,
+abonnements historiques inchangés, pas de nouveau publisher de commande.
+
+Terminal 2 : `ros2 launch qbo_bringup qbo_startup.launch.py`.
+Ne lancer aucun profil. Attendre la découverte et les diagnostics
+du manager IDLE ; dans le terminal de test :
+
+```bash
+python3 scripts/probe_phase3a.py idle 2>&1 | tee -a /tmp/qbo_interface_phase3a.log
+echo "Code retour : ${PIPESTATUS[0]}"
+```
+
+Attendu : 9/9 ; cinq réponses HTTP 200 natives, success=true,
+profile_state=0 STOPPED, active_nodes et failed_nodes vides ;
+le Dashboard reste IDLE 0/5. Dans le navigateur, sélectionner
+MINIMAL puis Interroger, contrôler la réponse datée et le maintien
+du panneau technique. Ne pas déclencher START pour tester STATUS.
+
+Arrêter le manager IDLE avec Ctrl+C, interface toujours en service.
+Attendre au moins 15 s depuis le dernier diagnostic et la convergence
+DDS (badge Non découvert). Puis :
+
+```bash
+python3 scripts/probe_phase3a.py stale 2>&1 | tee -a /tmp/qbo_interface_phase3a.log
+echo "Code retour : ${PIPESTATUS[0]}"
+```
+
+Attendu : 9/9, manager Périmé, service non découvert, STATUS HTTP
+503, interface accessible. Si DDS n'a pas encore convergé, attendre
+et vérifier avant de répéter ; aucun assouplissement du probe.
+Relancer le manager IDLE (terminal 2), sans recharger le navigateur,
+attendre les observations puis refaire le probe idle (9/9 attendu).
+Arrêter manager IDLE et interface par Ctrl+C. Vérifier graphe,
+absence des processus concernés et listener 8080. Joindre le log,
+résultats du graphe et captures à l'analyse.
+
+Les tests d'erreur, délai, double requête, origine et champs mutateurs
+sont réalisés hors robot avec un client ROS simulé. Ne jamais envoyer
+de START, STOP ou RESTART de test via HTTP sur le robot en 3A, ni
+provoquer une panne matérielle. Le pilotage 3B (autorisation,
+authentification, sécurité physique, résultat et réconciliation)
+reste hors périmètre et requiert un accord séparé.
 
 ## Tests automatisés hors robot
+
+Résultats 3A avant qualification Qbo : 68/68 tests Python, 16/16 JS,
+probes 1 (18/18), 2A (13/13), 2C absent (8/8) et 3A
+(absent, idle, stale, idle : 9/9 chacun) avec ROS simulé.
+Installation Python locale vérifiée ; Colcon et navigateur sur Qbo
+restent à qualifier.
 
 ```bash
 cd ~/qbo_ws/src/qbo_interface

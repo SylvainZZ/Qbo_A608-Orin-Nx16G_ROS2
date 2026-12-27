@@ -651,3 +651,33 @@ header {
     .dashboard-grid .diagnostic-panel { order: 2; }
     .dashboard-grid .sbe-panel { order: 3; }
 }
+
+/* Phase 3A — explicit read-only STATUS consultation. */
+.status-query {
+    background: #172235;
+    border: 1px solid #334155;
+    border-radius: 6px;
+    padding: 10px;
+    margin-top: 12px;
+}
+.status-query-controls {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 8px;
+}
+.status-query-controls select,
+.status-query-controls button {
+    background: #334155;
+    color: #e2e8f0;
+    border: 1px solid #475569;
+    border-radius: 5px;
+    padding: 7px 10px;
+    font: inherit;
+    font-size: .82em;
+    min-width: 0;
+}
+.status-query-controls select { flex: 1; }
+.status-query-controls button { background: #2563eb; cursor: pointer; }
+.status-query-controls button:disabled { background: #334155; opacity: .65; cursor: not-allowed; }
+#statusQueryResult { white-space: pre-wrap; overflow-wrap: anywhere; }

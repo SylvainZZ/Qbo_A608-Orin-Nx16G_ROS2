@@ -71,4 +71,76 @@ function markBringupOffline(message) {
     document.getElementById('bringupCount').textContent = '--';
     replaceDiagnosticMarkup(document.getElementById('bringupRows'), '');
     document.getElementById('sbeStatus').textContent = 'Non actualisé';
+    updateProfileService(null);
+}
+
+// STATUS is a separate, explicit read-only consultation. Its last result
+// is never used to overwrite live diagnostic rows, counts or timestamps.
+let discoveredService = null;
+let localStatusPending = false;
+const statusProfileNames = new Set([
+    'MINIMAL', 'VISION', 'VOICE_INPUT', 'VOICE_OUTPUT', 'CONVERSATION_ENGINE'
+]);
+
+function syncStatusButton() {
+    document.getElementById('statusQueryButton').disabled = localStatusPending ||
+        discoveredService?.available !== true || discoveredService?.busy === true;
+}
+
+function updateProfileService(service) {
+    discoveredService = service ?? null;
+    const badge = document.getElementById('profileServiceState');
+    if (service?.available === true) {
+        badge.textContent = service.busy ? 'Découvert · Occupé' : 'Découvert';
+        badge.className = 'diag-pill diag-' + (service.busy ? 'warn' : 'ok');
+    } else {
+        badge.textContent = service?.available === false ? 'Non découvert' : 'Inconnu';
+        badge.className = 'diag-pill diag-missing';
+    }
+    syncStatusButton();
+}
+
+async function requestProfileStatus() {
+    const profile = document.getElementById('statusProfile').value;
+    if (!statusProfileNames.has(profile) || localStatusPending ||
+        discoveredService?.available !== true || discoveredService?.busy === true) return;
+    localStatusPending = true;
+    syncStatusButton();
+    const result = document.getElementById('statusQueryResult');
+    result.textContent = 'Consultation de ' + profile + '…';
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), 6000);
+    try {
+        const response = await fetch('/api/profiles/status', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({profile}),
+            signal: abort.signal,
+            cache: 'no-store'
+        });
+        const data = await response.json();
+        if (data.profile !== profile || data.action !== 'STATUS') throw Error('Réponse inattendue');
+        const time = new Date().toLocaleTimeString('fr-FR');
+        let text = time + ' — ' + profile + ' : ';
+        if (response.ok && data.outcome === 'response') {
+            const names = ['STOPPED', 'STARTING', 'RUNNING', 'STOPPING', 'ERROR'];
+            const state = Number.isInteger(data.profile_state) && names[data.profile_state]
+                ? names[data.profile_state] : 'Inconnu';
+            text += (data.success === true ? 'Réponse reçue' : 'Refus du manager') +
+                ' — ' + state + ' (code ' + data.profile_state + ')\n' + data.message;
+            text += '\nactive_nodes (profils suivis) : ' +
+                (Array.isArray(data.active_nodes) && data.active_nodes.length ? data.active_nodes.join(', ') : '—');
+            text += '\nfailed_nodes : ' +
+                (Array.isArray(data.failed_nodes) && data.failed_nodes.length ? data.failed_nodes.join(', ') : '—');
+        } else {
+            text += 'Consultation non aboutie (HTTP ' + response.status + ') — ' + data.message;
+        }
+        result.textContent = text;
+    } catch (error) {
+        result.textContent = profile + ' : consultation indisponible ou délai dépassé. Aucun réessai automatique.';
+    } finally {
+        clearTimeout(timer);
+        localStatusPending = false;
+        syncStatusButton();
+    }
 }
