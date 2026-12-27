@@ -329,6 +329,77 @@ modifications locales préexistantes sont conservées.
   retirer au lot 6 après accord de l'opérateur. Aucun changement dans le
   build ni dans l'installation en exploitation.
 
+## Validation finale du lot 5 sur Qbo
+
+Retour opérateur : commit `454ebd2`, probes local et versionné identiques,
+autotest du codec PASS, patch RealSense versionné PASS, services actifs.
+Le probe non suivi a ensuite été placé en quarantaine au lot 6.
+
+## Lot 6 — nettoyage local réversible sur Qbo
+
+- L'opérateur confirme la mise en quarantaine des résidus approuvés et
+  du probe local en double dans `~/qbo_cleanup_lot6.AGoZrW` (56 Mo à
+  l'issue de la première étape). Le dépôt ne présente plus que la
+  modification RealSense volontaire. Les deux services restent actifs.
+- Lot 6B : 16 derniers résidus d'audit, 1 005 entrées Colcon et 7 945 entrées
+  ROS déplacées (8 966 au total). Les journaux du 19 décembre 2026 et
+  suivants, les liens de référence et les fichiers ouverts détectés sont
+  préservés. Deux anciens journaux encore ouverts, dont un daté de 1970,
+  ne sont pas déplacés. La quarantaine atteint 477 Mo ; les journaux Colcon
+  passent de 124 à 12 Mo et les journaux ROS de 284 à 3,8 Mo. Il ne s'agit
+  pas encore d'une libération de l'espace disque.
+- Lot 6C : l'ancien ensemble Colcon sous `~/qbo_ws/src/{build,install,log}`
+  (environ 241 Mo, daté du 19 décembre) est déplacé ensemble dans
+  `old_colcon_src/` après contrôles de références et de fichiers ouverts.
+  L'opérateur confirme la résolution correcte des packages dans l'installation
+  nominale, de USB Cam dans son overlay, et les services actifs. Les répertoires
+  `~/qbo_ws/{build,install,log}` restent en place.
+- Dernier inventaire : trois copies obsolètes de `test_bringup_manager.py`
+  (dont un cache Python) dans le build/install Bringup ; neuf fichiers
+  historiques Home Intent dans le share installé (les cinq YAML config,
+  trois YAML knowledge et `ha_entities.json`). Les modèles publics restent
+  intacts. Le modèle public HA installé est conforme à la source ; aucun
+  `secret.yaml` ou `ha_bridge_params.local.yaml` trouvé dans les chemins
+  inspectés. Ne pas recopier le contenu privé dans cette documentation.
+- Le code Home Intent actuel charge les données privées, sans fallback
+  dans le share installé. Après contrôle de présence des neuf copies privées,
+  d'absence de fichiers ouverts et de graphe nominal IDLE, mettre en quarantaine
+  seulement les douze chemins obsolètes identifiés, sans reconstruire ni
+  supprimer l'installation nominale. Comparer les copies sans afficher leur
+  contenu ; une différence éventuelle reste à arbitrer avant suppression.
+- Les deux sauvegardes Phase 2B sont d'anciennes copies Colcon de Bringup/
+  Interface (`qbo_phase2b_backup_NAopnHFQ` et `qbo_phase2b_failed_7m9rcexK`),
+  sans usage nominal identifié ; conserver temporairement en quarantaine.
+  Le manifeste enregistre les chemins exacts pour un retour arrière ciblé.
+
+## Lot 7 — protocole de qualification groupée
+
+Après la dernière mise en quarantaine, vérifier dans un graphe nominal IDLE
+sans SBE ni autre contrôleur :
+
+- 5 tests de sélection de configuration privée HA et 11 tests de ressources
+  privées Home Intent ; charger les quatre composants Home Intent à partir
+  des ressources privées réelles, sans envoyer de commande domotique.
+- 42 tests Bringup (verrou, processus, politique et dépendances) ; 10 tests
+  du contrôle HTTPS et des commandes Interface avec fixtures locales.
+  Autotest du probe série QBoard2 sans ouverture du port.
+- Vérifier le commit courant, l'absence de cache Python suivi, les préfixes
+  ROS, les deux services actifs et activés, les patchs RealSense et USB Cam,
+  et les ressources privées. Ne pas afficher les secrets.
+- Probe HTTPS `qbo_interface/scripts/probe_phase3b2.py` sans `--exercise`,
+  22 contrôles attendus, IDLE et accès autorisé/révoqué. Ce probe utilise
+  une session de maintenance et vérifie les refus et STATUS ; ne déclenche
+  pas de commande matérielle valide.
+- Aucun rebuild général ni audit matériel répété pour les modifications
+  documentaires et la mise en quarantaine ; les lots 3A/3B ont déjà été
+  compilés sur Qbo. Examiner de façon ciblée tout échec avant intégration.
+
+La suppression finale de la quarantaine et des sauvegardes doit attendre
+la confirmation opérateur de cette qualification et l'arbitrage des
+éventuelles copies privées divergentes. Aucun secret ni historique Git
+réécrit ; les données personnelles historiques et les références AIML
+nominatives restent des sujets séparés.
+
 ## Nettoyage local après qualification et traitement des sauvegardes
 
 Selon la décision opérateur, supprimer les sauvegardes temporaires
@@ -351,9 +422,9 @@ archive documentaire, à distinguer du dataset opérationnel.
 | 2 | Deux CSV générés et ancienne implémentation Whisper | Validé sur Qbo (34f5b99), CSV archivés |
 | 3 | Configurations personnelles et ancien jeton révoqué | 3A et 3B validés sur Qbo (f0dfb15) |
 | 4 | Consolidation des documents historiques et outils de qualification | Validé sur Qbo (ad05483) |
-| 5 | Sous-module RealSense, overlay USB Cam et probe QBoard2 local | Validé sur Qbo (cb7c226) ; patch RealSense et probe de référence versionnés, contrôle complémentaire à consigner |
-| 6 | Résidus locaux validés par l'opérateur | Inventaire établi ; suppression séparée |
-| 7 | Qualification groupée, bilan et fusion | En attente |
+| 5 | Sous-module RealSense, overlay USB Cam et probe QBoard2 local | Validé sur Qbo (454ebd2) |
+| 6 | Résidus locaux validés par l'opérateur | Quarantaines audit/journaux/ancien workspace validées ; douze copies et sauvegardes Phase 2B à traiter en fin de lot |
+| 7 | Qualification groupée, bilan et fusion | Protocole prêt ; validation opérateur attendue |
 
 Les anciens journaux et sauvegardes locales confirmés par l'opérateur
 peuvent être traités au lot local après inventaire exact. Les fichiers
