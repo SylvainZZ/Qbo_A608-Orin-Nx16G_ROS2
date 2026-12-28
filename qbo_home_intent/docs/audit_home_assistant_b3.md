@@ -270,3 +270,60 @@ Qualification locale : 24/24 auto-tests de migration, incluant la
 préservation des commentaires et données, la vérification du jeton
 de plan, la sauvegarde, le refus d'une exception non validée et le
 rollback simulé ; B1 28/28 et B3 56/56 avec doubles ROS.
+
+
+## B3.1 — vérification locale des alias non résolus
+
+Validation opérateur du commit `8f1c97f` : compilation réussie,
+migration et sauvegarde validées, contrôle privé strict 8/9.
+Seule la cohérence des références croisées reste à qualifier
+(`ALIAS_ENTITY_UNKNOWN`). Les alias actifs non résolus restent en place.
+
+Le premier rapprochement utilise exclusivement l'export JSON privé
+déjà existant sous `~/qbo_private/home_intent/knowledge/ha_entities.json`.
+Il ne démarre aucun nœud ROS, ne lance pas le synchroniseur HA,
+n'écrit rien et ne crée aucun objet :
+
+```bash
+cd ~/qbo_ws/src
+python3 -B qbo_home_intent/scripts/probe_b3_alias_inventory.py
+```
+
+Le probe contrôle les comptes, le schéma, l'unicité des identifiants et
+la cohérence des domaines du JSON exporté. Il distingue le nombre
+d'alias manquants de celui de leurs cibles uniques et recherche les
+identifiants **exacts** dans la capture. L'état, le label, les alias,
+les identifiants et les valeurs ne sont pas affichés : le repère Axx
+et la ligne du YAML permettent la revue locale.
+
+Pour chaque correspondance, les attributs HA éventuellement présents
+donnent un indice de classe sémantique et d'unité. Une classe spécialisée
+n'est pas déduite d'un nom ou d'une unité seule. Une classe générique
+ou l'absence de métadonnée appelle une vérification complémentaire.
+L'indication d'unité ne valide pas la mesure ; cette qualification est
+prévue en B4. Le bridge n'alimente pas encore le champ `area_id`
+(registre d'entités à traiter ultérieurement) : une zone vide ne doit
+en aucun cas être inventée.
+
+La date de l'export et son âge sont indiqués si disponibles. Le format
+de l'export historique ne garantit ni l'exhaustivité (les filtres étaient
+possibles) ni la fraîcheur des états. Les résultats
+`EXACT_SNAPSHOT_MATCH` et `ABSENT_FROM_SNAPSHOT` n'établissent donc pas
+l'existence ou l'absence actuelle d'une entité dans HA. En l'absence
+d'export fiable, `NOT_CHECKED` ne signifie pas une entité supprimée.
+Ne jamais reconstituer ou réactiver automatiquement des alias ni créer
+un objet à partir du seul rapprochement. Les zones, classes et droits
+doivent rester validés par l'opérateur. Aucun objet ni alias n'est
+modifié ; le préflight B3 restera à 8/9 jusqu'à la réconciliation
+effective.
+
+Un JSON alternatif existant dans le répertoire privé knowledge/
+peut être choisi par son seul nom de fichier :
+`--snapshot ha_entities_filtered.json`. Un export filtré ne permet
+pas de conclure à l'absence d'une entité en dehors du périmètre exporté.
+Si aucun export n'est disponible, reporter la vérification d'existence
+à une lecture seule maîtrisée en phase C, après validation explicite.
+
+Auto-tests fictifs : 14/14, y compris absence de capture, compte
+incohérent, doublon d'identifiant, recherche exacte, métadonnées
+insuffisantes, absence de fuite et invariance des fichiers.
