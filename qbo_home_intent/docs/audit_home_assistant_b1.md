@@ -94,8 +94,10 @@ python3 -B -m unittest discover -s qbo_home_assistant/test -v
 - Probe B1 : 28/28 PASS avec doubles ROS sur l'environnement d'audit
   (Python, pas ROS 2).
 - Tests existants Home Intent : 11/11 PASS hors ROS.
-- Les 5 tests launch privés et le probe avec interfaces ROS installées
-  restent à rejouer sur Qbo. Pas de connexion HA revendiquée.
+- Validation opérateur sur Qbo : commit `0c611ae`, compilation ciblée
+  sans erreur ; probe B1 avec interfaces ROS installées 28/28 PASS
+  (0,435 s), tests de lancement privé 5/5 PASS (0,008 s).
+  B1 validée. Pas de connexion HA revendiquée.
 
 ## Points reportés et conditions de sortie
 

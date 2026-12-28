@@ -7,6 +7,11 @@
 > illustrent le contrat, pas des commandes à exécuter. Ne pas démarrer le
 > bridge réel pendant la phase B. Voir le [rapport B1](../qbo_home_intent/docs/audit_home_assistant_b1.md).
 
+> **B2 — transport fiabilisé.** Voir le [rapport B2](docs/audit_home_assistant_b2.md)
+> pour les délais, la reconnexion, les statuts et le probe localhost.
+> Les exemples de lectures réelles ci-dessous ne sont à utiliser qu'en phase C.
+> Toutes les commandes restent interdites, jusque dans le transport.
+
 ## Principe de fonctionnement
 
 ### Architecture générale
@@ -35,45 +40,52 @@
 
 #### États → topics (push temps réel)
 
-Home Assistant pousse chaque changement d'état via son API WebSocket (événement
-`state_changed`). Le nœud `ha_bridge` reçoit ces événements dans sa boucle
-asyncio et les publie immédiatement sur le topic `~/entity_state`. Les nœuds
-Qbo (NLP, décision) s'abonnent à ce topic et maintiennent ainsi un contexte
-courant de l'ensemble du bâtiment sans jamais interroger HA directement.
+Le superviseur s'abonne à `state_changed` avant la récupération initiale
+des états. Les événements reçus pendant la synchronisation sont fusionnés
+avec le snapshot selon les dates HA ; aucun état READY n'est publié avant
+la fin de cette opération. Après READY, les événements sont publiés sur
+`~/entity_state`, avec filtrage des mises à jour antérieures ou égales
+au dernier horodatage connu. Un `new_state=null` est signalé par le
+marqueur local `state=removed`. Le cache métier, la péremption et
+l'horodatage HA dans les messages ROS restent à traiter en B4.
 
-#### Commandes → services (request/response)
+#### Services ROS 2 (lecture seule)
 
-Pour agir sur le bâtiment, les nœuds Qbo appellent un service ROS2. Le handler
-bloque le temps de la requête WebSocket vers HA (≤ 15 s timeout), puis retourne
-le résultat. Les trois services disponibles couvrent tous les cas d'usage :
+| Service ROS2 | Usage |
+|---|---|
+| `~/call_service` | Toujours refusé : READ_ONLY |
+| `~/get_entity_state` | Lecture d'une entité lorsque READY |
+| `~/get_all_states` | Lecture des états, avec filtre optionnel |
 
-| Service ROS2              | Usage                                      |
-|---------------------------|--------------------------------------------|
-| `~/call_service`          | Envoyer n'importe quelle commande à HA     |
-| `~/get_entity_state`      | Lire l'état courant d'une entité           |
-| `~/get_all_states`        | Lire toutes les entités (filtre optionnel) |
+Une lecture HA est bornée à 8 s, à l'intérieur d'une attente ROS de 12 s.
+Les erreurs de transport et refus HA ne deviennent pas des lectures vides
+réussies. Aucun rejeu automatique d'une requête.
 
 #### Reconnexion automatique
 
-Si la connexion WebSocket est perdue (redémarrage HA, coupure réseau), le nœud
-tente de se reconnecter toutes les `reconnect_delay_s` secondes. L'état de la
-connexion est publié en continu sur le topic latché `~/connection` : un nœud
-Qbo peut surveiller ce topic pour adapter son comportement verbal
-(« Je ne peux pas accéder à la maison pour l'instant »).
+`~/connection` est latched. Le champ `connected` vaut true uniquement
+en READY (authentification, souscription et snapshot terminés).
+Le champ `message` contient un état stable éventuellement suivi d'un
+code (DISCONNECTED, CONNECTING, AUTHENTICATING, SYNCHRONIZING, READY,
+DEGRADED, AUTH_ERROR). Le champ historique `ha_url` reste vide.
+
+Nouvelle session, souscription et snapshot à chaque reconnexion.
+Les échecs consécutifs augmentent le délai (base `reconnect_delay_s`,
+plafond 60 s au moins égal à la base) ; le délai reprend sa valeur
+initiale après READY. AUTH_ERROR signale un refus explicite du jeton :
+aucune tentative automatique supplémentaire avant correction et
+redémarrage par l'opérateur. Le snapshot périodique optionnel
+(`all_states_period_s` ≤ 0 le désactive) ne se superpose pas à un autre.
 
 ### Modèle de concurrence
 
-L'API WebSocket de HA est asynchrone (asyncio). ROS2 Python est synchrone
-(callbacks dans l'exécuteur rclpy). Le pont est réalisé ainsi :
-
-- Un thread dédié (`ha_asyncio`) fait tourner `asyncio.run_forever()`.
-- Les handlers de service utilisent `asyncio.run_coroutine_threadsafe(...).result()`
-  pour soumettre une coroutine depuis le thread ROS2 et attendre le résultat.
-- Les événements HA sont publiés directement depuis le thread asyncio ; les
-  publishers rclpy sont thread-safe.
-- Un `_recv_loop` interne à `HAWebSocket` multiplex les frames par ID de message,
-  ce qui permet d'avoir une souscription `state_changed` persistante **et** des
-  appels request/response concurrents sur la même connexion.
+- `AsyncRuntime` possède une boucle asyncio sur un thread indépendant.
+- `ConnectionSupervisor` possède la session et contrôle la disponibilité.
+- `HaClient` et `HAWebSocket` fournissent les opérations bornées et une
+  seule boucle de réception multiplexant les réponses par ID.
+- Les futures expirées ou annulées sont retirées ; la fin du transport
+  libère les requêtes en attente. L'arrêt annule le superviseur, ferme
+  le transport et attend la fin du thread.
 
 ---
 
@@ -205,8 +217,8 @@ Sortie attendue (connexion établie) :
 ```yaml
 stamp: {sec: 1753920000, nanosec: 0}
 connected: true
-ha_url: ws://homeassistant.example:8123/api/websocket
-message: Connected
+ha_url: ''
+message: READY
 ```
 
 ### 2. Surveiller les changements d'état en temps réel
@@ -673,7 +685,7 @@ success: false
 entity_state:
   entity_id: ''
   state: ''
-error_message: "Entity 'light.exemple_05' not found"
+error_message: "ENTITY_NOT_FOUND"
 ```
 
 #### Home Assistant non joignable
@@ -681,15 +693,15 @@ error_message: "Entity 'light.exemple_05' not found"
 ```yaml
 success: false
 result: ''
-error_message: 'Not connected to Home Assistant'
+error_message: 'NOT_READY'
 ```
 
-#### Timeout HA (> 15 s sans réponse)
+#### Timeout HA (8 s sans réponse)
 
 ```yaml
 success: false
 result: ''
-error_message: 'concurrent.futures.TimeoutError'
+error_message: 'REQUEST_TIMEOUT'
 ```
 
 ---

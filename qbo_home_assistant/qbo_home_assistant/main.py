@@ -2,16 +2,21 @@ import rclpy
 from .ha_bridge_node import HaBridgeNode
 
 
-def main(args=None) -> None:
+def main(args=None):
     rclpy.init(args=args)
-    node = HaBridgeNode()
+    node = None
     try:
+        node = HaBridgeNode()
         rclpy.spin(node)
     except KeyboardInterrupt:
         pass
     finally:
-        node.destroy_node()
-        # rclpy.shutdown()
+        try:
+            if node is not None:
+                node.destroy_node()
+        finally:
+            if rclpy.ok():
+                rclpy.shutdown()
 
 
 if __name__ == "__main__":
