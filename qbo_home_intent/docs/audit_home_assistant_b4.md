@@ -444,3 +444,62 @@ Le seuil de 24 h et l'accès en lecture seule restent inchangés.
 Deux tests supplémentaires vérifient la sélection explicite d'une
 capture fraîche malgré un défaut périmé et le refus des chemins ou
 options incompatibles : B4 RUNNER 50/50.
+
+### B4.4A — Dry-run des sélections opérateur
+
+Le script `scripts/migrate_reference_plan.py` reprend le calcul des
+groupes du runner, la capture privée contrôlée et les repères sélectionnés
+localement. Il ne contient aucun identifiant, zone ou sélection réelle.
+Il accepte plusieurs candidats d'un même groupe : ils restent des
+objets distincts, jamais un groupe HA implicite. Un doublon d'entité
+entre deux choix, un candidat exclu ou un conflit de zone arrête le
+plan. Une climatisation sans zone connue reste non assignée (un
+système de chauffage peut desservir plusieurs pièces) ; aucun nom
+de pièce n'est inventé. Un type d'ouvrant à revoir est explicitement
+signalé et ne vaut pas une autorisation de commande.
+
+Exemple fictif, depuis le dépôt, avec les interfaces ROS déjà sourcées :
+
+```bash
+python3 -B qbo_home_intent/scripts/migrate_reference_plan.py --dry-run \
+  --snapshot "$SNAPSHOT" --select G01/C001 G02/C003 --local-details
+```
+
+La commande ne montre que les candidats choisis avec leurs IDs et
+zones dans les lignes LOCAL, à ne pas partager. Le REVIEW_ID peut
+être vérifié explicitement avec `--expect-review` s'il a été conservé.
+Sinon l'opérateur doit vérifier ces lignes privées avant toute
+application. Les propositions d'ajout ou d'affectation de zone
+portent seulement sur home_objects.yaml, avec conservation du texte
+et des commentaires hors des zones ajoutées/remplacées. Les autres
+YAML, alias, capacités, sécurité et tests ne changent pas.
+
+Les références candidates sont contrôlées à 9/9 puis les mêmes
+scénarios YAML sont rejoués en mémoire. GAINED/LOST désignent les
+cas dont la conformité de parsing change, pas des lectures HA ni
+des actions réalisées. Deux équipements dans une même zone peuvent
+légitimement nécessiter une clarification : ne pas masquer les
+ambiguïtés historiques pour augmenter le score. PROPOSAL_ID identifie
+la proposition, les YAML, la capture et les choix ; aucune
+écriture ni sauvegarde n'est créée en dry-run. L'application
+ultérieure devra contrôler de nouveau les sources, préserver les
+originaux dans une sauvegarde privée et être validée par l'opérateur.
+
+Tests locaux B4 RUNNER 54/54 : ajout, affectation de zone, plusieurs
+candidats conservés, climatisations sans zone inventée, conflit de
+choix, archives, rejeu et contrôle des fichiers inchangés.
+
+### Perspective : référentiel topologique externe (BMML/KNX)
+
+Un catalogue de bâtiment privé peut compléter la connaissance de Qbo
+avec zones, relations de voisinage, équipements et distinctions
+commande/retour d'état. Ce catalogue ne constitue ni une preuve de
+correspondance avec un entity_id HA, ni une source d'état actuelle,
+ni une politique de sécurité. Le rapprochement devra être explicite
+et validé (registre HA, association KNX/objet, rôle de l'information),
+sans accès KNX direct depuis Qbo et sans import de masse. Les noms de
+pièces, adresses de groupe, topologie et paramètres privés restent
+hors du dépôt. Le BMML est une source partielle KNX ; les autres
+intégrations restent représentées par HA. Le moteur Home Intent
+demeure indépendant de MariaLite ; qbo_social orchestrera la
+conversation et la décision à terme.

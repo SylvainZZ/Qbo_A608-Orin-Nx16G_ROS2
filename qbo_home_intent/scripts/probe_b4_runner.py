@@ -652,6 +652,115 @@ class RunnerTests(unittest.TestCase):
                 self.assertEqual(exc.exception.code, 2)
                 init.assert_not_called()
 
+    def test_selected_reference_proposal_preserves_source_and_detects_ambiguity(self):
+        from migrate_reference_plan import propose
+        fixture, plan = self._plan_fixture()
+        source_path = fixture.paths["knowledge/home_objects.yaml"]
+        source = source_path.read_text() + "\n# original comment\n"
+        source_path.write_text(source)
+        expected = runner._normalize_expected({"intent_type": "query", "entity_id": "sensor.temp"})
+        generic = runner._normalize_expected({"intent_type": "query", "action": "read_temperature",
+                                               "device_class": "sensor", "area": "alpha"})
+        cases = [("Quelle température pièce alpha", expected, None),
+                 ("Quelle température pièce alpha", generic, None)]
+        groups, _, _, _, _ = plan.collect([cases])
+        self.assertEqual(len(groups), 2)
+        # Exact G01, plus new distinct sensor from G02. Multiple candidates
+        # are retained, never silently defaulted to one.
+        second = next(f"G02/C{i:03d}" for i, (target, _) in
+                      enumerate(list(groups)[1][3], 1) if target == "sensor.new_temp")
+        proposal = propose(plan, [cases], source, ["G01/C001", second], fixture.root)
+        self.assertEqual(len(proposal.selections), 2)
+        self.assertEqual({row[1] for row in proposal.selections}, {"ASSIGN_AREA", "ADD_OBJECT"})
+        self.assertIn("# original comment", proposal.source)
+        self.assertEqual(source_path.read_text(), source)
+        objects = yaml.safe_load(proposal.source)["objects"]
+        new = {o["entity_id"]: o for o in objects}
+        self.assertEqual(new["sensor.temp"]["area"], "alpha")
+        self.assertEqual(new["sensor.new_temp"]["area"], "alpha")
+        self.assertEqual(new["sensor.new_temp"]["aliases"], [])
+        self.assertEqual(proposal.after, set())
+
+    def test_selected_reference_proposal_rejects_repeated_or_blocked_handle(self):
+        from migrate_reference_plan import propose, MigrationError
+        fixture, plan = self._plan_fixture()
+        source = fixture.paths["knowledge/home_objects.yaml"].read_text()
+        expected = runner._normalize_expected({"intent_type": "query", "entity_id": "sensor.temp"})
+        generic = runner._normalize_expected({"intent_type": "query", "action": "read_temperature",
+                                               "device_class": "sensor", "area": "alpha"})
+        suites = [[("Quelle température pièce alpha", expected, None),
+                   ("Quelle température pièce alpha", generic, None)]]
+        groups, _, _, _, _ = plan.collect(suites)
+        rows = list(groups)[1][3]
+        same = next(f"G02/C{i:03d}" for i, (target, _) in enumerate(rows, 1)
+                    if target == "sensor.temp")
+        archived = next(f"G02/C{i:03d}" for i, (target, _) in enumerate(rows, 1)
+                        if target == "sensor.archived_demo")
+        for handles, code in ((["G01/C001", "G01/C001"], "SELECTION_INVALID"),
+                              (["G01/C001", same], "SELECTION_TARGET_DUPLICATE_OR_ZONE_CONFLICT"),
+                              ([archived], "SELECTION_NOT_REVIEWABLE"),
+                              (["G99/C999"], "SELECTION_NOT_IN_REVIEW")):
+            with self.subTest(code=code), self.assertRaisesRegex(MigrationError, code):
+                propose(plan, suites, source, handles, fixture.root)
+        with self.assertRaisesRegex(MigrationError, "REVIEW_ID_MISMATCH"):
+            propose(plan, suites, source, ["G01/C001"], fixture.root, expect_review="wrong")
+
+    def test_selected_reference_proposal_keeps_two_generic_climates_unassigned(self):
+        from migrate_reference_plan import propose
+        from qbo_home_intent.reference_plan import ReferencePlan
+        fixture, _ = self._plan_fixture(extra_rows=[
+            {"entity_id": "climate.new_a", "friendly_name": "Chauffage exemple A",
+             "state": "heat", "attributes": {}},
+            {"entity_id": "climate.new_b", "friendly_name": "Chauffage exemple B",
+             "state": "heat", "attributes": {}},
+        ])
+        p = fixture.paths["knowledge/home_objects.yaml"]
+        data = yaml.safe_load(p.read_text())
+        data["objects"] = [obj for obj in data["objects"] if obj["entity_id"] != "climate.example"]
+        p.write_text(yaml.safe_dump(data))
+        aliases = fixture.paths["config/aliases.yaml"]
+        data = yaml.safe_load(aliases.read_text())
+        del data["devices"]["thermostat"]["entity_id"]
+        aliases.write_text(yaml.safe_dump(data))
+        plan = ReferencePlan(fixture.paths.__getitem__, fixture.root)
+        expected = runner._normalize_expected({"intent_type": "control", "action": "set_temperature",
+                                               "device_class": "climate"})
+        suites = [[("Règle la température thermostat à 21 °C", expected, None)]]
+        groups, _, _, _, _ = plan.collect(suites)
+        self.assertEqual(len(groups), 1)
+        proposal = propose(plan, suites, p.read_text(), ["G01/C001", "G01/C002"], fixture.root)
+        self.assertEqual([x[1] for x in proposal.selections], ["ADD_UNASSIGNED", "ADD_UNASSIGNED"])
+        self.assertEqual([o["area"] for o in yaml.safe_load(proposal.source)["objects"]
+                          if o["device_class"] == "climate"], ["", ""])
+        self.assertEqual(proposal.after, set())
+
+    def test_selected_reference_dry_run_uses_private_files_without_writing(self):
+        import shutil
+        from migrate_reference_plan import run
+        from probe_b3_private_migration import _RESOURCES
+        fixture, _ = self._plan_fixture()
+        for relative in _RESOURCES:
+            destination = fixture.root / relative
+            destination.parent.mkdir(exist_ok=True, parents=True)
+            shutil.copyfile(fixture.paths[relative], destination)
+        shutil.copyfile(fixture.paths["knowledge/ha_entities.json"],
+                        fixture.root / "knowledge" / "snapshot.json")
+        tests = fixture.root / "tests" / "query.yaml"
+        tests.parent.mkdir()
+        tests.write_text(yaml.safe_dump({"tests": [{"text": "Quelle température pièce alpha",
+            "expected": {"intent_type": "query", "entity_id": "sensor.temp"}}]}))
+        before = {p: p.read_bytes() for p in fixture.root.rglob("*") if p.is_file()}
+        lines = []
+        with patch("migrate_reference_plan.private_test_files", return_value=[tests]), \
+                patch.object(runner.rclpy, "init", create=True) as init:
+            run(fixture.root, "snapshot.json", ["G01/C001"], emit=lines.append)
+            init.assert_not_called()
+        self.assertIn("PREDICTED B3 PRIVATE: PASS 9/9", lines)
+        self.assertIn("before=0/1 after=1/1", " ".join(lines))
+        self.assertNotIn("sensor.temp", " ".join(lines))
+        self.assertNotIn("snapshot.json", " ".join(lines))
+        self.assertEqual(before, {p: p.read_bytes() for p in fixture.root.rglob("*") if p.is_file()})
+
     def test_bounded_call_cancels(self):
         cli = Mock()
         future = cli.call_async.return_value

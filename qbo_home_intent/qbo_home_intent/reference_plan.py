@@ -142,24 +142,13 @@ class ReferencePlan:
             return None
         return area, kind, exact, intent.action, params
 
-    def run(self, suites, local_details=False, emit=print):
-        emit("MODE: B4.4A REFERENCE PLAN (dry-run; no ROS graph / HA / writes)")
-        emit("PRIVATE REFERENCES: PASS 9/9")
-        emit(f"ARCHIVED ALIASES: {self.diag.archive_status}")
+    def collect(self, suites):
         snap = self.snapshot
-        if snap is None:
-            emit(f"B4.4A STOP: {self.snapshot_status}; NO FILES WRITTEN")
-            return False
-        age = snap.age_hours
-        emit(f"HA SNAPSHOT: source={self.snapshot_source} {snap.time_status} age_hours={age if age is not None else 'UNKNOWN'} "
-             "coverage=UNDECLARED; LIVE_VERIFICATION=NOT_PERFORMED")
-        if age is None or age >= _MAX_EXPORT_AGE_HOURS:
-            emit("B4.4A STOP: SNAPSHOT_NOT_RECENT; NO FILES WRITTEN")
-            return False
-        if local_details:
-            emit("LOCAL ONLY: private IDs, labels and areas below; do not share.")
+        if snap is None or snap.age_hours is None or snap.age_hours >= _MAX_EXPORT_AGE_HOURS:
+            raise ValueError("SNAPSHOT_NOT_RECENT")
         groups = {}
         analyzed = deferred = targeted = 0
+        matched = set()
         for number, cases in enumerate(suites, 1):
             for i, (text, expected, _) in enumerate(cases, 1):
                 prefix = f"S{number:02d}/T{i:03d}"
@@ -168,6 +157,7 @@ class ReferencePlan:
                 ok, _, _ = self.diag.evaluate(text, expected)
                 analyzed += 1
                 if ok:
+                    matched.add(prefix)
                     continue
                 request = self._classify(text, expected)
                 if request is None:
@@ -191,10 +181,35 @@ class ReferencePlan:
                 key = (area, kind, exact, tuple(rows))
                 groups.setdefault(key, []).append(prefix)
 
+        return groups, analyzed, targeted, deferred, matched
+
+    @staticmethod
+    def review_id(groups):
+        # Mapping identifier, not authorization for a write.
+        mapping = json.dumps(list(groups.items()), ensure_ascii=True, separators=(",", ":"))
+        return hashlib.sha256(mapping.encode("ascii")).hexdigest()
+
+    def run(self, suites, local_details=False, emit=print):
+        emit("MODE: B4.4A REFERENCE PLAN (dry-run; no ROS graph / HA / writes)")
+        emit("PRIVATE REFERENCES: PASS 9/9")
+        emit(f"ARCHIVED ALIASES: {self.diag.archive_status}")
+        snap = self.snapshot
+        if snap is None:
+            emit(f"B4.4A STOP: {self.snapshot_status}; NO FILES WRITTEN")
+            return False
+        age = snap.age_hours
+        emit(f"HA SNAPSHOT: source={self.snapshot_source} {snap.time_status} age_hours={age if age is not None else 'UNKNOWN'} "
+             "coverage=UNDECLARED; LIVE_VERIFICATION=NOT_PERFORMED")
+        if age is None or age >= _MAX_EXPORT_AGE_HOURS:
+            emit("B4.4A STOP: SNAPSHOT_NOT_RECENT; NO FILES WRITTEN")
+            return False
+        if local_details:
+            emit("LOCAL ONLY: private IDs, labels and areas below; do not share.")
+        groups, analyzed, targeted, deferred, _ = self.collect(suites)
+
         # Identify the displayed choice mapping without disclosing any private
         # ID. This is a review identifier, NOT authorization for a future write.
-        mapping = json.dumps(list(groups.items()), ensure_ascii=True, separators=(",", ":"))
-        plan_id = hashlib.sha256(mapping.encode("ascii")).hexdigest()
+        plan_id = self.review_id(groups)
         for n, ((area, kind, exact, rows), cases) in enumerate(groups.items(), 1):
             counts = Counter(code for _, code in rows)
             review_codes = {"ZONE_ASSIGN_REVIEW", "ADD_OBJECT_REVIEW", "CHOOSE_ZONE",
