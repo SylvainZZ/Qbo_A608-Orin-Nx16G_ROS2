@@ -577,3 +577,60 @@ fiche se traduit ensuite en données privées déclaratives, règles
 validées, réponses naturelles et tests positifs/négatifs sur données
 fictives. Elle ne modifie pas automatiquement les politiques ni
 n'active une commande réelle.
+
+### B4.4A — Application sécurisée du plan sélectionné
+
+Le script de migration accepte maintenant `--apply --expect-plan`.
+La sélection reste locale et explicitement autorisée par le
+PROPOSAL_ID complet du dry-run **avec le moteur corrigé**. Le jeton
+v2 lie les sept YAML sources, la capture sélectionnée, les tests,
+les archives d'alias, les choix exacts, la proposition et les
+résultats du rejeu. Toute divergence impose un nouveau dry-run ;
+la capture doit toujours être récente. Les valeurs privées ne
+sont pas imprimées par défaut.
+
+Le profil de régulation est une condition d'intégration :
+le simple domaine climate ne prouve pas qu'une consigne est
+pilotable. Les nouveaux climate sont donc différés du référentiel
+actif jusqu'à qualification par profil métier. De même, un
+ouvrant dont le type ordinaire n'a pas été vérifié ne peut pas
+être intégré via ce mode. Le dry-run signale ces blocages par
+APPLY_ELIGIBLE: NO et l'application les refuse même avec un
+jeton correct. Les entités différées restent disponibles dans
+l'inventaire HA privé ; elles ne sont ni supprimées de HA ni
+ajoutées à des permissions.
+
+Exemple fictif, avec les mêmes choix dans les deux commandes :
+
+```bash
+SELECTION=(G01/C001 G03/C002)
+python3 -B qbo_home_intent/scripts/migrate_reference_plan.py --dry-run \
+  --snapshot "$SNAPSHOT" --select "${SELECTION[@]}" --local-details
+# Vérifier localement les choix, PREDICTED B3 PRIVATE: PASS 9/9,
+# APPLY_ELIGIBLE: YES puis copier le PROPOSAL_ID complet.
+read -r -p "PROPOSAL_ID : " PLAN
+python3 -B qbo_home_intent/scripts/migrate_reference_plan.py --apply \
+  --snapshot "$SNAPSHOT" --select "${SELECTION[@]}" --expect-plan "$PLAN"
+```
+
+Sous le même verrou local que B3, le script recalcule la
+proposition puis sauvegarde les sept YAML d'origine dans
+`migration_backups/b4_<horodatage>_<suffixe>/` (0700, fichiers
+0600), avec vérification octet par octet. Toute modification
+intervenue depuis la revue est contrôlée avant remplacement.
+Seul `knowledge/home_objects.yaml` est remplacé atomiquement,
+avec mode 0600. Les autres fichiers, les tests et la capture
+restent intacts. Le contrôle final exige les neuf PASS et la
+conformité octet par octet à la proposition. En cas d'échec
+après remplacement, retour arrière depuis la sauvegarde, sauf
+modification externe contradictoire (récupération manuelle).
+Une interruption brutale peut laisser le verrou et la sauvegarde ;
+ne pas supprimer aveuglément le verrou. Aucun nœud ROS, HA,
+commande ou nouvelle permission. Recompiler Home Intent avant
+une qualification de la version installée, pas pour cette
+migration à partir des sources.
+
+Qualification fictive B4 RUNNER 62/62 : sauvegarde vérifiée,
+fichier unique remplacé, refus du plan périmé, verrou,
+rollback, blocage climate et ouvrant à revoir. Les B1, B3,
+B4 LIGHT et tests de ressources/migrations B3 restent verts.

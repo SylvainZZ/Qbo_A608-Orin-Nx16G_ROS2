@@ -785,11 +785,10 @@ class RunnerTests(unittest.TestCase):
                           if o["device_class"] == "climate"], ["", ""])
         self.assertEqual(proposal.after, set())
 
-    def test_selected_reference_dry_run_uses_private_files_without_writing(self):
+    def _migration_fixture(self, extra_rows=()):
         import shutil
-        from migrate_reference_plan import run
         from probe_b3_private_migration import _RESOURCES
-        fixture, _ = self._plan_fixture()
+        fixture, _ = self._plan_fixture(extra_rows=extra_rows)
         for relative in _RESOURCES:
             destination = fixture.root / relative
             destination.parent.mkdir(exist_ok=True, parents=True)
@@ -800,17 +799,139 @@ class RunnerTests(unittest.TestCase):
         tests.parent.mkdir()
         tests.write_text(yaml.safe_dump({"tests": [{"text": "Quelle température pièce alpha",
             "expected": {"intent_type": "query", "entity_id": "sensor.temp"}}]}))
-        before = {p: p.read_bytes() for p in fixture.root.rglob("*") if p.is_file()}
+        # Match the protected private directory on the robot.
+        (fixture.root / "migration_backups").chmod(0o700)
+        return fixture.root, tests
+
+    def test_selected_reference_dry_run_uses_private_files_without_writing(self):
+        from migrate_reference_plan import run
+        root, tests = self._migration_fixture()
+        before = {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
         lines = []
         with patch("migrate_reference_plan.private_test_files", return_value=[tests]), \
                 patch.object(runner.rclpy, "init", create=True) as init:
-            run(fixture.root, "snapshot.json", ["G01/C001"], emit=lines.append)
+            run(root, "snapshot.json", ["G01/C001"], emit=lines.append)
             init.assert_not_called()
         self.assertIn("PREDICTED B3 PRIVATE: PASS 9/9", lines)
+        self.assertIn("APPLY_ELIGIBLE: YES", lines)
         self.assertIn("before=0/1 after=1/1", " ".join(lines))
         self.assertNotIn("sensor.temp", " ".join(lines))
         self.assertNotIn("snapshot.json", " ".join(lines))
-        self.assertEqual(before, {p: p.read_bytes() for p in fixture.root.rglob("*") if p.is_file()})
+        self.assertEqual(before, {p: p.read_bytes() for p in root.rglob("*") if p.is_file()})
+
+    def test_selected_reference_apply_backups_and_only_changes_objects(self):
+        from migrate_reference_plan import run, perform_apply
+        from probe_b3_private_migration import _RESOURCES
+        root, tests = self._migration_fixture()
+        originals = {r: (root / r).read_bytes() for r in _RESOURCES}
+        active = "knowledge/home_objects.yaml"
+        snapshot = (root / "knowledge/snapshot.json").read_bytes()
+        test_bytes = tests.read_bytes()
+        lines = []
+        with patch("migrate_reference_plan.private_test_files", return_value=[tests]), \
+                patch.object(runner.rclpy, "init", create=True) as init:
+            token = run(root, "snapshot.json", ["G01/C001"], emit=lambda _: None)
+            self.assertTrue(perform_apply(root, "snapshot.json", ["G01/C001"], token, emit=lines.append))
+            init.assert_not_called()
+        backups = list((root / "migration_backups").glob("b4_*"))
+        self.assertEqual(len(backups), 1)
+        backup = backups[0]
+        self.assertEqual(backup.stat().st_mode & 0o777, 0o700)
+        for relative, raw in originals.items():
+            saved = backup / relative
+            self.assertEqual(saved.read_bytes(), raw)
+            self.assertEqual(saved.stat().st_mode & 0o777, 0o600)
+            if relative != active:
+                self.assertEqual((root / relative).read_bytes(), raw)
+        self.assertNotEqual((root / active).read_bytes(), originals[active])
+        self.assertEqual((root / active).stat().st_mode & 0o777, 0o600)
+        self.assertEqual((root / "knowledge/snapshot.json").read_bytes(), snapshot)
+        self.assertEqual(tests.read_bytes(), test_bytes)
+        self.assertFalse((root / ".b3_migration.lock").exists())
+        self.assertIn("B3 PRIVATE PASS: 9/9", lines)
+        self.assertIn("B4.4A APPLY PASS", " ".join(lines))
+        self.assertNotIn("sensor.temp", " ".join(lines))
+
+    def test_selected_reference_apply_rejects_changed_plan_before_backup(self):
+        from migrate_reference_plan import run, perform_apply
+        root, tests = self._migration_fixture()
+        active = root / "knowledge/home_objects.yaml"
+        with patch("migrate_reference_plan.private_test_files", return_value=[tests]):
+            token = run(root, "snapshot.json", ["G01/C001"], emit=lambda _: None)
+            # Even a harmless change of a source byte invalidates the plan.
+            other = root / "config/actions.yaml"
+            other.write_bytes(other.read_bytes() + b"\n# changed after preview\n")
+            original = active.read_bytes()
+            lines = []
+            self.assertFalse(perform_apply(root, "snapshot.json", ["G01/C001"], token, emit=lines.append))
+        self.assertEqual(active.read_bytes(), original)
+        self.assertFalse(list((root / "migration_backups").glob("b4_*")))
+        self.assertIn("PROPOSAL_ID_MISMATCH", " ".join(lines))
+
+    def test_selected_reference_apply_lock_and_rollback(self):
+        import os
+        from migrate_reference_plan import run, perform_apply
+        root, tests = self._migration_fixture()
+        active = root / "knowledge/home_objects.yaml"
+        original = active.read_bytes()
+        lock = root / ".b3_migration.lock"
+        with patch("migrate_reference_plan.private_test_files", return_value=[tests]):
+            token = run(root, "snapshot.json", ["G01/C001"], emit=lambda _: None)
+            lock.write_text("external")
+            lines = []
+            self.assertFalse(perform_apply(root, "snapshot.json", ["G01/C001"], token, emit=lines.append))
+            self.assertIn("MIGRATION_LOCK_EXISTS", " ".join(lines))
+            self.assertEqual(lock.read_text(), "external")
+            lock.unlink()
+            def replace_then_fail(staged, destination):
+                os.replace(staged, destination)
+                raise OSError("private error")
+            lines = []
+            self.assertFalse(perform_apply(root, "snapshot.json", ["G01/C001"], token,
+                                           replace=replace_then_fail, emit=lines.append))
+        self.assertIn("ROLLBACK PASS", lines)
+        self.assertEqual(active.read_bytes(), original)
+        self.assertFalse(lock.exists())
+        self.assertEqual(len(list((root / "migration_backups").glob("b4_*"))), 1)
+        self.assertNotIn("private error", " ".join(lines))
+
+    def test_selected_reference_apply_rejects_climate_and_unverified_cover(self):
+        from migrate_reference_plan import Proposal, apply_blockers
+        for kind, effect, code, blocker in (
+                ("climate", "ADD_UNASSIGNED", "CHOOSE_ZONE", "CLIMATE_PROFILE_REQUIRED"),
+                ("climate", "ADD_OBJECT", "ADD_OBJECT_REVIEW", "CLIMATE_PROFILE_REQUIRED"),
+                ("cover", "ADD_OBJECT", "COVER_TYPE_REVIEW", "COVER_TYPE_REVIEW")):
+            with self.subTest(kind=kind, code=code):
+                proposal = Proposal("", [("G01/C001", effect, kind, "fixture", "", "", code, ())],
+                                    "", set(), set(), 0)
+                self.assertIn(blocker, apply_blockers(proposal))
+
+    def test_selected_reference_apply_blocks_climate_before_any_backup(self):
+        from migrate_reference_plan import run, perform_apply
+        root, tests = self._migration_fixture(extra_rows=[
+            {"entity_id": "climate.new_demo", "friendly_name": "Chauffage exemple",
+             "state": "heat", "attributes": {}},
+        ])
+        active = root / "knowledge/home_objects.yaml"
+        data = yaml.safe_load(active.read_text())
+        data["objects"] = [obj for obj in data["objects"] if obj["entity_id"] != "climate.example"]
+        active.write_text(yaml.safe_dump(data))
+        aliases = root / "config/aliases.yaml"
+        data = yaml.safe_load(aliases.read_text())
+        del data["devices"]["thermostat"]["entity_id"]
+        aliases.write_text(yaml.safe_dump(data))
+        tests.write_text(yaml.safe_dump({"tests": [{"text": "Règle la température thermostat à 21 °C",
+            "expected": {"intent_type": "control", "action": "set_temperature", "device_class": "climate"}}]}))
+        original = active.read_bytes()
+        with patch("migrate_reference_plan.private_test_files", return_value=[tests]):
+            lines = []
+            token = run(root, "snapshot.json", ["G01/C001"], emit=lines.append)
+            self.assertIn("CLIMATE_PROFILE_REQUIRED", " ".join(lines))
+            lines = []
+            self.assertFalse(perform_apply(root, "snapshot.json", ["G01/C001"], token, emit=lines.append))
+        self.assertIn("CLIMATE_PROFILE_REQUIRED", " ".join(lines))
+        self.assertFalse(list((root / "migration_backups").glob("b4_*")))
+        self.assertEqual(active.read_bytes(), original)
 
     def test_bounded_call_cancels(self):
         cli = Mock()

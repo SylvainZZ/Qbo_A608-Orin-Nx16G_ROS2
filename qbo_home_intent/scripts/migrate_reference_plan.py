@@ -1,20 +1,23 @@
 #!/usr/bin/env python3
-"""B4.4A: dry-run the operator-selected inventory changes only.
+"""B4.4A: dry-run and explicitly backed-up private reference migration.
 
-No HA/ROS graph access or file writes. Reuse the runner's exact candidate map
-and the B3 source-preserving YAML helpers. Review selected IDs locally before
-a later explicitly authorized, backed-up apply.
+No HA/ROS graph access. Dry-run is read-only. Apply requires a fresh exact
+proposal token and changes only home_objects.yaml, never permissions or tests.
 """
 from __future__ import annotations
 
 import argparse
 import copy
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
+import stat
 import sys
+import tempfile
 
 from yaml.nodes import ScalarNode, SequenceNode
 
@@ -23,13 +26,13 @@ from qbo_home_intent.case_diagnostics import CaseDiagnostics
 from qbo_home_intent.private_data import private_root, private_test_files
 from qbo_home_intent.reference import load_mapping
 from qbo_home_intent.reference_check import check_references
-from qbo_home_intent.reference_plan import ReferencePlan, _local
+from qbo_home_intent.reference_plan import ReferencePlan, _local, _MAX_EXPORT_AGE_HOURS
 from qbo_home_intent.runner_tests import _load_cases
 
 from probe_b3_alias_reconcile import append_objects, find_field, snapshot_path, snapshot_raw, unique_root
 from probe_b3_private_migration import (
     _RESOURCES, MemoryFile, MigrationError, apply_source_edits,
-    checked_paths, equal_data, insist,
+    checked_paths, equal_data, insist, fsync_directory, stage_file, write_new_file,
 )
 
 _OBJECTS = "knowledge/home_objects.yaml"
@@ -142,26 +145,101 @@ def propose(plan, suites, source, handles, root, expect_review=None):
     return Proposal(candidate, selections, review_id, before, after, total)
 
 
-def run(root, filename, handles, local_details=False, expect_review=None, emit=print):
+def archive_sources(root):
+    """Pin the private inactive-alias inputs used by the diagnostic."""
+    parent = root / "migration_backups"
+    if not parent.exists() and not parent.is_symlink():
+        return {}
+    insist(parent.is_dir() and not parent.is_symlink(), "ARCHIVE_DIRECTORY_REVIEW")
+    archives = {}
+    for child in sorted(parent.iterdir()):
+        insist(not child.is_symlink(), "ARCHIVE_DIRECTORY_REVIEW")
+        path = child / "archived_aliases.yaml"
+        if not path.exists() and not path.is_symlink():
+            continue
+        insist(not path.is_symlink() and path.is_file() and path.resolve() == path,
+               "ARCHIVE_FILE_REVIEW")
+        archives[str(path.relative_to(root))] = path.read_bytes()
+    return archives
+
+
+@dataclass
+class Prepared:
+    result: Proposal = field(repr=False)
+    token: str = field(repr=False)
+    paths: dict = field(repr=False)
+    originals: dict = field(repr=False)
+    snapshot: bytes = field(repr=False)
+    tests: list = field(repr=False)
+    test_bytes: list = field(repr=False)
+    archives: dict = field(repr=False)
+
+    def verify(self, root, filename, installed=False):
+        paths = checked_paths(root)
+        snap = snapshot_path(root, filename)
+        desired = dict(self.originals)
+        if installed:
+            desired[_OBJECTS] = self.result.source.encode("utf-8")
+        insist(paths == self.paths and all(p.read_bytes() == desired[r] for r, p in paths.items())
+               and snapshot_raw(snap) == self.snapshot and private_test_files() == self.tests
+               and all(p.read_bytes() == raw for p, raw in zip(self.tests, self.test_bytes))
+               and archive_sources(root) == self.archives, "SOURCE_CHANGED_REVIEW_AGAIN")
+
+
+def prepare(root, filename, handles, expect_review=None):
     paths = checked_paths(root)
     snap = snapshot_path(root, filename)
-    # Pin all source data used in this single dry-run. No live HA or calls.
     originals = {r: p.read_bytes() for r, p in paths.items()}
     snapshot = snapshot_raw(snap)
     tests = private_test_files()
     test_bytes = [p.read_bytes() for p in tests]
+    archives = archive_sources(root)
     suites = [_load_cases(MemoryFile(raw.decode("utf-8"))) for raw in test_bytes]
     def resource(relative):
         if relative == "knowledge/" + filename:
             return snap
         return MemoryFile(originals[relative].decode("utf-8"))
     plan = ReferencePlan(resource, root, snapshot=filename)
+    insist(plan.snapshot is not None, "SNAPSHOT_UNAVAILABLE")
+    age = plan.snapshot.age_hours
+    insist(age is not None and age < _MAX_EXPORT_AGE_HOURS, "SNAPSHOT_NOT_RECENT")
     result = propose(plan, suites, originals[_OBJECTS].decode("utf-8"), handles, root,
                      expect_review=expect_review)
-    insist(all(p.read_bytes() == originals[r] for r, p in paths.items())
-           and snapshot_raw(snap) == snapshot and private_test_files() == tests
-           and all(p.read_bytes() == raw for p, raw in zip(tests, test_bytes)),
-           "SOURCE_CHANGED_REVIEW_AGAIN")
+    # Bind the reviewed selection, all private inputs and predicted outcome.
+    # An earlier dry-run from before the label/area fix cannot authorize this.
+    h = hashlib.sha256(b"qbo-b4-selected-reference-v2\0")
+    blobs = [filename.encode(), snapshot, json.dumps(handles).encode(), result.review_id.encode(),
+             result.source.encode(), json.dumps(sorted(result.before)).encode(),
+             json.dumps(sorted(result.after)).encode()]
+    for relative, raw in originals.items():
+        blobs.extend((relative.encode(), raw))
+    for path, raw in zip(tests, test_bytes):
+        blobs.extend((str(path.relative_to(root)).encode(), raw))
+    for relative, raw in archives.items():
+        blobs.extend((relative.encode(), raw))
+    for blob in blobs:
+        h.update(hashlib.sha256(blob).digest())
+    prepared = Prepared(result, h.hexdigest(), paths, originals, snapshot, tests, test_bytes, archives)
+    prepared.verify(root, filename)
+    return prepared
+
+
+def apply_blockers(result):
+    blockers = set()
+    for _, effect, kind, _, _, _, code, _ in result.selections:
+        # Capability validation is currently by class, not by device profile.
+        # Do not activate a climate based on a generic set-temperature scenario.
+        if kind == "climate":
+            blockers.add("CLIMATE_PROFILE_REQUIRED")
+        if code == "COVER_TYPE_REVIEW":
+            blockers.add("COVER_TYPE_REVIEW")
+        if effect == "ADD_UNASSIGNED":
+            blockers.add("ZONE_REVIEW_REQUIRED")
+    return blockers
+
+
+def report(prepared, local_details=False, emit=print):
+    result = prepared.result
     emit("MODE: B4.4A SELECTED REFERENCE DRY-RUN (NO FILES WRITTEN)")
     emit(f"REVIEW_ID: {result.review_id}")
     if local_details:
@@ -180,16 +258,128 @@ def run(root, filename, handles, local_details=False, expect_review=None, emit=p
          f"after={len(result.after)}/{result.total} gained={len(gained)} lost={len(lost)}")
     emit("GAINED: " + (",".join(sorted(gained)) or "-"))
     emit("LOST: " + (",".join(sorted(lost)) or "-"))
-    # Bind source bytes, exact selections, result and all test data. This
-    # fingerprint identifies the proposal, not authorization to apply it.
-    h = hashlib.sha256(b"qbo-b4-selected-reference-v1\0")
-    for blob in (snapshot, *originals.values(), *test_bytes,
-                 json.dumps(handles).encode(), result.review_id.encode(), result.source.encode()):
-        h.update(hashlib.sha256(blob).digest())
-    emit("PROPOSAL_ID: " + h.hexdigest())
+    blockers = apply_blockers(result)
+    emit("APPLY_ELIGIBLE: " + ("NO " + ",".join(sorted(blockers)) if blockers else "YES"))
+    emit("PROPOSAL_ID: " + prepared.token)
     emit("B4.4A SELECTED DRY-RUN COMPLETE: selected=" + str(len(result.selections)) + " "
          + " ".join(f"{k}={v}" for k, v in sorted(effects.items()))
          + "; HA_READS=0; NO FILES WRITTEN")
+
+
+def run(root, filename, handles, local_details=False, expect_review=None, emit=print):
+    prepared = prepare(root, filename, handles, expect_review)
+    report(prepared, local_details, emit)
+    return prepared.token
+
+
+def backup_originals(root, originals):
+    parent = root / "migration_backups"
+    parent.mkdir(mode=0o700, exist_ok=True)
+    fsync_directory(root)
+    insist(parent.is_dir() and not parent.is_symlink()
+           and not parent.stat().st_mode & 0o077, "BACKUP_DIRECTORY_INVALID")
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    backup = Path(tempfile.mkdtemp(prefix="b4_" + stamp + "_", dir=parent))
+    for relative, raw in originals.items():
+        path = backup / relative
+        path.parent.mkdir(mode=0o700, exist_ok=True)
+        write_new_file(path, raw)
+        insist(path.read_bytes() == raw, "BACKUP_VERIFICATION_FAILED")
+        fsync_directory(path.parent)
+    fsync_directory(backup)
+    fsync_directory(parent)
+    return backup
+
+
+def _error_code(exc):
+    if isinstance(exc, MigrationError) and re.fullmatch(r"[A-Z0-9_]+", str(exc)):
+        return str(exc)
+    if isinstance(exc, KeyboardInterrupt):
+        return "INTERRUPTED"
+    return "PRIVATE_REFERENCES_OR_REVIEW_ERROR"
+
+
+def perform_apply(root, filename, handles, expected_token, *, expect_review=None,
+                  replace=None, emit=print):
+    """Rebuild the approved plan, back up originals, atomically replace one file."""
+    replace = replace or os.replace
+    lock = root / ".b3_migration.lock"
+    locked = attempted = False
+    backup = staged = prepared = None
+    original_mode = 0o600
+    try:
+        checked_paths(root)
+        try:
+            fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        except FileExistsError:
+            raise MigrationError("MIGRATION_LOCK_EXISTS") from None
+        os.close(fd)
+        locked = True
+        prepared = prepare(root, filename, handles, expect_review)
+        insist(expected_token == prepared.token, "PROPOSAL_ID_MISMATCH")
+        blockers = apply_blockers(prepared.result)
+        insist(not blockers, sorted(blockers)[0] if blockers else "APPLY_BLOCKED")
+        candidate = prepared.result.source.encode("utf-8")
+        insist(candidate != prepared.originals[_OBJECTS], "NO_REFERENCE_CHANGES")
+        active = prepared.paths[_OBJECTS]
+        original_mode = stat.S_IMODE(active.stat().st_mode)
+        prepared.verify(root, filename)
+        backup = backup_originals(root, prepared.originals)
+        emit("BACKUP VERIFIED: " + str(backup.relative_to(root)))
+        staged = stage_file(active, candidate)
+        prepared.verify(root, filename)
+        attempted = True
+        replace(staged, active)
+        fsync_directory(active.parent)
+        prepared.verify(root, filename, installed=True)
+        installed = check_references(prepared.paths.__getitem__)
+        insist(len(installed) == 9 and all(v == "PASS" for v in installed.values()),
+               "POST_WRITE_PREFLIGHT_NOT_9_OF_9")
+        for label, status in installed.items():
+            emit(f"{label}: {status}")
+        emit("B3 PRIVATE PASS: 9/9")
+        result = prepared.result
+        effects = {effect: sum(row[1] == effect for row in result.selections)
+                   for effect in sorted({row[1] for row in result.selections})}
+        emit(f"B4.4A APPLY PASS: selected={len(result.selections)} "
+             + " ".join(f"{k}={v}" for k, v in effects.items())
+             + "; files_updated=1; HA_READS=0; HA_WRITES=0")
+        emit(f"OFFLINE PARSE MATCHES: {len(result.after)}/{result.total} "
+             "(approved candidate; actual HA state not checked)")
+        return True
+    except (Exception, KeyboardInterrupt) as exc:
+        emit("B4.4A APPLY FAIL: " + _error_code(exc))
+        if attempted:
+            try:
+                # Restore only our own replacement. Never overwrite an
+                # unrelated concurrent edit, even during rollback.
+                active = checked_paths(root)[_OBJECTS]
+                current = active.read_bytes()
+                original = prepared.originals[_OBJECTS]
+                if current != original:
+                    insist(current == prepared.result.source.encode("utf-8"), "ROLLBACK_EXTERNAL_CHANGE")
+                    saved = (backup / _OBJECTS).read_bytes()
+                    insist(saved == original, "ROLLBACK_BACKUP_MISMATCH")
+                    restored = stage_file(active, saved, original_mode)
+                    try:
+                        os.replace(restored, active)
+                        fsync_directory(active.parent)
+                    finally:
+                        restored.unlink(missing_ok=True)
+                insist(active.read_bytes() == original, "ROLLBACK_VERIFICATION_FAILED")
+                emit("ROLLBACK PASS")
+            except (Exception, KeyboardInterrupt):
+                emit("ROLLBACK MANUAL_RECOVERY_REQUIRED")
+        else:
+            emit("NO ACTIVE FILES CHANGED")
+        if backup is not None:
+            emit("BACKUP LOCATION: " + str(backup.relative_to(root)))
+        return False
+    finally:
+        if staged is not None:
+            staged.unlink(missing_ok=True)
+        if locked:
+            lock.unlink(missing_ok=True)
 
 
 def main():
@@ -198,14 +388,27 @@ def main():
     parser.add_argument("--select", required=True, nargs="+", help="Repères Gxx/Cxxx validés")
     parser.add_argument("--expect-review", help="REVIEW_ID complet du plan précédent, si disponible")
     parser.add_argument("--local-details", action="store_true", help="Afficher les choix privés localement")
-    parser.add_argument("--dry-run", action="store_true", required=True, help="Aucun fichier modifié")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--dry-run", action="store_true", help="Aucun fichier modifié")
+    mode.add_argument("--apply", action="store_true", help="Sauvegarder et installer le plan validé")
+    parser.add_argument("--expect-plan", help="PROPOSAL_ID complet du dry-run approuvé")
     args = parser.parse_args()
+    if args.apply:
+        if not args.expect_plan or not re.fullmatch(r"[a-f0-9]{64}", args.expect_plan):
+            parser.error("--apply requiert le PROPOSAL_ID complet du dry-run approuvé (--expect-plan).")
+        if args.local_details:
+            parser.error("--local-details est réservé au dry-run.")
+    elif args.expect_plan is not None:
+        parser.error("--expect-plan nécessite --apply.")
     try:
-        run(private_root(), args.snapshot, args.select, args.local_details, args.expect_review)
+        root = private_root()
+        if args.apply:
+            ok = perform_apply(root, args.snapshot, args.select, args.expect_plan,
+                               expect_review=args.expect_review)
+            raise SystemExit(0 if ok else 1)
+        run(root, args.snapshot, args.select, args.local_details, args.expect_review)
     except (Exception, KeyboardInterrupt) as exc:
-        # Only fixed codes from the explicit migration conditions can be printed.
-        code = str(exc) if isinstance(exc, MigrationError) and re.fullmatch(r"[A-Z0-9_]+", str(exc)) else "PRIVATE_REFERENCES_OR_REVIEW_ERROR"
-        print(f"B4.4A SELECTED DRY-RUN STOP: {code}; NO FILES WRITTEN")
+        print("B4.4A STOP: " + _error_code(exc))
         raise SystemExit(1) from None
 
 
