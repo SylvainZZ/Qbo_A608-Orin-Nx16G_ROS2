@@ -634,3 +634,64 @@ Qualification fictive B4 RUNNER 62/62 : sauvegarde vérifiée,
 fichier unique remplacé, refus du plan périmé, verrou,
 rollback, blocage climate et ouvrant à revoir. Les B1, B3,
 B4 LIGHT et tests de ressources/migrations B3 restent verts.
+
+## B4.4B — Revue des questions historiques aux alias archivés
+
+B4.4A est validée par l'opérateur (application, sauvegarde,
+précontrôle privé 9/9). Les réglages de chauffage à profil non
+qualifié restent différés et ne sont pas habilités par l'audit.
+
+Les anciennes questions restent un corpus utile : un alias absent
+de l'inventaire ne rend pas sa formulation illégitime. On doit
+identifier la grandeur demandée et une source HA actuelle, plutôt
+que réactiver automatiquement une ancienne association ou
+modifier un test uniquement pour améliorer le score.
+
+Le runner propose `--alias-review` : même ordre des suites,
+lecture des archives B3, précontrôle privé à 9/9, export HA local
+récent (< 24 h). Sont retenues uniquement les questions nominales
+avec ID sensor attendu absent du référentiel actif et retrouvé
+dans l'archive, si la phrase correspond à son ancien alias.
+Les autres archives ne sont pas réactivées. Une divergence
+entre un actionneur et un capteur de retour reste à examiner
+séparément ; pas de remappage global.
+
+L'opérateur déclare les grandeurs qu'il souhaite examiner pour
+les cas concernés (`--measure CAS=GRANDEUR[,GRANDEUR]`, répétable).
+battery, power et energy distinguent classe et unité HA ; un
+capteur à unité compatible sans classe reste à revoir. volume
+et level listent des unités compatibles mais ne prouvent pas
+qu'une mesure concerne une réserve, ni la différence entre un
+volume instantané et un compteur cumulatif. Une grandeur
+non renseignée n'est pas inventée. Plusieurs profils peuvent
+être examinés sans sélectionner un par défaut.
+
+Exemple fictif, depuis le dépôt et avec les interfaces ROS
+installées :
+
+```bash
+PYTHONPATH="$PWD/qbo_home_intent:$PYTHONPATH" python3 -B \
+  -m qbo_home_intent.runner_tests --alias-review --snapshot "$SNAPSHOT" \
+  --measure S01/T001=battery --measure S02/T002=power,energy --local-details
+```
+
+Le rapport anonymisé indique classes/unités, nombre de candidats,
+validité du *seul état enregistré* et indices lexicaux. Le détail
+LOCAL affiche les repères, ID et labels privés : ne pas partager.
+Les mots communs entre l'ancien alias et les ID/libellés ne
+servent qu'à ordonner la revue, pas à exclure des candidats,
+choisir une entité ou prouver une correspondance physique. Des
+unités identiques ne prouvent pas une mesure de la même grandeur
+métier (production ou consommation, puissance ou énergie, stock
+ou débit, pourcentage d'une autre fonction). Une capture filtrée
+ou un état non valide reste explicitement insuffisant ; aucune
+lecture HA réelle. Le REVIEW_ID identifie les choix visibles ;
+ce n'est pas un jeton d'application.
+
+Aucune modification de source privée ou des tests historiques ;
+la sélection des cibles et des formulations compatibles devra
+être approuvée avant une migration avec sauvegarde. Pas de
+commande, pas de ROS init, pas de changement dans les permissions.
+Qualification locale fictive B4 RUNNER 66/66, dont détection
+des questions archivées, choix explicite de grandeur, distinctions
+classe/unité, confidentialité, capture périmée et CLI sans ROS.

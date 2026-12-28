@@ -933,6 +933,98 @@ class RunnerTests(unittest.TestCase):
         self.assertFalse(list((root / "migration_backups").glob("b4_*")))
         self.assertEqual(active.read_bytes(), original)
 
+    def _alias_review_fixture(self, stamp=None):
+        from qbo_home_intent.alias_review import AliasReview
+        fixture, _ = self._plan_fixture(extra_rows=[
+            {"entity_id": "sensor.battery_demo", "friendly_name": "Ancien capteur fictif charge",
+             "state": "52", "attributes": {"device_class": "battery", "unit_of_measurement": "%"}},
+            {"entity_id": "sensor.battery_missing", "friendly_name": "Mesure batterie fictive",
+             "state": "unavailable", "attributes": {"device_class": "battery", "unit_of_measurement": "%"}},
+            {"entity_id": "sensor.unclassified", "friendly_name": "Autre niveau",
+             "state": "50", "attributes": {"unit_of_measurement": "%"}},
+            {"entity_id": "sensor.humidity_demo", "friendly_name": "Autre humidité",
+             "state": "40", "attributes": {"device_class": "humidity", "unit_of_measurement": "%"}},
+            {"entity_id": "sensor.power_demo", "friendly_name": "Production fictive",
+             "state": "120", "attributes": {"device_class": "power", "unit_of_measurement": "W"}},
+            {"entity_id": "sensor.energy_demo", "friendly_name": "Production cumulée fictive",
+             "state": "5", "attributes": {"device_class": "energy", "unit_of_measurement": "kWh"}},
+            {"entity_id": "sensor.volume_demo", "friendly_name": "Réserve fictive",
+             "state": "12", "attributes": {"unit_of_measurement": "L"}},
+        ], stamp=stamp)
+        review = AliasReview(fixture.paths.__getitem__, fixture.root)
+        old = runner._normalize_expected({"intent_type": "query", "entity_id": "sensor.archived_demo"})
+        control = runner._normalize_expected({"intent_type": "control", "entity_id": "sensor.archived_demo"})
+        active = runner._normalize_expected({"intent_type": "query", "entity_id": "sensor.temp"})
+        suites = [[("quel état ancien capteur fictif", old, None),
+                   ("allume ancien capteur fictif", control, None),
+                   ("quelle température thermomètre", active, None)]]
+        return fixture, review, suites
+
+    def test_archived_query_review_quantity_explicit_and_private(self):
+        fixture, review, suites = self._alias_review_fixture()
+        from qbo_home_intent.alias_review import parse_specs
+        original = {p: p.read_bytes() for p in fixture.root.rglob("*") if p.is_file()}
+        profiles = parse_specs(["S01/T001=battery,power,energy,volume"])
+        lines, local = [], []
+        self.assertTrue(review.run(suites, profiles, emit=lines.append))
+        self.assertTrue(review.run(suites, profiles, local_details=True, emit=local.append))
+        report = " ".join(lines)
+        self.assertIn("archived_query_cases=1 quantity_declared=1", report)
+        self.assertIn("battery: candidates=3 lexical_hint=1 metadata_exact=2 unit_only_review=1 recorded_valid=2",
+                      report)
+        self.assertIn("power: candidates=2", report)
+        self.assertIn("energy: candidates=1", report)
+        self.assertIn("volume: candidates=1", report)
+        for private in ("sensor.battery_demo", "sensor.archived_demo", "Ancien capteur", str(fixture.root)):
+            self.assertNotIn(private, report)
+        details = " ".join(local)
+        self.assertIn("LOCAL S01/T001/battery/C001", details)
+        self.assertIn("sensor.battery_demo", details)
+        self.assertNotIn("sensor.humidity_demo", details)
+        self.assertIn("RECORDED_NOT_VALID", details)
+        self.assertEqual(lines[-1], local[-1])
+        self.assertEqual(original, {p: p.read_bytes() for p in fixture.root.rglob("*") if p.is_file()})
+
+    def test_archived_query_review_requires_explicit_measure_and_refuses_unrelated_cases(self):
+        _, review, suites = self._alias_review_fixture()
+        from qbo_home_intent.alias_review import parse_specs
+        lines = []
+        self.assertTrue(review.run(suites, emit=lines.append))
+        self.assertIn("quantity=NEEDS_OPERATOR", " ".join(lines))
+        self.assertNotIn("candidates=", " ".join(lines))
+        self.assertFalse(review.run(suites, {"S01/T002": ("battery",)}, emit=lambda _: None))
+        for specs in (["S01/T001=unknown"], ["S01/T001=power,power"],
+                      ["S01/T001=power", "S01/T001=energy"]):
+            with self.subTest(specs=specs), self.assertRaisesRegex(ValueError, "MEASURE_SPEC_INVALID"):
+                parse_specs(specs)
+
+    def test_archived_query_review_does_not_use_stale_capture(self):
+        _, review, suites = self._alias_review_fixture(stamp="2000-01-01T00:00:00+00:00")
+        lines = []
+        self.assertFalse(review.run(suites, emit=lines.append))
+        self.assertIn("SNAPSHOT_NOT_RECENT", " ".join(lines))
+
+    def test_archived_query_review_cli_no_ros_and_incompatible_arguments(self):
+        self.write([self.case(False)])
+        with patch("qbo_home_intent.alias_review.AliasReview") as mocked, \
+                patch.object(runner.rclpy, "init", create=True) as init, redirect_stdout(StringIO()):
+            mocked.return_value.run.return_value = True
+            with self.assertRaises(SystemExit) as exc:
+                runner.main(["--alias-review", "--snapshot", "fresh.json", "--measure", "S01/T001=power",
+                             str(self.path)])
+        self.assertEqual(exc.exception.code, 0)
+        init.assert_not_called()
+        mocked.assert_called_once_with(snapshot="fresh.json")
+        for args in (["--alias-review", "--read-only"], ["--alias-review", "--diagnose"],
+                     ["--alias-review", "--reference-plan"], ["--alias-review", "--live"],
+                     ["--measure", "S01/T001=power"], ["--alias-review", "--ros-args"]):
+            with self.subTest(args=args), redirect_stderr(StringIO()), \
+                    patch.object(runner.rclpy, "init", create=True) as init:
+                with self.assertRaises(SystemExit) as exc:
+                    runner.main(args)
+                self.assertEqual(exc.exception.code, 2)
+                init.assert_not_called()
+
     def test_bounded_call_cancels(self):
         cli = Mock()
         future = cli.call_async.return_value

@@ -342,20 +342,28 @@ def main(args=None):
                         help="Diagnostic local des scénarios et références, sans nœud ROS ni HA")
     parser.add_argument("--reference-plan", action="store_true",
                         help="B4.4A : plan local des références manquantes à partir de l'inventaire HA sauvegardé")
+    parser.add_argument("--alias-review", action="store_true",
+                        help="B4.4B : revue des questions historiques aux alias archivés")
+    parser.add_argument("--measure", action="append", metavar="CAS=GRANDEUR[,GRANDEUR]",
+                        help="Grandeur explicitement choisie pour un cas archivé (répétable)")
     parser.add_argument("--snapshot", metavar="FICHIER.json",
-                        help="Inventaire alternatif sous knowledge/ privé, uniquement avec --reference-plan")
+                        help="Inventaire alternatif sous knowledge/ privé pour les revues locales")
     parser.add_argument("--local-details", action="store_true",
                         help="Afficher phrases et valeurs locales (ne pas partager ce rapport)")
     parsed, ros_args = parser.parse_known_args(args)
     if parsed.live:
         parser.error("Mode vocal désactivé pendant la qualification (aucune commande réelle).")
-    if parsed.diagnose and (parsed.read_only or parsed.local_details or ros_args):
+    if parsed.diagnose and (parsed.read_only or parsed.local_details or parsed.alias_review or ros_args):
         parser.error("--diagnose est un audit local anonymisé, sans autre mode ni argument ROS.")
-    if parsed.reference_plan and (parsed.diagnose or parsed.read_only or ros_args):
+    if parsed.reference_plan and (parsed.diagnose or parsed.read_only or parsed.alias_review or ros_args):
         parser.error("--reference-plan est un audit local, sans autre mode ni argument ROS.")
+    if parsed.alias_review and (parsed.diagnose or parsed.reference_plan or parsed.read_only or ros_args):
+        parser.error("--alias-review est un audit local, sans autre mode ni argument ROS.")
+    if parsed.measure and not parsed.alias_review:
+        parser.error("--measure nécessite --alias-review.")
     if parsed.snapshot is not None:
-        if not parsed.reference_plan:
-            parser.error("--snapshot nécessite --reference-plan.")
+        if not (parsed.reference_plan or parsed.alias_review):
+            parser.error("--snapshot nécessite --reference-plan ou --alias-review.")
         if Path(parsed.snapshot).name != parsed.snapshot or Path(parsed.snapshot).suffix != ".json":
             parser.error("--snapshot exige le nom d'un fichier JSON sous knowledge/ privé.")
     # Validate all suites before even creating a ROS node.
@@ -387,6 +395,15 @@ def main(args=None):
                 suites, local_details=parsed.local_details)
         except (Exception, KeyboardInterrupt):
             print("B4.4A STOP: PRIVATE_REFERENCES_OR_INTERNAL_ERROR; NO FILES WRITTEN")
+            raise SystemExit(1) from None
+        raise SystemExit(0 if complete else 1)
+    if parsed.alias_review:
+        from .alias_review import AliasReview, parse_specs
+        try:
+            complete = AliasReview(snapshot=parsed.snapshot or "ha_entities.json").run(
+                suites, profiles=parse_specs(parsed.measure), local_details=parsed.local_details)
+        except (Exception, KeyboardInterrupt):
+            print("B4.4B STOP: PRIVATE_REFERENCES_OR_REVIEW_ERROR; NO FILES WRITTEN")
             raise SystemExit(1) from None
         raise SystemExit(0 if complete else 1)
     count = sum(len(cases) for cases in suites)
