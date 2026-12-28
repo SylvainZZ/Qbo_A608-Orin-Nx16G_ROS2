@@ -606,6 +606,43 @@ class RunnerTests(unittest.TestCase):
         node.assert_not_called()
         plan.return_value.run.assert_called_once()
 
+    def test_reference_plan_selects_recent_alternative_not_old_default(self):
+        from qbo_home_intent.reference_plan import ReferencePlan
+        fixture, _ = self._plan_fixture(stamp="2000-01-01T00:00:00+00:00")
+        from datetime import datetime, timezone
+        from probe_b3_alias_inventory import example_snapshot
+        fresh = fixture.root / "current.json"
+        fresh.write_text(example_snapshot([], datetime.now(timezone.utc).isoformat()), encoding="utf-8")
+        fixture.paths["knowledge/current.json"] = fresh
+        lines = []
+        plan = ReferencePlan(fixture.paths.__getitem__, fixture.root, snapshot="current.json")
+        self.assertTrue(plan.run([[]], emit=lines.append))
+        self.assertIn("HA SNAPSHOT: source=SELECTED", " ".join(lines))
+        self.assertNotIn("current.json", " ".join(lines))
+        self.assertFalse(ReferencePlan(fixture.paths.__getitem__, fixture.root).run([[]], emit=lambda _: None))
+        with self.assertRaisesRegex(ValueError, "SNAPSHOT_NAME_INVALID"):
+            ReferencePlan(fixture.paths.__getitem__, fixture.root, snapshot="../current.json")
+        self.write([self.case(False)])
+        with patch("qbo_home_intent.reference_plan.ReferencePlan") as mocked, redirect_stdout(StringIO()):
+            mocked.return_value.run.return_value = True
+            with self.assertRaises(SystemExit) as exc:
+                runner.main(["--reference-plan", "--snapshot", "current.json", str(self.path)])
+        self.assertEqual(exc.exception.code, 0)
+        mocked.assert_called_once_with(snapshot="current.json")
+
+    def test_reference_plan_snapshot_argument_rejects_paths_and_other_modes(self):
+        for args in (["--reference-plan", "--snapshot", "../current.json"],
+                     ["--reference-plan", "--snapshot", "/tmp/current.json"],
+                     ["--reference-plan", "--snapshot", "current.yaml"],
+                     ["--read-only", "--snapshot", "current.json"],
+                     ["--reference-plan", "--snapshot", ""]):
+            with self.subTest(args=args), redirect_stderr(StringIO()), \
+                    patch.object(runner.rclpy, "init", create=True) as init:
+                with self.assertRaises(SystemExit) as exc:
+                    runner.main(args)
+                self.assertEqual(exc.exception.code, 2)
+                init.assert_not_called()
+
     def test_reference_plan_cannot_combine_execution_modes(self):
         for other in ("--read-only", "--diagnose", "--live", "--ros-args"):
             with self.subTest(other=other), redirect_stderr(StringIO()), \

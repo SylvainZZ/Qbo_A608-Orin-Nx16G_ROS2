@@ -8,6 +8,7 @@ from __future__ import annotations
 from collections import Counter
 import json
 import hashlib
+from pathlib import Path
 
 from qbo_home_interfaces.msg import HomeIntent
 
@@ -33,7 +34,11 @@ def _local(value):
 
 
 class ReferencePlan:
-    def __init__(self, resource=private_resource, root=None):
+    def __init__(self, resource=private_resource, root=None, snapshot="ha_entities.json"):
+        if (not isinstance(snapshot, str) or Path(snapshot).name != snapshot
+                or Path(snapshot).suffix != ".json"):
+            raise ValueError("SNAPSHOT_NAME_INVALID")
+        self.snapshot_source = "DEFAULT" if snapshot == "ha_entities.json" else "SELECTED"
         self.resource = resource
         if not all(v == "PASS" for v in check_references(resource).values()):
             raise ValueError("PREFLIGHT")
@@ -41,7 +46,7 @@ class ReferencePlan:
         self.areas = load_areas(resource("config/areas.yaml"))
         self.physical = {o["entity_id"]: o for o in
                          load_objects(resource("knowledge/home_objects.yaml"), "objects")}
-        self.snapshot, self.snapshot_status = read_snapshot(resource)
+        self.snapshot, self.snapshot_status = read_snapshot(resource, "knowledge/" + snapshot)
 
     def _candidate(self, target, row, kind, area, action, params):
         if target in self.diag.archive_counts:
@@ -146,7 +151,7 @@ class ReferencePlan:
             emit(f"B4.4A STOP: {self.snapshot_status}; NO FILES WRITTEN")
             return False
         age = snap.age_hours
-        emit(f"HA SNAPSHOT: {snap.time_status} age_hours={age if age is not None else 'UNKNOWN'} "
+        emit(f"HA SNAPSHOT: source={self.snapshot_source} {snap.time_status} age_hours={age if age is not None else 'UNKNOWN'} "
              "coverage=UNDECLARED; LIVE_VERIFICATION=NOT_PERFORMED")
         if age is None or age >= _MAX_EXPORT_AGE_HOURS:
             emit("B4.4A STOP: SNAPSHOT_NOT_RECENT; NO FILES WRITTEN")

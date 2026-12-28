@@ -342,6 +342,8 @@ def main(args=None):
                         help="Diagnostic local des scénarios et références, sans nœud ROS ni HA")
     parser.add_argument("--reference-plan", action="store_true",
                         help="B4.4A : plan local des références manquantes à partir de l'inventaire HA sauvegardé")
+    parser.add_argument("--snapshot", metavar="FICHIER.json",
+                        help="Inventaire alternatif sous knowledge/ privé, uniquement avec --reference-plan")
     parser.add_argument("--local-details", action="store_true",
                         help="Afficher phrases et valeurs locales (ne pas partager ce rapport)")
     parsed, ros_args = parser.parse_known_args(args)
@@ -351,6 +353,11 @@ def main(args=None):
         parser.error("--diagnose est un audit local anonymisé, sans autre mode ni argument ROS.")
     if parsed.reference_plan and (parsed.diagnose or parsed.read_only or ros_args):
         parser.error("--reference-plan est un audit local, sans autre mode ni argument ROS.")
+    if parsed.snapshot is not None:
+        if not parsed.reference_plan:
+            parser.error("--snapshot nécessite --reference-plan.")
+        if Path(parsed.snapshot).name != parsed.snapshot or Path(parsed.snapshot).suffix != ".json":
+            parser.error("--snapshot exige le nom d'un fichier JSON sous knowledge/ privé.")
     # Validate all suites before even creating a ROS node.
     try:
         paths = [Path(f).expanduser() for f in parsed.files] if parsed.files else private_test_files()
@@ -376,7 +383,8 @@ def main(args=None):
     if parsed.reference_plan:
         from .reference_plan import ReferencePlan
         try:
-            complete = ReferencePlan().run(suites, local_details=parsed.local_details)
+            complete = ReferencePlan(snapshot=parsed.snapshot or "ha_entities.json").run(
+                suites, local_details=parsed.local_details)
         except (Exception, KeyboardInterrupt):
             print("B4.4A STOP: PRIVATE_REFERENCES_OR_INTERNAL_ERROR; NO FILES WRITTEN")
             raise SystemExit(1) from None

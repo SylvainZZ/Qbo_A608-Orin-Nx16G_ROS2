@@ -422,3 +422,25 @@ B1 28/28, B3 56/56, B4 LIGHT 20/20, inventaire B3 14/14,
 réconciliation B3 13/13, ressources 11/11. L'analyse des références
 réelles reste à réaliser sur Qbo. AIML V2, qbo_social, bringup et les
 protections d'exécution n'ont pas été modifiés.
+
+### Sélection de la capture B3.1 récente
+
+Le premier essai B4.4A sur Qbo a relu `ha_entities.json`, l'ancien
+export historique (âge annoncé 2729 h). En B3.1, la capture fraîche
+avait été enregistrée sous un nom distinct et sélectionnée avec
+`--snapshot`. Le runner accepte désormais le même paramètre :
+
+```bash
+PYTHONPATH="$PWD/qbo_home_intent:$PYTHONPATH" python3 -B -m qbo_home_intent.runner_tests \
+    --reference-plan --snapshot "$SNAPSHOT"
+```
+
+Utiliser le nom exact du JSON validé lors de B3.1 (pas son chemin).
+Sans argument, le fichier historique par défaut reste
+`ha_entities.json`. Le rapport indique DEFAULT ou SELECTED, sans
+divulguer le nom privé. Aucune sélection automatique du fichier le
+plus récent : un export filtré pourrait être choisi par erreur.
+Le seuil de 24 h et l'accès en lecture seule restent inchangés.
+Deux tests supplémentaires vérifient la sélection explicite d'une
+capture fraîche malgré un défaut périmé et le refus des chemins ou
+options incompatibles : B4 RUNNER 50/50.
