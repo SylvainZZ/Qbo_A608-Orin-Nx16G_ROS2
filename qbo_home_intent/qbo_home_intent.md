@@ -86,6 +86,9 @@ RESOLVED ──(execute, lecture)──► SUCCESS  → spoken_response = inform
 
 ## 2. Fichiers de configuration privés
 
+Voir le [guide de construction des référentiels](docs/reference_configuration.md)
+pour les schémas, exemples génériques et règles de qualification.
+
 Les ressources nominales sont lues exclusivement depuis
 `~/qbo_private/home_intent/` (répertoire opérateur 0700).
 Aucun fallback vers `src`, `install/share` ou les exemples publics.

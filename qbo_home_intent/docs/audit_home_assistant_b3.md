@@ -171,3 +171,34 @@ Il ne crée ni sauvegarde, ni fichier, et n’effectue aucune réparation.
 Son code de sortie est 1 lorsqu’il détecte des anomalies.
 Ne rien supprimer, notamment dans les règles de sécurité et les objets
 virtuels, avant d’avoir compris le rôle de chaque définition.
+
+## B3.1 — aperçu de migration privée
+
+La commande suivante simule les corrections **exclusivement en mémoire**,
+sans créer de sauvegarde ni toucher aux ressources privées :
+
+```bash
+python3 -B qbo_home_intent/scripts/probe_b3_private_migration.py --dry-run
+```
+
+Le script compare les valeurs YAML avec leurs types : la dernière
+occurrence équivalente est conservée. Dans les cas connus, un bloc
+query antérieur contenant des contrôles déjà présents à l'identique
+dans control ne nécessite pas de fusion ; les alias historiques masqués
+ne sont pas réactivés. Un conflit non démontré comme équivalent bloque
+le candidat. Les modes historiques On/Off lus comme booléens font
+l'objet d'une proposition explicite avec orthographe conservée.
+Les abstractions sans identifiant HA sont seulement proposées pour
+archivage, et les identifiants documentaires des règles sont préservés.
+La vérification compare les données effectives en conservant l'ordre
+des listes, sans dépendre de l'ordre des clés. Les commentaires source
+ne sont pas réécrits car aucune sortie YAML n'est enregistrée.
+
+Les contrôles prévus portent sur les candidats en mémoire et ne sont
+pas une validation des ressources actives. Les schémas de capacités
+et sécurité sont également vérifiés séparément. Un mode d'application
+n'est pas disponible à ce stade : il devra être qualifié après
+validation de ce rapport, avec sauvegarde et vérification de
+l'invariance des règles actives.
+
+Guide de construction : [Référentiel Home Intent](reference_configuration.md).
