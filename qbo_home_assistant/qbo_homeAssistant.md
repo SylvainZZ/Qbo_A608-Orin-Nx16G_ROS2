@@ -1,5 +1,12 @@
 # qbo_home_assistant — Documentation
 
+> **Qualification B1 — lecture seule obligatoire.** Le service
+> `/ha_bridge/call_service` reste découvert par ROS 2, mais renvoie toujours
+> `success=false`, `READ_ONLY` et aucun résultat. Il n'envoie aucune
+> requête d'écriture. Les exemples historiques de commandes ci-dessous
+> illustrent le contrat, pas des commandes à exécuter. Ne pas démarrer le
+> bridge réel pendant la phase B. Voir le [rapport B1](../qbo_home_intent/docs/audit_home_assistant_b1.md).
+
 ## Principe de fonctionnement
 
 ### Architecture générale
@@ -448,7 +455,7 @@ Modes disponibles : `Off` / `Confort` / `Eco` / `Hors gel`
 ```bash
 ros2 service call /ha_bridge/call_service qbo_ha_interfaces/srv/CallHaService \
   "{domain: 'select', service: 'select_option', \
-    entity_id: 'select.chauffage_bureau', \
+    entity_id: 'select.exemple', \
     service_data: '{\"option\": \"Eco\"}'}"
 ```
 
@@ -463,7 +470,7 @@ error_message: ''
 ```bash
 ros2 service call /ha_bridge/call_service qbo_ha_interfaces/srv/CallHaService \
   "{domain: 'select', service: 'select_option', \
-    entity_id: 'select.chauffage_chambre_1', \
+    entity_id: 'select.exemple', \
     service_data: '{\"option\": \"Confort\"}'}"
 ```
 

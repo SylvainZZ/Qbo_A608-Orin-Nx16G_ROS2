@@ -1,5 +1,15 @@
 # qbo_home_intent — Guide de référence complet
 
+> **Qualification B1 — commandes désactivées.** Les lectures ne peuvent
+> être effectuées que si un bridge est disponible ; aucun bridge réel ne doit
+> être lancé pendant B. Le dry-run ne fait aucune requête HA, même en lecture.
+> Toute intention nécessitant confirmation reste bloquée ; il n'existe pas
+> encore de service de confirmation. `/execute` recalcule et compare
+> l'intention à partir du texte original. Les statuts supplémentaires
+> `NOT_EXECUTED=5` et `SIMULATED=6` distinguent analyse et simulation.
+> Le mode `runner_tests --live` est volontairement désactivé.
+> Voir [audit B1](docs/audit_home_assistant_b1.md).
+
 ## 1. Ordre d'exécution dans le nœud `/home_intent`
 
 ### 1.1 Vue d'ensemble

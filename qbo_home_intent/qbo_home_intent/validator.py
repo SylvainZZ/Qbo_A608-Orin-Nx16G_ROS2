@@ -7,6 +7,7 @@ from typing import Any
 
 import yaml
 from .private_data import private_resource
+from .execution_policy import READ_ACTIONS, CONTROL_ACTIONS, SENSOR_CLASSES
 
 
 class IntentValidator:
@@ -29,15 +30,22 @@ class IntentValidator:
         }
 
     def validate_action(self, device_class: str, action: str) -> tuple[bool, str]:
-        """Return (valid, error_message). Read-only sensors always reject control actions."""
+        """Reject unknown classes/actions; distinguish reading from control."""
         cap = self._capabilities.get(device_class)
-        if cap is None:
-            return True, ""  # unknown class — pass through
-        if cap.get("read_only") and action not in ("", None):
-            return False, f"'{device_class}' is read-only"
-        allowed: list[str] = cap.get("actions", [])
-        if action and allowed and action not in allowed:
-            return False, f"Action '{action}' not supported for '{device_class}'"
+        if cap is None and device_class in SENSOR_CLASSES:
+            cap = self._capabilities.get("sensor")
+        if not isinstance(cap, dict):
+            return False, "Unknown device class"
+        if action in READ_ACTIONS:
+            if cap.get("read_only") is True:
+                return True, ""
+            if action in cap.get("actions", []):
+                return True, ""
+            return False, "Read not supported for device class"
+        if action not in CONTROL_ACTIONS or cap.get("read_only"):
+            return False, "Action not permitted"
+        if action not in cap.get("actions", []):
+            return False, "Action not supported for device class"
         return True, ""
 
     def get_risk(
@@ -81,4 +89,4 @@ class IntentValidator:
         return 0, ""
 
     def confirmation_required(self, risk_level: int) -> bool:
-        return self._risk_levels.get(risk_level, {}).get("requires_confirmation", False)
+        return self._risk_levels.get(risk_level, {}).get("requires_confirmation", True) is not False

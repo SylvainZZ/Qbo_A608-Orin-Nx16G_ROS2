@@ -19,6 +19,10 @@ from .resolver import HomeResolver
 from .response_builder import ResponseBuilder
 from .slot_extractor import SlotExtractor
 from .validator import IntentValidator
+from .execution_policy import (
+    CONTROL_ACTIONS, family_matches, fingerprint, parameter_dict,
+    validate_parameters, validate_target,
+)
 
 # Default device_class inferred from action when the user doesn't name an object type
 _ACTION_DEFAULT_CLASS: dict[str, str] = {
@@ -77,17 +81,17 @@ class HomeIntentNode(Node):
                 response.intent = intent
 
             if request.execute and intent.status == HomeIntent.STATUS_RESOLVED:
-                result = self._execute(intent, dry_run=False)
+                result = self._execute(intent, dry_run=False, session_id=request.session_id)
                 response.result = result
                 response.success = result.success
             else:
                 response.result = self._build_status_result(intent, request.session_id)
-                response.success = True
+                response.success = not request.execute
 
-        except Exception as exc:  # noqa: BLE001
-            self.get_logger().error(f"parse handler error: {exc}")
+        except Exception:  # noqa: BLE001
+            self.get_logger().error("parse handler error")
             response.success = False
-            response.error_message = str(exc)
+            response.error_message = "INTERNAL_ERROR"
 
         return response
 
@@ -97,12 +101,15 @@ class HomeIntentNode(Node):
         response: ResolveHomeIntent.Response,
     ) -> ResolveHomeIntent.Response:
         try:
-            response.resolved_intent = self._resolve(request.intent, request.session_id)
+            # Never resolve client-supplied slots as authoritative.
+            fresh = self._parse(request.intent.raw_text, request.session_id)
+            fresh.request_id = request.intent.request_id or fresh.request_id
+            response.resolved_intent = self._resolve(fresh, request.session_id)
             response.success = True
-        except Exception as exc:  # noqa: BLE001
-            self.get_logger().error(f"resolve handler error: {exc}")
+        except Exception:  # noqa: BLE001
+            self.get_logger().error("resolve handler error")
             response.success = False
-            response.error_message = str(exc)
+            response.error_message = "INTERNAL_ERROR"
         return response
 
     def _handle_execute(
@@ -111,13 +118,24 @@ class HomeIntentNode(Node):
         response: ExecuteHomeIntent.Response,
     ) -> ExecuteHomeIntent.Response:
         try:
-            result = self._execute(request.intent, dry_run=request.dry_run)
+            submitted = request.intent
+            fresh = self._parse(submitted.raw_text, "")
+            fresh.request_id = submitted.request_id or fresh.request_id
+            fresh = self._resolve(fresh, "")
+            if fresh.status != HomeIntent.STATUS_RESOLVED or fresh.confirmation_required:
+                # A client cannot clear a confirmation bit or turn a rejected
+                # or ambiguous utterance into an executable intent.
+                result = self._build_status_result(fresh, "")
+            elif not submitted.request_id or fingerprint(submitted) != fingerprint(fresh):
+                result = self._refusal(fresh, "INTENT_MISMATCH")
+            else:
+                result = self._execute(fresh, dry_run=request.dry_run)
             response.result = result
             response.success = result.success
-        except Exception as exc:  # noqa: BLE001
-            self.get_logger().error(f"execute handler error: {exc}")
+        except Exception:  # noqa: BLE001
+            self.get_logger().error("execute handler error")
             response.success = False
-            response.error_message = str(exc)
+            response.error_message = "INTERNAL_ERROR"
         return response
 
     # ------------------------------------------------------------------
@@ -152,27 +170,64 @@ class HomeIntentNode(Node):
         result = IntentResult()
         result.request_id = intent.request_id
         result.stamp = self.get_clock().now().to_msg()
-        # intent is already in ParseHomeCommand_Response.intent — not duplicated here
-        if intent.status == HomeIntent.STATUS_NEEDS_CLARIFICATION:
+        result.intent = intent
+        result.success = False
+        result.status = IntentResult.STATUS_NOT_EXECUTED
+        result.error_code = "NOT_EXECUTED"
+        if intent.intent_type == HomeIntent.INTENT_CANCEL:
+            result.status = IntentResult.STATUS_CANCELLED
+            result.error_code = "CANCELLED"
+            result.spoken_response = "Demande annulée."
+        elif intent.status == HomeIntent.STATUS_NEEDS_CLARIFICATION:
+            result.error_code = "NEEDS_CLARIFICATION"
             result.status = IntentResult.STATUS_NEEDS_CLARIFICATION
             result.spoken_response = self._response.build_clarification_request(
                 intent.missing_slot, list(intent.candidates)
             )
         elif intent.status == HomeIntent.STATUS_REJECTED:
             result.status = IntentResult.STATUS_FAILED
+            result.error_code = "REJECTED"
             result.spoken_response = self._response.build_error_response("REJECTED")
         elif intent.status == HomeIntent.STATUS_RESOLVED and intent.confirmation_required:
             result.status = IntentResult.STATUS_NEEDS_CONFIRMATION
+            result.error_code = "NEEDS_CONFIRMATION"
             warning = ""
             if session_id:
                 session = self._context.get_or_create(session_id)
                 warning = (session.pending_action or {}).get("warning", "")
             result.spoken_response = self._response.build_confirmation_request(warning)
+        elif intent.status == HomeIntent.STATUS_RESOLVED:
+            result.spoken_response = "Intention identifiée, non exécutée."
         else:
             result.spoken_response = self._response.build_unknown_response()
         return result
 
+    def _refusal(self, intent: HomeIntent, code: str) -> IntentResult:
+        result = IntentResult()
+        result.request_id = intent.request_id
+        result.stamp = self.get_clock().now().to_msg()
+        result.intent = intent
+        result.success = False
+        result.status = IntentResult.STATUS_FAILED
+        result.error_code = code
+        result.spoken_response = (
+            "Les commandes domotiques sont désactivées."
+            if code == "READ_ONLY" else "Je ne peux pas effectuer cette demande."
+        )
+        return result
+
     def _resolve(self, intent: HomeIntent, session_id: str) -> HomeIntent:
+        # Classifier / extractor must agree. Neither cancellation, status nor
+        # an unknown utterance can be resolved as an executable action.
+        if not family_matches(intent.intent_type, intent.action):
+            intent.status = HomeIntent.STATUS_REJECTED
+            if intent.intent_type == HomeIntent.INTENT_CANCEL and session_id:
+                self._context.close(session_id)
+            return intent
+        params_dict = parameter_dict(intent.parameters)
+        if params_dict is None or not validate_parameters(intent.action, params_dict):
+            intent.status = HomeIntent.STATUS_REJECTED
+            return intent
         # Infer device_class from action when the user doesn't specify an object type
         if not intent.target.device_class and intent.action:
             intent.target.device_class = _ACTION_DEFAULT_CLASS.get(intent.action, "")
@@ -189,7 +244,7 @@ class HomeIntentNode(Node):
             intent.missing_slot = "device_class" if not intent.target.device_class else "area"
             return intent
 
-        if len(candidates) > 1 and not intent.target.entity_id:
+        if len(candidates) > 1:
             intent.status = HomeIntent.STATUS_NEEDS_CLARIFICATION
             intent.missing_slot = "name" if intent.target.area else "area"
             intent.candidates = [c.get("entity_id", c.get("id", "")) for c in candidates[:5]]
@@ -201,11 +256,10 @@ class HomeIntentNode(Node):
         intent.target.device_class = obj.get("device_class", intent.target.device_class)
         intent.target.aliases = obj.get("aliases", [])
 
-        params_dict = {p.name: p.value for p in intent.parameters}
-        valid, err = self._validator.validate_action(intent.target.device_class, intent.action)
-        if not valid:
+        valid, _ = self._validator.validate_action(intent.target.device_class, intent.action)
+        if not valid or not validate_target(intent.target.entity_id, intent.target.device_class, intent.action):
             intent.status = HomeIntent.STATUS_REJECTED
-            self.get_logger().warn(f"Action rejected: {err}")
+            self.get_logger().warn("Intent capability or target rejected")
             return intent
 
         risk, warning = self._validator.get_risk(
@@ -233,15 +287,35 @@ class HomeIntentNode(Node):
 
         return intent
 
-    def _execute(self, intent: HomeIntent, dry_run: bool) -> IntentResult:
+    def _execute(self, intent: HomeIntent, dry_run: bool, session_id: str = "") -> IntentResult:
+        # _execute is a second entry boundary, including the parse+execute
+        # path. A caller cannot turn a non-resolved intent into a command.
+        if intent.status != HomeIntent.STATUS_RESOLVED or intent.confirmation_required:
+            return self._build_status_result(intent, session_id)
+        if not family_matches(intent.intent_type, intent.action):
+            return self._refusal(intent, "INTENT_FAMILY_MISMATCH")
+        params_dict = parameter_dict(intent.parameters)
+        if params_dict is None or not validate_parameters(intent.action, params_dict):
+            return self._refusal(intent, "INVALID_PARAMETERS")
+        if not validate_target(intent.target.entity_id, intent.target.device_class, intent.action):
+            return self._refusal(intent, "INVALID_TARGET")
+        valid, _ = self._validator.validate_action(intent.target.device_class, intent.action)
+        if not valid:
+            return self._refusal(intent, "CAPABILITY_REJECTED")
+        risk, _ = self._validator.get_risk(
+            intent.target.entity_id, intent.target.device_class, intent.action, params_dict,
+        )
+        if self._validator.confirmation_required(risk):
+            intent.confirmation_required = True
+            return self._build_status_result(intent, session_id)
+        if intent.action in CONTROL_ACTIONS and not dry_run:
+            return self._refusal(intent, "READ_ONLY")
+
         result = IntentResult()
         result.request_id = intent.request_id
         result.stamp = self.get_clock().now().to_msg()
         result.intent = intent
-
-        params_dict = {p.name: p.value for p in intent.parameters}
-
-        success, spoken, technical = self._executor.execute(
+        success, spoken, _technical = self._executor.execute(
             action=intent.action,
             entity_id=intent.target.entity_id,
             device_class=intent.target.device_class,
@@ -249,12 +323,14 @@ class HomeIntentNode(Node):
             dry_run=dry_run,
             label=intent.target.name,
         )
-
         result.success = success
-        result.status = IntentResult.STATUS_SUCCESS if success else IntentResult.STATUS_FAILED
+        result.status = (
+            IntentResult.STATUS_SIMULATED if success and dry_run else
+            IntentResult.STATUS_SUCCESS if success else IntentResult.STATUS_FAILED
+        )
         result.spoken_response = spoken
-        result.technical_message = technical
-        if intent.target.entity_id:
-            result.affected_entities = [intent.target.entity_id]
-
+        result.error_code = "SIMULATED" if success and dry_run else ("" if success else "EXECUTION_FAILED")
+        # No device was modified during B1, including a successful simulation.
+        # Avoid echoing raw HA responses and private entity/parameter data.
+        result.technical_message = "SIMULATED" if success and dry_run else ""
         return result

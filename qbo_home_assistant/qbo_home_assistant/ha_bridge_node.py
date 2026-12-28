@@ -221,28 +221,12 @@ class HaBridgeNode(Node):
         request: CallHaService.Request,
         response: CallHaService.Response,
     ) -> CallHaService.Response:
-        if self._ha_client is None:
-            response.success = False
-            response.error_message = "Not connected to Home Assistant"
-            return response
-        try:
-            service_data = json.loads(request.service_data) if request.service_data.strip() else None
-            fut = asyncio.run_coroutine_threadsafe(
-                self._ha_client.call_service(
-                    request.domain,
-                    request.service,
-                    entity_id=request.entity_id or None,
-                    service_data=service_data,
-                ),
-                self._loop,
-            )
-            result = fut.result(timeout=15.0)
-            response.success = result.get("success", True)
-            response.result = json.dumps(result)
-        except Exception as exc:
-            response.success = False
-            response.error_message = str(exc)
-            self.get_logger().error(f"call_service error: {exc}")
+        # B1 safety interlock. Keep the existing ROS service available to
+        # return an explicit refusal, but do not schedule any HA coroutine.
+        # No ROS parameter, request field or reconnect can unlock this path.
+        response.success = False
+        response.error_message = "READ_ONLY: Home Assistant writes are disabled during qualification"
+        response.result = ""
         return response
 
     # ── Service: get one entity state ────────────────────────────────────────
