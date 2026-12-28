@@ -10,8 +10,9 @@ tests:
       entity_id: light.example
       parameters: {}
       confirmation_required: false
-    # Without --read-only this is still only a parse/resolve test.
-    # Both valid states are acceptable, whichever HA currently reports.
+    # Optional: precise outcome codes. Without this block, --read-only
+    # already tests legacy positive queries with independent targets.
+    # Both valid light states are acceptable, whichever HA currently reports.
     read:
       success: true
       codes: [HA_LIGHT_ON, HA_LIGHT_OFF]
@@ -24,7 +25,7 @@ tests:
       device_class: light
       entity_id: light.example
       parameters: {}
-    # No read marker, never executed, even in --read-only mode.
+    # In --read-only mode control goes through dry_run only.
 
   - text: "Quelle est la température du local exemple ?"
     expected:
@@ -34,4 +35,4 @@ tests:
       device_class: temperature
       entity_id: sensor.example_temperature
       parameters: {}
-    # Classification/resolution only until numerical reads are qualified.
+    # In --read-only mode validate the measured state and its unit.

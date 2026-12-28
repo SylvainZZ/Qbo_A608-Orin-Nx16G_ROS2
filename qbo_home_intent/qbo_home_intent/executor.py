@@ -1,4 +1,4 @@
-"""Read-only Home Intent executor. B4.1 qualifies one light-state query."""
+"""Read-only Home Intent executor: bounded snapshot and validated formulation."""
 
 from __future__ import annotations
 
@@ -10,6 +10,8 @@ from rclpy.node import Node
 from qbo_ha_interfaces.srv import GetEntityState
 
 from .execution_policy import READ_ACTIONS, validate_target, validate_parameters
+from .response_builder import (format_read_response, light_state_response,
+                               LIGHT_SUCCESS_CODES, READ_SUCCESS_CODES)
 
 # Codes that may safely cross the ROS response boundary. Do not relay
 # arbitrary bridge text or raw HA state/attributes.
@@ -19,26 +21,8 @@ READ_FAILURE_CODES = frozenset({
     "REQUEST_FAILED", "BUSY", "PROTOCOL_ERROR", "ENTITY_NOT_FOUND",
     "INTERNAL_ERROR", "READ_FAILED", "INVALID_RESPONSE", "ENTITY_MISMATCH",
     "STATE_UNKNOWN", "STATE_UNAVAILABLE", "STATE_INVALID", "READ_NOT_QUALIFIED",
+    "INVALID_ATTRIBUTES", "UNIT_INVALID", "DEVICE_CLASS_MISMATCH",
 })
-_LIGHT_RESPONSES = {
-    "on": ("D'après Home Assistant, la lumière est allumée.", "HA_LIGHT_ON"),
-    "off": ("D'après Home Assistant, la lumière est éteinte.", "HA_LIGHT_OFF"),
-}
-LIGHT_SUCCESS_CODES = frozenset(code for _, code in _LIGHT_RESPONSES.values())
-
-
-def light_state_response(state: str) -> tuple[bool, str, str]:
-    """Never infer off from anything other than the exact HA state 'off'."""
-    if not isinstance(state, str):
-        return False, "Je n'ai pas reçu d'état valide pour cette lumière.", "STATE_INVALID"
-    if state in _LIGHT_RESPONSES:
-        spoken, code = _LIGHT_RESPONSES[state]
-        return True, spoken, code
-    if state == "unknown":
-        return False, "Home Assistant ne connaît pas l'état de cette lumière.", "STATE_UNKNOWN"
-    if state == "unavailable":
-        return False, "Cette lumière est actuellement indisponible dans Home Assistant.", "STATE_UNAVAILABLE"
-    return False, "Je n'ai pas reçu d'état valide pour cette lumière.", "STATE_INVALID"
 
 
 def read_failure(code: str) -> tuple[bool, str, str]:
@@ -84,16 +68,10 @@ class HomeExecutor:
 
     def _execute_read(self, action: str, entity_id: str, label: str = "",
                       device_class: str = "") -> tuple[bool, str, str]:
-        # Other query families can still be parsed/resolved or simulated,
-        # but their real read/formulation contract is not qualified yet.
-        if action != "read_state" or device_class != "light":
-            return False, "Cette lecture domotique n'est pas encore qualifiée.", "READ_NOT_QUALIFIED"
         ok, state, detail = self.read_state(entity_id)
         if not ok:
             return read_failure(detail)
-        # Attributes are not needed to answer the binary light state.
-        # The response is about HA's report, not independent physical proof.
-        return light_state_response(state)
+        return format_read_response(action, device_class, state, detail)
 
     def read_state(self, entity_id: str) -> tuple[bool, str, str]:
         """One on-demand bridge request, with no retry or cached fallback."""
@@ -120,10 +98,9 @@ class HomeExecutor:
             state = resp.entity_state
             if state.entity_id != entity_id or state.domain != entity_id.partition(".")[0]:
                 return False, "", "ENTITY_MISMATCH"
-            if not isinstance(state.state, str):
+            if not isinstance(state.state, str) or not isinstance(state.attributes, str):
                 return False, "", "INVALID_RESPONSE"
-            # Kept for API compatibility; B4.1 uses only the validated state.
-            return True, state.state, ""
+            return True, state.state, state.attributes
         except Exception:
             return False, "", "INTERNAL_ERROR"
 

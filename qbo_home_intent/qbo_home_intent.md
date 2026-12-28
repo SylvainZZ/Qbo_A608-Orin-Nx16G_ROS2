@@ -1,9 +1,9 @@
 # qbo_home_intent — Guide de référence complet
 
-> **Qualification B4.1 — commandes désactivées.** Le seul essai réel
-> Home Intent autorisé est la lecture read_state d’un éclairage déclaré,
-> avec bridge READY et accord opérateur. Les autres lectures effectives
-> Home Intent sont temporairement refusées (READ_NOT_QUALIFIED).
+> **Qualification B4.2 — commandes désactivées.** Les lectures d'états et
+> mesures validées par Home Intent sont qualifiées en lot avec le runner YAML,
+> bridge READY et accord opérateur. Les contrôles restent exclusivement
+> simulés ou refusés ; une lecture inconnue/indisponible échoue explicitement.
 > Le dry-run ne fait aucune requête HA, même en lecture.
 > Toute intention nécessitant confirmation reste bloquée ; il n'existe pas
 > encore de service de confirmation. `/execute` recalcule et compare
@@ -66,8 +66,8 @@ règles de sécurité dans sa configuration privée.
 4. Le validateur contrôle les capacités et les règles de sécurité
    privées. Le risque et la confirmation requise sont rattachés à l'intention.
 5. Avec `execute=false`, le service renvoie le résultat sans appeler une
-   action HA. En B4.1, seule la lecture de l’état d’un éclairage est
-   qualifiée pour un essai réel ; aucune commande d’écriture HA ne peut être émise.
+   action HA. En B4.2, le mode de qualification par lot autorise les
+   lectures validées ; aucune commande d’écriture HA ne peut être émise.
 
 Pour une qualification sans commande réelle, toujours utiliser
 `execute=false` ou le runner de scénarios YAML (hors mode `--live`).
@@ -278,9 +278,11 @@ ros2 run qbo_home_intent runner_tests \
 
 Le runner YAML est parse-only par défaut : aucune lecture ni écriture HA.
 Le mode vocal historique `--live` est désactivé durant la qualification.
-`--read-only` permet uniquement les lectures explicitement déclarées
-dans les scénarios (clé `read`) dont la résolution correspond à l'entité
-attendue ; aucune écriture. Le compte rendu est anonymisé par défaut.
+`--read-only` teste toute la chaîne en une passe : les questions positives
+des YAML existants sont lues si l'entité attendue (ou zone et classe) est
+vérifiée ; commandes en dry-run et demandes ambiguës/sensibles refusées.
+La clé facultative `read` précise un code de lecture attendu. Aucune
+écriture HA. Le compte rendu est anonymisé par défaut.
 Voir [guide B4](docs/audit_home_assistant_b4.md) et
 [exemples fictifs](test/scenarios.example.yaml). Les détails d'échec
 peuvent être affichés avec `--local-details` (ne pas partager ce rapport).

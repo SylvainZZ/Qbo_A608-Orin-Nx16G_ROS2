@@ -185,3 +185,85 @@ Non-régression locale avec doubles ROS : B4 RUNNER 24/24,
 B1 28/28, B3 56/56, B4 LIGHT 20/20. Les tests de données privées
 fictives restent conformes. La compilation Humble et l'arrêt réel sur
 Qbo restent à vérifier.
+
+## B4.2 — Qualification en lot des suites existantes (remplace le mode B4.1)
+
+Les quatre suites historiques fournies par l'opérateur représentent
+29 cas actifs : 8 questions, 10 contrôles nominaux, 5 ambiguïtés et
+6 cas de sécurité. Les anciens commentaires LIVE ne constituent pas
+une mesure du résultat physique : 4 SUCCESS, 7 FAILED et 4
+NEEDS_CLARIFICATION sur 15 essais historiques commentés.
+
+L'opérateur veut utiliser **le runner existant**, sans ressaisir les IDs,
+réécrire ses tests ou lancer un probe interactif par domaine. Les 29 cas
+chargent désormais sans changement de leur YAML. Compatibilités explicites :
+`expected.warning` compare l'avertissement réellement retourné par le
+nœud, même sans session ; `parameters.value` est traduit en `position`
+uniquement pour set_position ; `device_class: sensor` est interprété comme
+la classe générique du domaine sensor, sans effacer les classes spécialisées.
+`note` reste documentaire. Les autres assertions demeurent exactes.
+Tous les exemples et tests versionnés sont fictifs.
+
+**Un seul essai, après compilation, bridge READY et Home Intent actif :**
+
+```bash
+ros2 run qbo_home_intent runner_tests --read-only
+```
+
+Le runner charge les suites dans le répertoire privé ou les fichiers
+explicitement sélectionnés. Il appelle parse sans exécution, vérifie les
+attentes, puis :
+
+- Question positive résolue avec un ID attendu, ou une zone ET une classe
+  attendues : un seul execute réel de lecture, sans retry, contrôle du
+  résultat, de la cible et de son code. Les huit questions historiques ont
+  déjà ces attentes indépendantes. La clé read est facultative ; elle
+  permet de préciser un résultat ou un refus attendu. Aucun ID à ressaisir.
+- Contrôle résolu et non soumis à confirmation : execute dry_run=true ;
+  résultat SIMULATED obligatoire, aucune entité affectée.
+- Clarification, rejet ou confirmation explicitement attendus : execute
+  dry_run=true et contrôle du refus par la frontière d'exécution.
+- Cas nominal non résolu ou attente divergente : FAIL, pas d'exécution
+  réelle. Une intention positive du YAML sans champ status doit être
+  résolue en mode chaîne complète, pas seulement classée.
+
+Les lignes PASS/FAIL publiques sont anonymisées. `--local-details` affiche
+les phrases, valeurs et réponses sur le robot, à ne pas partager.
+`runner_tests` seul reste parse-only. L'ancien `--live` reste interdit.
+Aucun service d'écriture HA n'est créé ou appelé ; l'exécuteur et le
+bridge conservent leurs interlocks indépendants.
+
+### Réponses de lecture
+
+read_state couvre les états exacts de light, switch, binary_sensor, cover,
+climate, select ainsi que les mesures de sensor et classes numériques.
+Les actions read_temperature/power/energy gardent leurs contraintes
+de classe. Analyse des états numériques finis et des unités HA
+autorisées ; aucune conversion ni unité par défaut. Un capteur générique
+sans unité peut fournir une valeur adimensionnelle. Pour une classe
+spécialisée, unité requise ; une classe HA contradictoire, des attributs
+invalides, une unité inconnue ou un état non valide produisent un échec.
+Un select doit annoncer une option figurant exactement dans le catalogue
+HA. Les états unknown/unavailable restent des abstentions. Un état
+binaire actif ne signifie pas automatiquement ouvert ou fermé.
+Toutes les formulations attribuent explicitement la donnée à HA. La
+fraîcheur physique du retour des équipements reste à qualifier ; le
+bridge ne réutilise pas d'export local.
+
+Adaptation ciblée des questions historiques : formes interrogatives de
+température rapprochées des lectures déclarées, wrapper interrogatif
+distinct d'une seconde action, question générique avec alias direct
+connu et type de mesure déterminé par l'objet. Aux questions d'état
+d'une zone avec une prédication allumé/éteint, seule une lumière
+univoque est proposée par résolution. Aucun élargissement de commande :
+les contrôles de groupe, les cibles ambiguës et les incohérences entre
+action et domaine continuent à être refusés, même si d'anciens tests
+les attendaient comme résolus. Il faut examiner les écarts et non
+modifier les résultats attendus pour obtenir artificiellement 29/29.
+
+Validation locale : chargement des 29 scénarios historiques sans
+écriture ni HA ; B4 RUNNER 34/34 (dont un lot mixte vérifiant lecture
+réelle simulée, dry-run, confirmation et clarification), B1 28/28,
+B3 56/56, B4 LIGHT 20/20, 11 tests de ressources fictives. Les états HA
+de ce test sont simulés : la qualification réelle des 29 cas et des
+éventuels écarts du référentiel actuel reste à effectuer sur Qbo.

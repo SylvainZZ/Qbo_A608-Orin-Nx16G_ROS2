@@ -8,7 +8,7 @@ from pathlib import Path
 
 from .classifier import (CANCEL, QUESTION, NEGATION, STATUS, family, matches,
                          INTENT_CANCEL, INTENT_UNKNOWN, INTENT_STATUS, INTENT_CONTROL)
-from .execution_policy import CONTROL_ACTIONS, CONTROL_DOMAINS, DOMAIN_BY_CLASS, PARAM_KEYS
+from .execution_policy import CONTROL_ACTIONS, CONTROL_DOMAINS, DOMAIN_BY_CLASS, PARAM_KEYS, READ_ACTIONS
 from .normalizer import normalize
 from .private_data import private_resource
 from .reference import load_actions, load_areas, load_aliases
@@ -41,9 +41,17 @@ class SlotExtractor:
                  aliases_path: Path | None = None, objects=()):
         objects = tuple(objects)
         self._action_map = load_actions(actions_path or private_resource("config/actions.yaml"))
+        self._declared_actions = set().union(*self._action_map.values())
+        # Fixed interrogative variants of a declared read, never new control
+        # vocabulary or a change to the user's private action policy.
+        if "read_temperature" in self._declared_actions:
+            for phrase in ("quelle temperature fait il", "quel temperature fait il", "combien fait il"):
+                if not self._action_map.get(phrase, set()) & CONTROL_ACTIONS:
+                    self._action_map.setdefault(phrase, set()).add("read_temperature")
         self._area_map = {}
         self._device_map = {}
         self._object_areas = {obj["entity_id"]: obj.get("area", "") for obj in objects}
+        self._object_classes = {obj["entity_id"]: obj["device_class"] for obj in objects}
         for area, spec in load_areas(areas_path or private_resource("config/areas.yaml")).items():
             for alias in [area, *spec.get("aliases", [])]:
                 self._area_map.setdefault(normalize(alias), set()).add(area)
@@ -112,6 +120,31 @@ class SlotExtractor:
         covered += [(a, b) for a, b, _ in device_hits] + [m.span() for m in direct_hits]
 
         action_hits = matches(text, self._action_map)
+        # A leading "est-ce que" is a question wrapper, not a second
+        # independent action when followed by one declared state predicate.
+        # Do not suppress repetitions of actual requests or control verbs.
+        if len(action_hits) == 2:
+            start, end, values = action_hits[0]
+            other = action_hits[1]
+            if (text[:start].strip() in ("", "qbo") and text[start:end] == "est ce que"
+                    and values == {"read_state"} and other[2] == {"read_state"}
+                    and text[other[0]:other[1]] in {
+                        "est allume", "est allumee", "est eteint", "est eteinte",
+                        "est ouvert", "est ouverte", "est ferme", "est fermee",
+                    }):
+                covered.append((start, end))
+                action_hits = [other]
+        # An exact known object can answer a generic interrogative ("quelle
+        # est la ...", "combien y a-t-il de ..."). Only a single direct
+        # entity alias enables this fallback. All remaining words still
+        # have to be recognized; a query cannot be transformed into control.
+        if not action_hits and slots.entity_id and slots.entity_id in self._object_classes:
+            prefix = re.match(r"^(?:qbo )?(?:quel(?:le)? est (?:le|la|les|l)|combien y a t il de)(?= |$)", text)
+            kind = self._object_classes[slots.entity_id]
+            inferred = {"temperature": "read_temperature", "power": "read_power",
+                        "energy": "read_energy"}.get(kind, "read_state")
+            if prefix and inferred in self._declared_actions:
+                action_hits = [(prefix.start(), prefix.end(), {inferred})]
         actions = set().union(*(values for _, _, values in action_hits))
         slots.intent_type = family(actions)
         if not actions:
@@ -129,6 +162,14 @@ class SlotExtractor:
         if len(actions) != 1:
             return fail("ACTION_AMBIGUOUS", "action")
         slots.action = next(iter(actions))
+        # For a read-only question about a room being lit, the explicit
+        # lit/unlit predicate identifies a light category; resolution still
+        # requires exactly one object. Never infer a control target this way.
+        if (slots.action == "read_state" and slots.area and not slots.entity_id and not slots.device_class
+                and any(text[a:b] in {"est allume", "est allumee", "est eteint", "est eteinte",
+                                     "est il allume", "est elle allumee", "est il eteint", "est elle eteinte"}
+                        for a, b, _ in action_hits)):
+            slots.device_class = "light"
         covered += [(a, b) for a, b, _ in action_hits]
 
         # Remove matched aliases/actions before extracting values. Room numbers

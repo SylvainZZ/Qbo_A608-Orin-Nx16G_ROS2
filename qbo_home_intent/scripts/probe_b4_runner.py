@@ -11,13 +11,16 @@ from unittest.mock import Mock, patch
 
 import yaml
 
-from probe_b1 import STUB, HomeIntent, IntentResult
+from probe_b1 import STUB, HomeIntent, IntentResult, ParseHomeCommand
 from probe_b3 import B3Tests
 from probe_b4_light import B4Tests
 from qbo_home_intent import runner_tests as runner
 from qbo_home_intent.normalizer import normalize
 from qbo_home_intent.slot_extractor import SlotExtractor
 from qbo_home_intent.reference import ReferenceError
+from qbo_home_intent.response_builder import format_read_response
+from qbo_ha_interfaces.msg import EntityState
+from qbo_ha_interfaces.srv import GetEntityState
 
 if STUB:
     module = ModuleType("rclpy.executors")
@@ -100,10 +103,17 @@ class RunnerTests(unittest.TestCase):
                 self.assertEqual(request.intent.target.entity_id, "light.exemple")
                 self.assertNotIn("light.exemple", output)
 
-    def test_no_read_for_unmarked_case(self):
-        result, call, _ = self.execute_cases(self.write([self.case(False)]), live=True)
-        self.assertEqual(result, (1, 0, 0, True))
-        call.assert_not_called()
+    def test_legacy_query_reads_without_new_marker(self):
+        case = self.case(False)
+        del case["expected"]["action"]
+        del case["expected"]["status"]
+        del case["expected"]["device_class"]
+        parsed = self.fixture.parse("etat lampe")
+        reply = self.fixture.execute(parsed.intent)
+        result, call, _ = self.execute_cases(self.write([case]), live=True, parse=parsed, read=reply)
+        self.assertEqual(result, (1, 1, 1, True))
+        call.assert_called_once()
+        self.assertFalse(call.call_args.args[2].dry_run)
 
     def test_wrong_expected_target_blocks_read(self):
         case = self.case()
@@ -185,13 +195,148 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(exc.exception.code, 1)
         init.assert_not_called()
 
-    def test_read_only_without_declared_read_before_ros(self):
-        self.write([self.case(False)])
-        with patch.object(runner.rclpy, "init", create=True) as init, redirect_stdout(StringIO()):
-            with self.assertRaises(SystemExit) as exc:
-                runner.main(["--read-only", str(self.path)])
-        self.assertEqual(exc.exception.code, 1)
-        init.assert_not_called()
+    def test_legacy_control_uses_dry_run_only(self):
+        case = {"text": "allume lampe", "expected": {"intent_type": "control",
+                "action": "turn_on", "device_class": "light"}}
+        parsed = self.fixture.parse("allume lampe")
+        reply = self.fixture.execute(parsed.intent, dry_run=True)
+        result, call, _ = self.execute_cases(self.write([case]), live=True, parse=parsed, read=reply)
+        self.assertEqual(result, (1, 0, 0, True))
+        call.assert_called_once()
+        self.assertTrue(call.call_args.args[2].dry_run)
+        self.b4.cli.call_async.assert_not_called()
+
+    def test_legacy_warning_checked_even_without_session(self):
+        parsed = self.fixture.node._handle_parse(
+            ParseHomeCommand.Request(
+                text="allume seconde", session_id="", resolve=True, execute=False),
+            ParseHomeCommand.Response())
+        case = {"text": "allume seconde", "expected": {"intent_type": "control",
+                "action": "turn_on", "risk_level": 2, "confirmation_required": True,
+                "warning": "Confirmer la simulation fictive ?"}}
+        reply = self.fixture.execute(parsed.intent, dry_run=True)
+        result, call, _ = self.execute_cases(self.write([case]), live=True, parse=parsed, read=reply)
+        self.assertEqual(result, (1, 0, 0, True))
+        call.assert_called_once()
+        self.assertTrue(call.call_args.args[2].dry_run)
+        self.b4.cli.call_async.assert_not_called()
+
+    def test_legacy_position_slot(self):
+        normalized = runner._normalize_expected({"action": "set_position", "parameters": {"value": 30}})
+        self.assertEqual(normalized["parameters"], {"position": 30})
+        self.assertFalse(runner._compare(normalized, {"action": "set_position", "parameters": {"position": "30"}}))
+
+    def test_legacy_sensor_category(self):
+        self.assertFalse(runner._compare({"device_class": "sensor"}, {"device_class": "temperature"}))
+        self.assertTrue(runner._compare({"device_class": "temperature"}, {"device_class": "sensor"}))
+
+    def test_ambiguous_request_verifies_refusal(self):
+        phrase = "etat lampe seconde"
+        case = {"text": phrase, "expected": {"status": "needs_clarification"}}
+        parsed = self.fixture.parse(phrase)
+        reply = self.fixture.execute(parsed.intent, dry_run=True)
+        result, call, _ = self.execute_cases(self.write([case]), live=True, parse=parsed, read=reply)
+        self.assertEqual(result, (1, 0, 0, True))
+        self.assertTrue(call.call_args.args[2].dry_run)
+        self.b4.cli.call_async.assert_not_called()
+
+    def test_positive_unresolved_does_not_pass(self):
+        parsed = self.fixture.parse("allume lampe seconde")
+        case = {"text": "allume lampe seconde", "expected": {"intent_type": "control"}}
+        result, call, _ = self.execute_cases(self.write([case]), live=True, parse=parsed)
+        self.assertEqual(result, (0, 0, 0, True))
+        call.assert_not_called()
+
+    def test_one_mixed_batch_runs_reads_simulation_confirmation_and_ambiguity(self):
+        cases = self.write([
+            self.case(False),
+            {"text": "allume lampe", "expected": {"intent_type": "control", "action": "turn_on"}},
+            {"text": "allume seconde", "expected": {"intent_type": "control",
+                "confirmation_required": True, "warning": "Confirmer la simulation fictive ?"}},
+            {"text": "etat lampe seconde", "expected": {"status": "needs_clarification"}},
+        ])
+        requests = []
+        def execute(node, cli, request, timeout):
+            requests.append(request)
+            return self.fixture.execute(request.intent, request.dry_run)
+        with patch.object(runner, "_call_parse", side_effect=lambda n,c,t: self.fixture.parse(t)), \
+                patch.object(runner, "_call", side_effect=execute), redirect_stdout(StringIO()):
+            result = runner._run_cases(Mock(), Mock(), Mock(), cases, 1)
+        self.assertEqual(result, (4, 1, 1, True))
+        self.assertEqual([r.dry_run for r in requests], [False, True, True, True])
+        self.assertEqual(requests[0].intent.intent_type, HomeIntent.INTENT_QUERY)
+        self.b4.cli.call_async.assert_called_once()
+
+    def test_generic_read_formatters(self):
+        cases = [
+            ("read_temperature", "temperature", "21.5", {"device_class": "temperature", "unit_of_measurement": "°C"},
+             "HA_TEMPERATURE_VALUE", "21,5 °C"),
+            ("read_power", "power", "210", {"unit_of_measurement": "W"}, "HA_POWER_VALUE", "210 W"),
+            ("read_energy", "energy", "3.25", {"unit_of_measurement": "kWh"}, "HA_ENERGY_VALUE", "3,25 kWh"),
+            ("read_state", "sensor", "56", {"unit_of_measurement": "%"}, "HA_SENSOR_VALUE", "56 %"),
+            ("read_state", "sensor", "7", {}, "HA_SENSOR_VALUE", "7"),
+            ("read_state", "binary_sensor", "on", {}, "HA_BINARY_SENSOR_ON", "actif"),
+            ("read_state", "switch", "off", {}, "HA_SWITCH_OFF", "désactivé"),
+            ("read_state", "cover", "opening", {}, "HA_COVER_OPENING", "ouverture"),
+            ("read_state", "climate", "heat", {}, "HA_CLIMATE_HEAT", "chauffage"),
+            ("read_state", "select", "Eco", {"options": ["Eco", "Confort"]}, "HA_SELECT_OPTION", "Eco"),
+        ]
+        import json
+        for action, kind, state, attrs, code, snippet in cases:
+            with self.subTest(kind=kind, state=state):
+                ok, spoken, actual = format_read_response(action, kind, state, json.dumps(attrs))
+                self.assertTrue(ok)
+                self.assertEqual(actual, code)
+                self.assertIn(snippet, spoken)
+
+    def test_malformed_measurements_refused(self):
+        for state, attrs, code in (
+                ("unknown", '{}', "STATE_UNKNOWN"), ("unavailable", '{}', "STATE_UNAVAILABLE"),
+                ("NaN", '{"unit_of_measurement":"°C"}', "STATE_INVALID"),
+                ("12.5", '{"unit_of_measurement":"W"}', "UNIT_INVALID"),
+                ("12.5", '{"device_class":"power","unit_of_measurement":"°C"}', "DEVICE_CLASS_MISMATCH"),
+                ("12.5", '[]', "INVALID_ATTRIBUTES")):
+            with self.subTest(state=state, code=code):
+                self.assertEqual(format_read_response("read_temperature", "temperature", state, attrs)[::2],
+                                 (False, code))
+
+    def test_numeric_query_through_runner_executor(self):
+        fixture = B3Tests()
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        del fixture.executor._execute_read
+        cli = fixture.executor._state_cli = Mock()
+        cli.wait_for_service.return_value = True
+        future = cli.call_async.return_value
+        future.done.return_value = True
+        response = GetEntityState.Response()
+        response.success = True
+        response.entity_state = EntityState(entity_id="sensor.temp", domain="sensor",
+            state="21.5", attributes='{"device_class":"temperature","unit_of_measurement":"°C"}')
+        future.result.return_value = response
+        # The existing YAML and runner drive the actual parser and executor
+        # through fake ROS service replies, no HA network.
+        case = {"text": "Quelle est la température pièce alpha", "expected": {
+            "intent_type": "query", "action": "read_temperature", "device_class": "sensor",
+            "entity_id": "sensor.temp"}}
+        parsed = fixture.parse(case["text"])
+        from qbo_home_interfaces.srv import ExecuteHomeIntent
+        reply = fixture.node._handle_execute(ExecuteHomeIntent.Request(intent=parsed.intent, dry_run=False),
+                                              ExecuteHomeIntent.Response())
+        result, _, output = self.execute_cases(self.write([case]), live=True, parse=parsed, read=reply)
+        self.assertEqual(result, (1, 1, 1, True), output)
+        self.assertIn("21,5 °C", reply.result.spoken_response)
+        cli.call_async.assert_called_once()
+
+    def test_legacy_question_variants(self):
+        fixture = B3Tests()
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        for wording in ("Quelle température fait-il dans la pièce alpha ?",
+                        "Combien fait-il pièce alpha ?", "Quelle est la thermomètre ?"):
+            with self.subTest(wording=wording):
+                fixture.resolved(wording, "read_temperature", "sensor.temp")
+        fixture.resolved("Est-ce que la pièce alpha est allumée ?", "read_state", "light.example_a")
 
     def test_runner_cli_default_never_creates_execute_client(self):
         self.write([self.case()])

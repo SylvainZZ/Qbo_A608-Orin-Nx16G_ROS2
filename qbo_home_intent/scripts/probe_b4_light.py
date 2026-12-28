@@ -161,11 +161,12 @@ class B4Tests(unittest.TestCase):
         self.verify(response, False, "INTERNAL_ERROR")
         self.assertNotIn("PRIVATE_PAYLOAD", response.result.spoken_response)
 
-    def test_other_read_deferred(self):
+    def test_other_read_missing_unit_refused(self):
+        self.set_state("22.5", entity="sensor.exemple", domain="sensor")
         ok, _, code = self.executor.execute("read_temperature", "sensor.exemple", "temperature", {})
         self.assertFalse(ok)
-        self.assertEqual(code, "READ_NOT_QUALIFIED")
-        self.cli.call_async.assert_not_called()
+        self.assertEqual(code, "UNIT_INVALID")
+        self.cli.call_async.assert_called_once()
 
     def test_dry_run_local(self):
         response = self.fixture.execute(self.fixture.parse("etat lampe").intent, dry_run=True)

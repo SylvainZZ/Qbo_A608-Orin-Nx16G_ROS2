@@ -12,7 +12,7 @@ from qbo_home_interfaces.msg import HomeIntent, HomeParameter, HomeTarget, Inten
 from qbo_home_interfaces.srv import ExecuteHomeIntent, ParseHomeCommand, ResolveHomeIntent
 
 from .dialogue_context import DialogueContextManager
-from .executor import HomeExecutor, LIGHT_SUCCESS_CODES, READ_FAILURE_CODES
+from .executor import HomeExecutor, READ_SUCCESS_CODES, READ_FAILURE_CODES
 from .normalizer import normalize
 from .resolver import HomeResolver
 from .response_builder import ResponseBuilder
@@ -192,10 +192,12 @@ class HomeIntentNode(Node):
         elif intent.status == HomeIntent.STATUS_RESOLVED and intent.confirmation_required:
             result.status = IntentResult.STATUS_NEEDS_CONFIRMATION
             result.error_code = "NEEDS_CONFIRMATION"
-            warning = ""
-            if session_id:
-                session = self._context.get_or_create(session_id)
-                warning = (session.pending_action or {}).get("warning", "")
+            # Recompute the validated warning even for stateless parse/execute.
+            # Do not depend on a pending session from an earlier utterance.
+            _, warning = self._validator.get_risk(
+                intent.target.entity_id, intent.target.entity_id.partition(".")[0],
+                intent.action, parameter_dict(intent.parameters) or {},
+            )
             result.spoken_response = self._response.build_confirmation_request(warning)
         elif intent.status == HomeIntent.STATUS_RESOLVED:
             result.spoken_response = "Intention identifiée, non exécutée."
@@ -363,5 +365,5 @@ class HomeIntentNode(Node):
         # No device was modified during B1, including a successful simulation.
         # Avoid echoing raw HA responses and private entity/parameter data.
         result.technical_message = ("SIMULATED" if success and dry_run else
-                                    _technical if success and isinstance(_technical, str) and _technical in LIGHT_SUCCESS_CODES else "")
+                                    _technical if success and isinstance(_technical, str) and _technical in READ_SUCCESS_CODES else "")
         return result
