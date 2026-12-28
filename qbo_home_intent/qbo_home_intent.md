@@ -282,6 +282,11 @@ actuelles avec les méthodes de production, sans instancier un nœud ROS,
 un exécuteur ou un client HA. Il fournit un rapport anonyme détaillant
 les écarts de parsing, les critères et nombres de candidats, et les
 indices d'archives inactives. Aucun état HA réel ni fichier n'est modifié.
+Le mode `--reference-plan` (B4.4A) prépare les compléments d'inventaire
+des scénarios non résolus à partir du dernier export HA privé (< 24 h).
+Il distingue les ID exacts des choix à valider localement, sans aucun
+appel HA ni modification de fichier. `--local-details` affiche les
+repères et les valeurs privées pour la sélection sur Qbo uniquement.
 Le mode vocal historique `--live` est désactivé durant la qualification.
 `--read-only` teste toute la chaîne en une passe : les questions positives
 des YAML existants sont lues si l'entité attendue (ou zone et classe) est

@@ -494,6 +494,127 @@ class RunnerTests(unittest.TestCase):
         self.assertIn("INCOMPLETE: analyzed=0/1", lines[-1])
         self.assertNotIn("private message", " ".join(lines))
 
+    def _plan_fixture(self, extra_rows=(), stamp=None):
+        from datetime import datetime, timezone
+        from probe_b3_alias_inventory import example_snapshot
+        from qbo_home_intent.reference_plan import ReferencePlan
+        fixture, _ = self._diagnostic_fixture()
+        rows = [
+            {"entity_id": "sensor.temp", "friendly_name": "Mesure fictive",
+             "state": "20", "attributes": {"device_class": "temperature", "unit_of_measurement": "°C"}},
+            {"entity_id": "sensor.new_temp", "friendly_name": "Nouveau fictif",
+             "state": "19", "attributes": {"device_class": "temperature", "unit_of_measurement": "°C"}},
+            {"entity_id": "sensor.wrong_class", "friendly_name": "Autre mesure",
+             "state": "20", "attributes": {"device_class": "power", "unit_of_measurement": "W"}},
+            {"entity_id": "sensor.archived_demo", "friendly_name": "Archive fictive",
+             "state": "19", "attributes": {"device_class": "temperature", "unit_of_measurement": "°C"}},
+            {"entity_id": "light.example_a", "friendly_name": "Spot fictif",
+             "state": "on", "attributes": {}},
+        ] + list(extra_rows)
+        path = fixture.root / "snapshot.json"
+        path.write_text(example_snapshot(rows, stamp or datetime.now(timezone.utc).isoformat()), encoding="utf-8")
+        fixture.paths["knowledge/ha_entities.json"] = path
+        return fixture, ReferencePlan(fixture.paths.__getitem__, fixture.root)
+
+    def test_reference_plan_exact_and_generic_separate_and_anonymous(self):
+        fixture, plan = self._plan_fixture()
+        expected = runner._normalize_expected({"intent_type": "query", "entity_id": "sensor.temp"})
+        generic = runner._normalize_expected({"intent_type": "query", "action": "read_temperature",
+                                               "device_class": "sensor", "area": "alpha"})
+        cases = [("Quelle température pièce alpha", expected, None),
+                 ("Quelle température pièce alpha", generic, None),
+                 ("Quelle température pièce alpha", generic, None)]
+        before = {p: p.read_bytes() for p in fixture.paths.values()}
+        files = set(fixture.root.rglob("*"))
+        lines = []
+        self.assertTrue(plan.run([cases], emit=lines.append))
+        shared = "\n".join(lines)
+        self.assertIn("target=EXACT review=1 scanned=1", shared)
+        self.assertIn("cases=S01/T002,S01/T003 class=temperature", shared)
+        self.assertIn("target=OPERATOR_CHOICE review=2", shared)
+        self.assertIn("ARCHIVED=1", shared)
+        self.assertIn("SNAPSHOT_CLASS_OR_UNIT_REVIEW=1", shared)
+        self.assertIn("targeted=3 groups=2 deferred_gaps=0", shared)
+        self.assertNotIn("sensor.temp", shared)
+        self.assertNotIn("alpha", shared)
+        self.assertNotIn("Mesure fictive", shared)
+        self.assertEqual(set(fixture.root.rglob("*")), files)
+        self.assertTrue(all(p.read_bytes() == raw for p, raw in before.items()))
+        local = []
+        self.assertTrue(plan.run([cases], local_details=True, emit=local.append))
+        self.assertIn("sensor.temp", " ".join(local))
+        self.assertIn("sensor.new_temp", " ".join(local))
+        self.assertIn("LOCAL G01/C001", " ".join(local))
+        self.assertEqual(lines[-1], local[-1])
+        self.assertNotIn("sensor.archived_demo", " ".join(local))
+
+    def test_reference_plan_refuses_zone_conflict(self):
+        _, plan = self._plan_fixture()
+        cases = [("allume spot pièce bêta", runner._normalize_expected({
+            "intent_type": "control", "action": "turn_on", "area": "beta",
+            "device_class": "light", "entity_id": "light.example_a"}), None)]
+        lines = []
+        self.assertTrue(plan.run([cases], emit=lines.append))
+        self.assertIn("target=EXACT review=0", " ".join(lines))
+        self.assertIn("ZONE_CONFLICT=1", " ".join(lines))
+
+    def test_reference_plan_does_not_change_grammar_or_sensitive_switch(self):
+        _, plan = self._plan_fixture()
+        cases = [("ouvre interrupteur", runner._normalize_expected({
+            "intent_type": "control", "action": "turn_on", "entity_id": "switch.example",
+            "confirmation_required": True}), None),
+            ("allume lampe", runner._normalize_expected({
+                "intent_type": "control", "status": "resolved", "device_class": "light"}), None),
+            ("quel état ancien capteur fictif", runner._normalize_expected({
+                "intent_type": "query", "entity_id": "sensor.archived_demo"}), None)]
+        lines = []
+        self.assertTrue(plan.run([cases], emit=lines.append))
+        self.assertIn("targeted=0 groups=0 deferred_gaps=3", lines[-2])
+
+    def test_reference_plan_excludes_sensitive_cover_and_confirmation(self):
+        _, plan = self._plan_fixture(extra_rows=[
+            {"entity_id": "cover.gate_demo", "state": "closed", "attributes": {"device_class": "gate"}},
+            {"entity_id": "cover.unverified_demo", "friendly_name": "Volet fictif",
+             "state": "closed", "attributes": {}},
+        ])
+        for target, code in (("cover.gate_demo", "SENSITIVE_COVER"),
+                             ("cover.unverified_demo", "COVER_TYPE_REVIEW")):
+            row = plan.snapshot.entities[target]
+            self.assertEqual(plan._candidate(target, row, "cover", "beta", "close", {}), code)
+        row = plan.snapshot.entities["cover.unverified_demo"]
+        self.assertEqual(plan._candidate("cover.unverified_demo", row, "cover", "beta",
+                                         "set_position", {"position": "90"}), "CONFIRMATION_REVIEW")
+
+    def test_reference_plan_rejects_stale_snapshot_before_parsing(self):
+        _, plan = self._plan_fixture(stamp="2000-01-01T00:00:00+00:00")
+        lines = []
+        with patch.object(plan.diag, "evaluate") as evaluate:
+            self.assertFalse(plan.run([[]], emit=lines.append))
+            evaluate.assert_not_called()
+        self.assertIn("SNAPSHOT_NOT_RECENT", lines[-1])
+
+    def test_reference_plan_cli_never_initializes_ros(self):
+        self.write([self.case(False)])
+        with patch("qbo_home_intent.reference_plan.ReferencePlan") as plan, \
+                patch.object(runner.rclpy, "init", create=True) as init, \
+                patch.object(runner, "Node") as node, redirect_stdout(StringIO()):
+            plan.return_value.run.return_value = True
+            with self.assertRaises(SystemExit) as exc:
+                runner.main(["--reference-plan", str(self.path)])
+        self.assertEqual(exc.exception.code, 0)
+        init.assert_not_called()
+        node.assert_not_called()
+        plan.return_value.run.assert_called_once()
+
+    def test_reference_plan_cannot_combine_execution_modes(self):
+        for other in ("--read-only", "--diagnose", "--live", "--ros-args"):
+            with self.subTest(other=other), redirect_stderr(StringIO()), \
+                    patch.object(runner.rclpy, "init", create=True) as init:
+                with self.assertRaises(SystemExit) as exc:
+                    runner.main(["--reference-plan", other])
+                self.assertEqual(exc.exception.code, 2)
+                init.assert_not_called()
+
     def test_bounded_call_cancels(self):
         cli = Mock()
         future = cli.call_async.return_value

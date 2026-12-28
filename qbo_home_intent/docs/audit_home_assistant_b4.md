@@ -347,3 +347,78 @@ erronée, archive, intersection du domaine, absence d'exécuteur, mode
 incompatible et audit incomplet), B1 28/28, B3 56/56, B4 LIGHT 20/20 et
 11 tests de ressources. Les 29 cas privés attendent leur diagnostic
 sur le robot.
+
+## B4.4A — Préparer les compléments du référentiel privé
+
+Retour Qbo de B4.3 (3e1ca66) : 29/29 scénarios diagnostiqués, 8
+conformes et 21 écarts. Parmi eux, six écarts primaires concernent le
+référentiel (S02/T003, T005, T006 et S03/T001, T003, T004). Les
+autres concernent des attentes historiques, les alias archivés, la
+grammaire, la clarification et la distinction commande/retour d'état.
+Ils sont différés : aucune modification des attentes ni de la politique
+de sécurité dans cette étape.
+
+L'option `--reference-plan` du runner existant opère exclusivement en
+local, à partir des mêmes suites et de
+`~/qbo_private/home_intent/knowledge/ha_entities.json`. Elle exige le
+précontrôle privé 9/9 et un export horodaté de moins de 24 h. Le lecteur
+JSON strict des outils B3 est désormais partagé ; la couverture de
+l'export ne peut pas être garantie et aucun état actuel n'est déduit.
+
+```bash
+cd ~/qbo_ws/src
+source ~/qbo_ws/install/setup.bash
+PYTHONPATH="$PWD/qbo_home_intent:$PYTHONPATH" python3 -B -m qbo_home_intent.runner_tests --reference-plan
+```
+
+Pas de compilation nécessaire avec les interfaces ROS déjà installées ;
+pas de nœud ROS, de connexion HA, de service d'exécution ou d'écriture
+de fichier. Si l'export est ancien, le renouveler une seule fois
+avec l'outil d'inventaire existant, en lecture seule, lorsque le bridge
+est disponible. Ne pas partager les états bruts.
+
+- Seuls les échecs de résolution de cas positifs avec une action
+  reconnue et compatible sont examinés pour les classes light, cover,
+  temperature et climate. Les cas sensibles, confirmations attendues,
+  divergences d'action, alias archivés, cibles en conflit et grammaire
+  sont traités séparément. Un ID attendu ou directement reconnu ne peut
+  pas être remplacé par un autre.
+- Les groupes Gxx rassemblent uniquement des scénarios aux mêmes
+  critères et résultats de candidature. EXACT signifie qu'un ID précis
+  est déjà connu ; OPERATOR_CHOICE signifie que l'opérateur doit choisir
+  lui-même. Aucune correspondance par ressemblance de nom, aucun
+  import de masse. La zone connue du YAML n'est pas une preuve de
+  localisation physique.
+- ZONE_ASSIGN_REVIEW : objet existant sans zone ; ADD_OBJECT_REVIEW :
+  objet absent du référentiel mais présent dans l'export avec les
+  métadonnées compatibles. CHOOSE_ZONE : aucune zone explicite.
+  COVER_TYPE_REVIEW : type du volet non vérifié, confirmation
+  manuelle indispensable. Un cover HA de type garage, gate ou door
+  est exclu. Une règle de confirmation active exclut la candidature de
+  cette étape. L'état enregistré doit être exploitable ; une
+  température exige une classe et une unité déclarées compatibles.
+  Les conflits de zone/classification et absences d'export sont
+  dénombrés, jamais corrigés automatiquement.
+- Le rapport par défaut reste partageable (cas, groupes, classes,
+  décomptes, codes et REVIEW_ID). Pour identifier les candidats sur Qbo
+  seulement, la même commande accepte `--local-details` : les lignes
+  LOCAL contiennent ID, label et zone privés, plus un repère Gxx/Cxxx.
+  Ne partager que le rapport anonymisé et éventuellement ces repères
+  de sélection, sans les lignes LOCAL. REVIEW_ID identifie les groupes
+  et la correspondance des repères de ce plan ; ce n'est pas un jeton
+  d'application ou d'autorisation.
+- COMPLETE signifie que l'analyse du plan est terminée, pas que les
+  29 tests sont qualifiés ni qu'une entité est réellement disponible.
+  Aucune modification du référentiel à ce stade. Une application
+  ultérieure devra être explicitement validée, vérifier de nouveau
+  les choix exacts et les données de départ, sauvegarder les originaux
+  et préserver le contrôle 9/9. Ne pas modifier les alias ou ajouter
+  des droits d'action pour obtenir un score artificiel.
+
+Tests locaux fictifs : B4 RUNNER 48/48 (7 nouveaux cas dont plan
+anonymisé/local, regroupement, zones contradictoires, archive,
+couverture sensible, confirmation et export périmé, absence de ROS) ;
+B1 28/28, B3 56/56, B4 LIGHT 20/20, inventaire B3 14/14,
+réconciliation B3 13/13, ressources 11/11. L'analyse des références
+réelles reste à réaliser sur Qbo. AIML V2, qbo_social, bringup et les
+protections d'exécution n'ont pas été modifiés.
