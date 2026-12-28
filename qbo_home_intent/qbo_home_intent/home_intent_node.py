@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import uuid
 
 import rclpy
@@ -18,6 +19,9 @@ from .resolver import HomeResolver
 from .response_builder import ResponseBuilder
 from .slot_extractor import SlotExtractor
 from .validator import IntentValidator
+from .opening_bindings import validate_opening_links
+from .reference import load_areas
+from .private_data import private_resource
 from .execution_policy import (
     CONTROL_ACTIONS, CONTROL_DOMAINS, PARAM_UNITS, family_matches, fingerprint, parameter_dict,
     validate_parameters, validate_target,
@@ -46,7 +50,9 @@ class HomeIntentNode(Node):
         self._resolver = HomeResolver()
         self._extractor = SlotExtractor(objects=self._resolver.objects)
         self._validator = IntentValidator()
-        self._executor = HomeExecutor(self)
+        validate_opening_links(self._resolver.opening_bindings,
+                               load_areas(private_resource("config/areas.yaml")), self._validator)
+        self._executor = HomeExecutor(self, opening_bindings=self._resolver.opening_bindings)
         self._response = ResponseBuilder()
         self._context = DialogueContextManager()
 
@@ -188,7 +194,11 @@ class HomeIntentNode(Node):
         elif intent.status == HomeIntent.STATUS_REJECTED:
             result.status = IntentResult.STATUS_FAILED
             result.error_code = "REJECTED"
-            result.spoken_response = self._response.build_error_response("REJECTED")
+            code = intent.reason_code if intent.reason_code in {
+                "OPENING_COMMAND_UNVERIFIED", "OPENING_STEP_BY_STEP", "OPENING_FEEDBACK_NOT_QUALIFIED",
+                "OPENING_FEEDBACK_READ_ONLY", "OPENING_CONFIRMATION_REQUIRED",
+            } else "REJECTED"
+            result.spoken_response = self._response.build_error_response(code)
         elif intent.status == HomeIntent.STATUS_RESOLVED and intent.confirmation_required:
             result.status = IntentResult.STATUS_NEEDS_CONFIRMATION
             result.error_code = "NEEDS_CONFIRMATION"
@@ -236,6 +246,49 @@ class HomeIntentNode(Node):
             intent.status = HomeIntent.STATUS_REJECTED
             intent.reason_code = "INVALID_PARAMETERS"
             return intent
+        # A reviewed functional relationship is scoped to these exact
+        # physical endpoints, never to the switch or binary_sensor domain.
+        bindings = getattr(self._resolver, "opening_bindings", ())
+        supplied_id = intent.target.entity_id
+        binding = next((b for b in bindings if supplied_id and supplied_id in
+                        (b.command_entity_id, b.feedback_entity_id)), None)
+        mapped_open = False
+        if binding:
+            if intent.target.area and intent.target.area != binding.area:
+                intent.status = HomeIntent.STATUS_NEEDS_CLARIFICATION
+                intent.reason_code = "TARGET_NOT_FOUND_OR_CONFLICT"
+                intent.missing_slot = "area"
+                return intent
+            from_command = supplied_id == binding.command_entity_id
+            kind = "switch" if from_command else "binary_sensor"
+            if intent.target.device_class not in ("", kind):
+                intent.status = HomeIntent.STATUS_REJECTED
+                intent.reason_code = "CAPABILITY_REJECTED"
+                return intent
+            if intent.intent_type == HomeIntent.INTENT_QUERY:
+                explicit_command_id = from_command and re.search(
+                    r"(?<!\w)" + re.escape(supplied_id) + r"(?!\w)", normalize(intent.raw_text))
+                if (intent.action != "read_state" or explicit_command_id
+                        or not binding.feedback_entity_id or not binding.feedback_states):
+                    intent.status = HomeIntent.STATUS_REJECTED
+                    intent.reason_code = "OPENING_FEEDBACK_NOT_QUALIFIED"
+                    return intent
+                intent.target.entity_id = binding.feedback_entity_id
+                intent.target.device_class = "binary_sensor"
+            elif not from_command:
+                intent.status = HomeIntent.STATUS_REJECTED
+                intent.reason_code = "OPENING_FEEDBACK_READ_ONLY"
+                return intent
+            elif intent.action != "open" or binding.command_mode != "dedicated_open":
+                # In particular a toggle / step pulse is not an open command.
+                intent.status = HomeIntent.STATUS_REJECTED
+                intent.reason_code = ("OPENING_STEP_BY_STEP" if binding.command_mode == "step_by_step"
+                                      else "OPENING_COMMAND_UNVERIFIED")
+                return intent
+            else:
+                intent.action = "turn_on"
+                intent.target.device_class = "switch"
+                mapped_open = True
         # Infer device_class from action when the user doesn't specify an object type
         if not intent.target.device_class and intent.action and not intent.target.entity_id:
             intent.target.device_class = _ACTION_DEFAULT_CLASS.get(intent.action, "")
@@ -247,7 +300,9 @@ class HomeIntentNode(Node):
             return intent
 
         candidates = self._resolver.resolve(
-            area=intent.target.area,
+            # For an exact bound endpoint, the functional area was checked
+            # above; the HA entity itself may be unassigned in the inventory.
+            area="" if binding else intent.target.area,
             device_class=intent.target.device_class,
             name=intent.target.name,
             entity_id=intent.target.entity_id,
@@ -278,8 +333,23 @@ class HomeIntentNode(Node):
             return intent
 
         obj = candidates[0]
-        intent.target.entity_id = obj.get("entity_id", "")
-        intent.target.area = obj.get("area", "")
+        endpoint = obj.get("entity_id", "")
+        # Generic resolution must not accidentally pick an opening actuator
+        # or unqualified feedback when no explicit binding was selected.
+        resolved_binding = next((b for b in bindings if endpoint in
+                                 (b.command_entity_id, b.feedback_entity_id)), None)
+        if resolved_binding and not binding:
+            if endpoint == resolved_binding.command_entity_id or intent.intent_type == HomeIntent.INTENT_CONTROL:
+                intent.status = HomeIntent.STATUS_REJECTED
+                intent.reason_code = ("OPENING_COMMAND_UNVERIFIED" if intent.intent_type == HomeIntent.INTENT_CONTROL
+                                      else "OPENING_FEEDBACK_NOT_QUALIFIED")
+                return intent
+            if not resolved_binding.feedback_states:
+                intent.status = HomeIntent.STATUS_REJECTED
+                intent.reason_code = "OPENING_FEEDBACK_NOT_QUALIFIED"
+                return intent
+        intent.target.entity_id = endpoint
+        intent.target.area = binding.area if binding else obj.get("area", "")
         intent.target.name = obj.get("label", intent.target.name)
         intent.target.device_class = obj.get("device_class", intent.target.device_class)
         intent.target.aliases = obj.get("aliases", [])
@@ -305,6 +375,10 @@ class HomeIntentNode(Node):
             intent.action,
             params_dict,
         )
+        if mapped_open and (not self._validator.confirmation_required(risk) or not warning.strip()):
+            intent.status = HomeIntent.STATUS_REJECTED
+            intent.reason_code = "OPENING_CONFIRMATION_REQUIRED"
+            return intent
         intent.risk_level = risk
         intent.confirmation_required = self._validator.confirmation_required(risk)
         intent.status = HomeIntent.STATUS_RESOLVED
@@ -348,6 +422,14 @@ class HomeIntentNode(Node):
         if self._validator.confirmation_required(risk):
             intent.confirmation_required = True
             return self._build_status_result(intent, session_id)
+        for binding in getattr(self._resolver, "opening_bindings", ()):
+            if intent.target.entity_id == binding.command_entity_id:
+                # Any qualified command already returned for confirmation
+                # above; never let a bound actuator be read as position.
+                return self._refusal(intent, "READ_ONLY" if intent.action in CONTROL_ACTIONS else
+                                     "OPENING_FEEDBACK_NOT_QUALIFIED")
+            if intent.target.entity_id == binding.feedback_entity_id and not binding.feedback_states:
+                return self._refusal(intent, "OPENING_FEEDBACK_NOT_QUALIFIED")
         if intent.action in CONTROL_ACTIONS and not dry_run:
             return self._refusal(intent, "READ_ONLY")
 

@@ -1264,6 +1264,200 @@ class RunnerTests(unittest.TestCase):
         # No group control or live write is enabled by the new grammar.
         fixture.refused("Ferme tous les volets pièce alpha", "COMPOUND_OR_CONDITIONAL")
 
+    def _opening_fixture(self, mode="step_by_step", use_binding=True, feedback=True, mapped=True):
+        from qbo_home_intent.resolver import HomeResolver
+        from qbo_home_intent.validator import IntentValidator
+        fixture = self._grammar_fixture()
+        objects = fixture.paths["knowledge/home_objects.yaml"]
+        data = yaml.safe_load(objects.read_text())
+        data["objects"].extend([
+            {"entity_id": "binary_sensor.closed_example", "device_class": "binary_sensor",
+             "label": "Contact fictif", "area": ""},
+            {"entity_id": "switch.other_example", "device_class": "switch",
+             "label": "Relais fictif B", "area": ""},
+        ])
+        if use_binding:
+            data["opening_bindings"] = [{
+                "command_entity_id": "switch.example", "area": "alpha", "command_mode": mode,
+                **({"feedback_entity_id": "binary_sensor.closed_example",
+                    "feedback_device_class": "opening",
+                    "feedback_states": {"on": "not_closed", "off": "closed"} if mapped else {}}
+                   if feedback else {}),
+            }]
+        objects.write_text(yaml.safe_dump(data))
+        aliases = fixture.paths["config/aliases.yaml"]
+        data = yaml.safe_load(aliases.read_text())
+        data["devices"]["opening_a"] = {"entity_id": "switch.example", "aliases": ["ouvrant fictif"]}
+        data["devices"]["opening_b"] = {"entity_id": "switch.other_example", "aliases": ["autre ouvrant"]}
+        data["sensors"]["contact"] = {"entity_id": "binary_sensor.closed_example", "aliases": ["contact fictif"]}
+        aliases.write_text(yaml.safe_dump(data))
+        safety = fixture.paths["config/safety.yaml"]
+        data = yaml.safe_load(safety.read_text())
+        for entity in ("switch.example", "switch.other_example"):
+            data["rules"].append({"entity_id": entity, "action": "turn_on", "risk_level": 2,
+                                  "warning": "Confirmer l'opération fictive ?"})
+        safety.write_text(yaml.safe_dump(data))
+        fixture.node._resolver = HomeResolver(objects, fixture.paths["knowledge/virtual_objects.yaml"])
+        fixture.node._validator = IntentValidator(fixture.paths["config/capabilities.yaml"], safety)
+        fixture.node._extractor = SlotExtractor(fixture.paths["config/actions.yaml"],
+            fixture.paths["config/areas.yaml"], aliases, objects=fixture.node._resolver.objects)
+        fixture.executor._opening_commands = {b.command_entity_id for b in fixture.node._resolver.opening_bindings}
+        fixture.executor._opening_feedback = {b.feedback_entity_id: b for b in fixture.node._resolver.opening_bindings
+                                                if b.feedback_entity_id}
+        return fixture
+
+    def test_opening_routes_alias_to_exact_feedback_and_rejects_step_pulse(self):
+        fixture = self._opening_fixture()
+        intent = fixture.resolved("Quel est l'état de l'ouvrant fictif", "read_state",
+                                  "binary_sensor.closed_example")
+        self.assertEqual(intent.target.device_class, "binary_sensor")
+        self.assertEqual(intent.target.area, "alpha")
+        fixture.resolved("Quel est l'état contact fictif", "read_state", "binary_sensor.closed_example")
+        fixture.refused("Ouvre ouvrant fictif", "OPENING_STEP_BY_STEP")
+        fixture.refused("Ferme ouvrant fictif", "OPENING_STEP_BY_STEP")
+        fixture.refused("Active ouvrant fictif", "OPENING_STEP_BY_STEP")
+        fixture.refused("Ouvre contact fictif", "OPENING_FEEDBACK_READ_ONLY")
+        fixture.refused("Quel est l'état switch.example", "OPENING_FEEDBACK_NOT_QUALIFIED")
+        fixture.refused("Quel est l'état ouvrant fictif pièce bêta", "TARGET_NOT_FOUND_OR_CONFLICT")
+
+    def test_opening_contact_reads_one_exact_entity_without_inventing_open(self):
+        fixture = self._opening_fixture()
+        parsed = fixture.parse("Quel est l'état ouvrant fictif")
+        del fixture.executor._execute_read
+        fixture.executor.read_state = Mock(return_value=(True, "on", '{"device_class":"opening"}'))
+        from qbo_home_interfaces.srv import ExecuteHomeIntent
+        result = fixture.node._handle_execute(ExecuteHomeIntent.Request(intent=parsed.intent, dry_run=False),
+                                              ExecuteHomeIntent.Response())
+        self.assertTrue(result.success)
+        self.assertEqual(result.result.technical_message, "HA_OPENING_NOT_CLOSED")
+        self.assertIn("n'est pas en position fermée", result.result.spoken_response)
+        self.assertNotIn("est ouvert", result.result.spoken_response)
+        self.assertFalse(result.result.affected_entities)
+        fixture.executor.read_state.assert_called_once_with("binary_sensor.closed_example")
+        for state, attrs, expected in (
+                ("off", '{"device_class":"opening"}', "HA_OPENING_CLOSED"),
+                ("unknown", '{}', "STATE_UNKNOWN"), ("unavailable", '{}', "STATE_UNAVAILABLE"),
+                ("on", '{"device_class":"motion"}', "DEVICE_CLASS_MISMATCH"),
+                ("on", '[]', "INVALID_ATTRIBUTES"), ("invalid", '{}', "STATE_INVALID")):
+            with self.subTest(state=state, expected=expected):
+                fixture.executor.read_state.return_value = (True, state, attrs)
+                ok, _, code = fixture.executor.execute("read_state", "binary_sensor.closed_example",
+                                                        "binary_sensor", {})
+                self.assertEqual(code, expected)
+                self.assertEqual(ok, expected == "HA_OPENING_CLOSED")
+        fixture.executor.read_state.reset_mock()
+        self.assertFalse(fixture.executor.execute("read_state", "switch.example", "switch", {})[0])
+        self.assertFalse(fixture.executor.execute("turn_on", "switch.example", "switch", {}, dry_run=True)[0])
+        fixture.executor.read_state.assert_not_called()
+
+    def test_opening_missing_or_unqualified_feedback_never_reads_command(self):
+        for feedback, mapped in ((False, False), (True, False)):
+            with self.subTest(feedback=feedback):
+                fixture = self._opening_fixture(feedback=feedback, mapped=mapped)
+                fixture.refused("Quel est l'état ouvrant fictif", "OPENING_FEEDBACK_NOT_QUALIFIED")
+                if feedback:
+                    fixture.refused("Quel est l'état contact fictif", "OPENING_FEEDBACK_NOT_QUALIFIED")
+                fixture.refused("Ouvre ouvrant fictif", "OPENING_STEP_BY_STEP")
+
+    def test_opening_dedicated_hypothetical_command_still_requires_confirmation(self):
+        from qbo_home_interfaces.srv import ExecuteHomeIntent
+        fixture = self._opening_fixture(mode="dedicated_open")
+        result = fixture.parse("Ouvre ouvrant fictif pièce alpha", execute=True)
+        self.assertFalse(result.success)
+        self.assertEqual(result.intent.action, "turn_on")
+        self.assertTrue(result.intent.confirmation_required)
+        self.assertEqual(result.intent.target.entity_id, "switch.example")
+        self.assertEqual(result.result.status, IntentResult.STATUS_NEEDS_CONFIRMATION)
+        result.intent.confirmation_required = False
+        for dry_run in (True, False):
+            reply = fixture.node._handle_execute(ExecuteHomeIntent.Request(intent=result.intent, dry_run=dry_run),
+                                                 ExecuteHomeIntent.Response())
+            self.assertFalse(reply.success)
+            self.assertEqual(reply.result.status, IntentResult.STATUS_NEEDS_CONFIRMATION)
+        fixture.node._executor.execute.assert_not_called()
+        fixture.refused("Active ouvrant fictif", "OPENING_COMMAND_UNVERIFIED")
+        fixture.refused("Ferme ouvrant fictif", "OPENING_COMMAND_UNVERIFIED")
+
+    def test_opening_bindings_strict_cross_references_and_confirmation(self):
+        from qbo_home_intent.reference_check import check_references
+        fixture = self._opening_fixture(mode="dedicated_open")
+        self.assertTrue(all(v == "PASS" for v in check_references(fixture.paths.__getitem__).values()))
+        path = fixture.paths["knowledge/home_objects.yaml"]
+        original = path.read_text()
+        for change, code in (
+                ({"command_entity_id": "light.example_a"}, "OPENING_COMMAND_INVALID"),
+                ({"feedback_entity_id": "sensor.temp"}, "OPENING_FEEDBACK_INVALID"),
+                ({"feedback_states": {"on": "open", "off": "not_closed"}}, "OPENING_STATE_MAP_INVALID"),
+                ({"feedback_states": {"on": "closed", "off": "closed"}}, "OPENING_STATE_MAP_INVALID"),
+                ({"area": "beta"}, "OPENING_AREA_CONFLICT"),
+                ({"command_mode": "toggle_open"}, "OPENING_MODE_INVALID")):
+            with self.subTest(code=code):
+                data = yaml.safe_load(original)
+                data["opening_bindings"][0].update(change)
+                path.write_text(yaml.safe_dump(data))
+                self.assertIn(code, check_references(fixture.paths.__getitem__)["cross references"])
+        data = yaml.safe_load(original)
+        data["opening_bindings"].append(data["opening_bindings"][0].copy())
+        path.write_text(yaml.safe_dump(data))
+        self.assertIn("OPENING_ENDPOINT_DUPLICATE", check_references(fixture.paths.__getitem__)["cross references"])
+        path.write_text(original)
+        safety = fixture.paths["config/safety.yaml"]
+        data = yaml.safe_load(safety.read_text())
+        data["rules"] = [r for r in data["rules"] if r.get("entity_id") != "switch.example"]
+        safety.write_text(yaml.safe_dump(data))
+        self.assertIn("OPENING_CONFIRMATION_REQUIRED", check_references(fixture.paths.__getitem__)["cross references"])
+
+    def test_opening_review_uses_exact_existing_scenarios_without_guessing_feedback(self):
+        from qbo_home_intent.opening_review import OpeningReview
+        fixture = self._opening_fixture(use_binding=False)
+        cases = [[
+            ("Quel est l'état ouvrant fictif", runner._normalize_expected({
+                "intent_type": "query", "entity_id": "binary_sensor.closed_example"}), None),
+            ("Ouvre ouvrant fictif", runner._normalize_expected({
+                "intent_type": "control", "action": "turn_on", "entity_id": "switch.example",
+                "confirmation_required": True}), None),
+            ("Ouvre autre ouvrant pièce bêta", runner._normalize_expected({
+                "intent_type": "control", "action": "turn_on", "entity_id": "switch.other_example",
+                "confirmation_required": True}), None),
+            ("Quel est l'état autre ouvrant", runner._normalize_expected({
+                "intent_type": "query", "entity_id": "sensor.temp"}), None),
+        ]]
+        review = OpeningReview(fixture.paths.__getitem__, fixture.root)
+        before = {p: p.read_bytes() for p in fixture.root.rglob("*") if p.is_file()}
+        lines, local = [], []
+        with patch.object(runner.rclpy, "init", create=True) as init:
+            self.assertTrue(review.run(cases, emit=lines.append))
+            self.assertTrue(review.run(cases, local_details=True, emit=local.append))
+            init.assert_not_called()
+        report = " ".join(lines)
+        self.assertIn("groups=2 feedback_candidates=1", report)
+        self.assertIn("FEEDBACK_NOT_IDENTIFIED", report)
+        self.assertIn("state_mapping=NEEDS_OPERATOR", report)
+        self.assertNotIn("switch.example", report)
+        self.assertNotIn("binary_sensor.closed_example", report)
+        self.assertIn("LOCAL O01/F001", " ".join(local))
+        self.assertEqual(lines[-1], local[-1])
+        self.assertEqual(before, {p: p.read_bytes() for p in fixture.root.rglob("*") if p.is_file()})
+
+    def test_opening_review_runner_never_initializes_ros(self):
+        self.write([self.case(False)])
+        with patch("qbo_home_intent.opening_review.OpeningReview") as mocked, \
+                patch.object(runner.rclpy, "init", create=True) as init, redirect_stdout(StringIO()):
+            mocked.return_value.run.return_value = True
+            with self.assertRaises(SystemExit) as exc:
+                runner.main(["--opening-review", str(self.path)])
+        self.assertEqual(exc.exception.code, 0)
+        init.assert_not_called()
+        for args in (["--opening-review", "--read-only"], ["--opening-review", "--diagnose"],
+                     ["--opening-review", "--reference-plan"], ["--opening-review", "--alias-review"],
+                     ["--opening-review", "--snapshot", "fresh.json"], ["--opening-review", "--ros-args"]):
+            with self.subTest(args=args), redirect_stderr(StringIO()), \
+                    patch.object(runner.rclpy, "init", create=True) as init:
+                with self.assertRaises(SystemExit) as exc:
+                    runner.main(args)
+                self.assertEqual(exc.exception.code, 2)
+                init.assert_not_called()
+
     def test_bounded_call_cancels(self):
         cli = Mock()
         future = cli.call_async.return_value

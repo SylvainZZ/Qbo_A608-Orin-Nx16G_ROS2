@@ -37,6 +37,11 @@ class ResponseBuilder:
             "ACTION_NOT_SUPPORTED": "Cette action n'est pas supportée pour cet équipement.",
             "TIMEOUT": "Home Assistant n'a pas répondu à temps.",
             "REJECTED": "Je ne peux pas effectuer cette action.",
+            "OPENING_STEP_BY_STEP": "Cet équipement fonctionne par impulsions. Je ne peux pas garantir une ouverture ou une fermeture.",
+            "OPENING_COMMAND_UNVERIFIED": "Je ne connais pas une commande d'ouverture dédiée et vérifiée pour cet équipement.",
+            "OPENING_FEEDBACK_NOT_QUALIFIED": "Je ne dispose pas d'un retour de position qualifié pour cet équipement.",
+            "OPENING_FEEDBACK_READ_ONLY": "Ce capteur est uniquement un retour d'état.",
+            "OPENING_CONFIRMATION_REQUIRED": "Je ne peux pas traiter cette commande sans protection de confirmation.",
         }
         return messages.get(error_code, "Une erreur s'est produite.")
 
@@ -88,12 +93,19 @@ _STATES = {
         "fan_only": ("le mode est ventilation seule", "HA_CLIMATE_FAN_ONLY"),
     },
 }
+_OPENING_STATES = {
+    "closed": ("l'ouvrant est fermé", "HA_OPENING_CLOSED"),
+    "not_closed": ("l'ouvrant n'est pas en position fermée", "HA_OPENING_NOT_CLOSED"),
+    "open": ("l'ouvrant est ouvert", "HA_OPENING_OPEN"),
+    "not_open": ("l'ouvrant n'est pas en position ouverte", "HA_OPENING_NOT_OPEN"),
+}
 READ_CODES_BY_CLASS = {
     **{kind: frozenset(code for _, code in states.values()) for kind, states in _STATES.items()},
     **{kind: frozenset({spec[0]}) for kind, spec in _TYPED.items()},
     "sensor": frozenset({"HA_SENSOR_VALUE", *[spec[0] for spec in _TYPED.values()]}),
     "select": frozenset({"HA_SELECT_OPTION"}),
 }
+READ_CODES_BY_CLASS["binary_sensor"] |= frozenset(code for _, code in _OPENING_STATES.values())
 READ_SUCCESS_CODES = frozenset().union(*READ_CODES_BY_CLASS.values())
 LIGHT_SUCCESS_CODES = READ_CODES_BY_CLASS["light"]
 _NUMERIC = re.compile(r"[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d{1,2})?")
@@ -180,6 +192,22 @@ def format_read_response(action, kind, state, attributes_json):
             return _metadata_error("UNIT_INVALID")
     suffix = f" {unit}" if unit else ""
     return True, f"D'après Home Assistant, {label.lower()} est de {value}{suffix}.", code
+
+
+def format_opening_feedback(binding, state, attributes_json):
+    """Report only the physical proposition approved for this contact."""
+    if state not in ("on", "off"):
+        return _invalid(state, "binary_sensor")
+    attrs = _attributes(attributes_json)
+    if attrs is None:
+        return _metadata_error("INVALID_ATTRIBUTES")
+    if binding.feedback_device_class and attrs.get("device_class") != binding.feedback_device_class:
+        return _metadata_error("DEVICE_CLASS_MISMATCH")
+    meaning = binding.feedback_states.get(state)
+    if meaning not in _OPENING_STATES:
+        return False, "Je ne dispose pas d'un retour de position qualifié pour cet équipement.", "READ_NOT_QUALIFIED"
+    spoken, code = _OPENING_STATES[meaning]
+    return True, f"D'après Home Assistant, {spoken}.", code
 
 
 def light_state_response(state):

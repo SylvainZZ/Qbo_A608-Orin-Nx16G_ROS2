@@ -31,6 +31,8 @@ _REASON_CODES = frozenset({
     "VALUE_INVALID", "UNEXPECTED_VALUE", "UNRECOGNIZED_WORDS", "TARGET_MISSING",
     "INVALID_PARAMETERS", "TARGET_TYPE_MISSING", "TARGET_SCOPE_REQUIRED", "TARGET_NOT_FOUND_OR_CONFLICT",
     "CAPABILITY_REJECTED", "CAPABILITY_VALUE_REJECTED",
+    "OPENING_COMMAND_UNVERIFIED", "OPENING_STEP_BY_STEP", "OPENING_FEEDBACK_NOT_QUALIFIED",
+    "OPENING_FEEDBACK_READ_ONLY", "OPENING_CONFIRMATION_REQUIRED",
 })
 
 
@@ -344,6 +346,8 @@ def main(args=None):
                         help="B4.4A : plan local des références manquantes à partir de l'inventaire HA sauvegardé")
     parser.add_argument("--alias-review", action="store_true",
                         help="B4.4B : revue des questions historiques aux alias archivés")
+    parser.add_argument("--opening-review", action="store_true",
+                        help="B4.4D : revue locale des liens actionneur / retour d'état")
     parser.add_argument("--measure", action="append", metavar="CAS=GRANDEUR[,GRANDEUR]",
                         help="Grandeur explicitement choisie pour un cas archivé (répétable)")
     parser.add_argument("--snapshot", metavar="FICHIER.json",
@@ -359,6 +363,9 @@ def main(args=None):
         parser.error("--reference-plan est un audit local, sans autre mode ni argument ROS.")
     if parsed.alias_review and (parsed.diagnose or parsed.reference_plan or parsed.read_only or ros_args):
         parser.error("--alias-review est un audit local, sans autre mode ni argument ROS.")
+    if parsed.opening_review and (parsed.diagnose or parsed.reference_plan or parsed.alias_review
+                                  or parsed.read_only or ros_args or parsed.snapshot is not None):
+        parser.error("--opening-review est un audit local, sans autre mode, capture ni argument ROS.")
     if parsed.measure and not parsed.alias_review:
         parser.error("--measure nécessite --alias-review.")
     if parsed.snapshot is not None:
@@ -395,6 +402,14 @@ def main(args=None):
                 suites, local_details=parsed.local_details)
         except (Exception, KeyboardInterrupt):
             print("B4.4A STOP: PRIVATE_REFERENCES_OR_INTERNAL_ERROR; NO FILES WRITTEN")
+            raise SystemExit(1) from None
+        raise SystemExit(0 if complete else 1)
+    if parsed.opening_review:
+        from .opening_review import OpeningReview
+        try:
+            complete = OpeningReview().run(suites, local_details=parsed.local_details)
+        except (Exception, KeyboardInterrupt):
+            print("B4.4D STOP: PRIVATE_REFERENCES_OR_REVIEW_ERROR; NO FILES WRITTEN")
             raise SystemExit(1) from None
         raise SystemExit(0 if complete else 1)
     if parsed.alias_review:

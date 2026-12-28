@@ -141,6 +141,11 @@ Ne jamais écraser les ressources privées avec les exemples publics.
   sans en faire un alias implicite ; les alias explicites restent actifs.
   La section facultative `pending_read_groups` est un brouillon privé
   de futures lectures multi-sources, non utilisé par le moteur actuel.
+  La section facultative `opening_bindings` associe des actionneurs
+  et des capteurs de retour déjà référencés, avec sémantique métier
+  vérifiée (pas-à-pas, ouverture dédiée, sens physique du contact).
+  Elle ne crée aucune permission et ne déduit jamais une position
+  à partir de l'état du switch. Voir le guide B4.4D.
 - `virtual_objects.yaml` : liste `virtual_objects`, même principe
   pour les abstractions et associations.
 - `ha_entities.json` : export en lecture des entités HA, états,

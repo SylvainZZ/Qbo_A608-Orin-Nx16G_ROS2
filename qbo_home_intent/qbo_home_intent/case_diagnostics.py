@@ -20,7 +20,8 @@ from .execution_policy import CONTROL_ACTIONS, CONTROL_DOMAINS, DOMAIN_BY_CLASS,
 from .home_intent_node import HomeIntentNode
 from .normalizer import normalize
 from .private_data import private_resource, private_root
-from .reference import load_aliases
+from .reference import load_aliases, load_areas
+from .opening_bindings import validate_opening_links
 from .resolver import HomeResolver
 from .response_builder import ResponseBuilder
 from .slot_extractor import SlotExtractor
@@ -116,6 +117,10 @@ class _RecordingResolver:
     def objects(self):
         return self.base.objects
 
+    @property
+    def opening_bindings(self):
+        return self.base.opening_bindings
+
     def resolve(self, area="", device_class="", name="", entity_id="", allowed_domains=None):
         kwargs = dict(area=area, device_class=device_class, name=name,
                       entity_id=entity_id, allowed_domains=allowed_domains)
@@ -165,6 +170,7 @@ class _OfflineParser:
                                         resource("config/aliases.yaml"), objects=base.objects)
         self._validator = IntentValidator(resource("config/capabilities.yaml"),
                                           resource("config/safety.yaml"))
+        validate_opening_links(base.opening_bindings, load_areas(resource("config/areas.yaml")), self._validator)
         self._response = ResponseBuilder()
         self._context = DialogueContextManager()
         self.before = None

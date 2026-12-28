@@ -10,7 +10,7 @@ from rclpy.node import Node
 from qbo_ha_interfaces.srv import GetEntityState
 
 from .execution_policy import READ_ACTIONS, validate_target, validate_parameters
-from .response_builder import (format_read_response, light_state_response,
+from .response_builder import (format_read_response, format_opening_feedback, light_state_response,
                                LIGHT_SUCCESS_CODES, READ_SUCCESS_CODES)
 
 # Codes that may safely cross the ROS response boundary. Do not relay
@@ -42,8 +42,10 @@ class HomeExecutor:
     _TIMEOUT_S = 15.0
     _CONNECT_TIMEOUT_S = 2.0
 
-    def __init__(self, node: Node) -> None:
+    def __init__(self, node: Node, opening_bindings=()) -> None:
         self._node = node
+        self._opening_commands = {b.command_entity_id for b in opening_bindings}
+        self._opening_feedback = {b.feedback_entity_id: b for b in opening_bindings if b.feedback_entity_id}
         _cbg = ReentrantCallbackGroup()
         self._state_cli = node.create_client(GetEntityState, "/ha_bridge/get_entity_state", callback_group=_cbg)
 
@@ -59,6 +61,14 @@ class HomeExecutor:
         """Return (success, spoken_response, sanitized result code)."""
         if not validate_target(entity_id, device_class, action) or not validate_parameters(action, parameters):
             return False, "Je ne peux pas traiter cette demande.", "INVALID_REQUEST"
+        if entity_id in getattr(self, "_opening_commands", ()):
+            # Commands require the node's confirmation path; an actuator
+            # must never be treated as a physical feedback source here.
+            return read_failure("READ_NOT_QUALIFIED") if action in READ_ACTIONS else (
+                False, "Les commandes domotiques sont désactivées.", "READ_ONLY")
+        binding = getattr(self, "_opening_feedback", {}).get(entity_id)
+        if binding and (action != "read_state" or not binding.feedback_states):
+            return read_failure("READ_NOT_QUALIFIED")
         if dry_run:
             return True, "Simulation uniquement. Aucun équipement n'a été sollicité.", "SIMULATED"
         if action in READ_ACTIONS:
@@ -71,6 +81,9 @@ class HomeExecutor:
         ok, state, detail = self.read_state(entity_id)
         if not ok:
             return read_failure(detail)
+        binding = getattr(self, "_opening_feedback", {}).get(entity_id)
+        if binding:
+            return format_opening_feedback(binding, state, detail)
         return format_read_response(action, device_class, state, detail)
 
     def read_state(self, entity_id: str) -> tuple[bool, str, str]:

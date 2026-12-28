@@ -828,3 +828,111 @@ Critères : diagnostic COMPLETE 29/29 et HA_READS=0 ; les corrections
 doivent se voir dans les slots réellement produits. Tout changement
 de concordance avec une attente historique doit être expliqué avant
 la qualification de la chaîne. Aucun fichier privé modifié.
+
+## B4.4D — Distinction actionneur et retour de position
+
+La qualification B4.4C sur Qbo a diagnostiqué 29/29 scénarios,
+14 concordants et 15 écarts. Les trois corrections grammaticales
+sont observées. Un état attendu d'un binary_sensor est cependant
+résolu vers un switch, et deux demandes d'ouverture ciblent un switch
+au lieu d'un cover. Le domaine HA seul ne prouve pas une fonction
+physique. Le runner ne doit pas lire un ID différent de l'ID attendu.
+
+### Modèle métier local (aucune permission nouvelle)
+
+Une section facultative `opening_bindings` de
+`knowledge/home_objects.yaml` permet d'associer deux objets physiques
+déjà référencés, un actionneur switch et un retour binary_sensor.
+Exemple fictif, uniquement après confirmation par l'opérateur :
+
+```yaml
+opening_bindings:
+  - command_entity_id: switch.example_impulse
+    area: ""
+    command_mode: step_by_step
+    feedback_entity_id: binary_sensor.example_contact
+    feedback_states:
+      "on": not_closed
+      "off": closed
+    feedback_device_class: opening
+```
+
+Le choix des états dans cet exemple est fictif : aucune polarité
+ne peut être déduite d'un label, d'un domaine HA ou d'un seul état
+instantané. Les deux valeurs sont à confirmer physiquement.
+Un contact de butée fermée prouve « fermé » ou « non fermé », jamais
+« entièrement ouvert » par déduction. Un contact de butée ouverte
+prouve « ouvert » ou « non ouvert ». Une vraie information ouverte /
+fermée confirmée par l'installation peut utiliser les deux valeurs
+correspondantes. Un retour inconnu, indisponible ou incohérent ne
+donne pas une position. Si une classe HA a été consignée, une
+divergence de métadonnée est refusée.
+
+Les modes sont `unverified`, `step_by_step` et
+`dedicated_open`. Un pas-à-pas peut ouvrir, arrêter ou fermer ;
+il est **refusé** pour les demandes directionnelles et n'est pas
+remappé sur turn_on (OPENING_STEP_BY_STEP). Même un retour fermé
+ne prouve pas à lui seul qu'une impulsion quelconque garantira
+l'ouverture. Une ouverture dédiée, hypothétique et expressément
+qualifiée dans un autre équipement, peut seulement résoudre open
+vers turn_on si la politique et les capacités déjà déclarées
+exigent effectivement une confirmation et un avertissement.
+Aucun autre remappage, aucune commande exécutable. Les deux
+interverrouillages B1 restent en place, le bridge n'est pas modifié.
+
+Les liens sont uniques, les cibles réelles déjà présentes,
+les classes et la zone sont vérifiées dans le précontrôle B3.
+Un retour peut être non identifié (pas de feedback_entity_id)
+ou non qualifié (pas de feedback_states) ; la lecture de position
+est alors refusée sans lire le switch. La zone fonctionnelle
+peut être explicite alors que l'entité HA sous-jacente est
+non assignée, mais ne peut pas contredire une zone existante.
+
+Le résolveur n'utilise la relation qu'à partir d'un alias/cible
+concrète déjà résolue lexicalement. Une question d'état portant sur
+l'objet logique est orientée vers le retour physique qualifié. Un
+ID de switch explicitement demandé en lecture est refusé pour ces
+objets, plutôt que silencieusement interprété comme une position.
+Les alias restent dans leurs YAML privés existants. Une commande
+générique ne peut pas récupérer un actionneur lié par accident.
+Le client d'exécution actualise uniquement l'état du binary_sensor
+désigné et formule le sens approuvé, avec des codes HA_OPENING_*
+distincts. Le mode dry-run n'interroge aucun équipement. Aucun
+nouvel objet virtuel ni aucune permission de commande n'est créé.
+
+### Revue locale des relations
+
+```bash
+cd ~/qbo_ws/src
+source ~/qbo_ws/install/setup.bash
+PYTHONPATH="$PWD/qbo_home_intent:$PYTHONPATH" python3 -B \
+  -m qbo_home_intent.runner_tests --opening-review --local-details
+```
+
+La revue utilise uniquement les suites privées et le référentiel
+actif ; pas de capture HA à renouveler. Seules les demandes
+historiques d'ouverture vers un switch concret dont le test
+attend turn_on et une confirmation sont examinées ; un cas nominal
+de lecture du même switch dont le test attend un binary_sensor
+référencé constitue une proposition de lien à vérifier. L'absence
+de cas associé ne prouve pas l'absence de retour dans HA.
+Les repères Oxx/Fxxx et les décomptes sont partageables ;
+les lignes LOCAL restent sur le robot. Le mode de la commande,
+le rôle physique du capteur, la polarité et la zone restent des
+décisions de l'opérateur, pas des inférences du moteur. La revue
+ne modifie aucun fichier et ne lance pas ROS ni HA.
+
+Les tests historiques sont conservés sans changement. Une ancienne
+attente qui considère le pas-à-pas équivalent à une ouverture
+confirmable reste un écart légitime à revoir. La nouvelle logique
+est qualifiée hors ligne sur des équipements fictifs, sans accès
+au robot réel. Pour un équipement non encore lié, le moteur
+ancien reste inchangé : ne pas lancer la chaîne vocale ou essayer
+une commande réelle avant validation du référentiel.
+
+Qualification fictive : B4 RUNNER 85/85 (sept tests supplémentaires,
+dont retour unique, états fermé/non fermé, capteur absent, pas-à-pas,
+confirmation indépendante, schéma et revue sans ROS), B1 28/28,
+B3 56/56, B4 LIGHT 20/20 et 11 tests de ressources. La qualification
+des liaisons privées et des codes de lecture attendus reste à faire
+avec l'opérateur. Aucun changement de fichier privé.
