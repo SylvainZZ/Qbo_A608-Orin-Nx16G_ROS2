@@ -1152,6 +1152,118 @@ class RunnerTests(unittest.TestCase):
         self.assertFalse((root / ".b3_migration.lock").exists())
         self.assertNotIn("private failure", " ".join(lines))
 
+    def _grammar_fixture(self):
+        fixture = B3Tests()
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        return fixture
+
+    def test_control_property_inside_declared_phrase_is_not_sensor_target(self):
+        fixture = self._grammar_fixture()
+        extractor = fixture.node._extractor
+        extractor._device_map["luminosite"] = {("sensor.power", "")}
+        fixture.resolved("Règle la luminosité de la pièce alpha à 40 %",
+                         "set_brightness", "light.example_a", {"brightness_pct": ("40", "%")})
+        # The very same alias is still a valid independent read target.
+        fixture.resolved("Quel est l'état luminosité", "read_state", "sensor.power")
+        fixture.refused("Règle la luminosité wattmètre pièce alpha à 40 %")
+        fixture.refused("Règle la luminosité luminosité pièce alpha à 40 %")
+
+    def test_control_property_never_erases_other_meanings_or_infers_scope(self):
+        fixture = self._grammar_fixture()
+        extractor = fixture.node._extractor
+        extractor._device_map["luminosite"] = {("sensor.power", ""), ("light.example_b", "light")}
+        fixture.refused("Règle la luminosité de la pièce alpha à 40 %")
+        extractor._device_map["luminosite"] = {("sensor.power", "")}
+        fixture.refused("Règle la luminosité à 40 %", "TARGET_MISSING")
+        fixture.resolved("Règle la luminosité spot à 40 %", "set_brightness",
+                         "light.example_a", {"brightness_pct": ("40", "%")})
+
+    def test_split_position_uses_known_target_and_validated_parameter(self):
+        fixture = self._grammar_fixture()
+        fixture.resolved("Positionne le volet de la pièce alpha à 30 %",
+                         "set_position", "cover.example", {"position": ("30", "%")})
+        fixture.resolved("Positionne le volet de la pièce 2 à 30,5 pour cent",
+                         "set_position", "cover.example", {"position": ("30.5", "%")})
+        intent = fixture.resolved("Positionne le volet pièce alpha à 90 %",
+                                  "set_position", "cover.example", {"position": ("90", "%")})
+        self.assertTrue(intent.confirmation_required)
+
+    def test_split_position_refuses_wrong_scope_unit_or_compound(self):
+        fixture = self._grammar_fixture()
+        for text, reason in (
+                ("Positionne le volet pièce alpha à 30 degrés", "UNIT_MISMATCH"),
+                ("Positionne le volet pièce alpha à 101 %", "INVALID_PARAMETERS"),
+                ("Positionne doucement le volet pièce alpha à 30 %", "UNRECOGNIZED_WORDS"),
+                ("Positionne le volet pièce alpha à 30 % et 40 %", "VALUE_MISSING_OR_MULTIPLE"),
+                ("Positionne le volet pièce alpha à 30 % demain", "COMPOUND_OR_CONDITIONAL"),
+                ("Positionne le volet pièce alpha à 30 % ?", "QUERY_CONTROL_CONFLICT"),
+                ("Positionne la lampe pièce alpha à 30 %", "ACTION_UNKNOWN"),
+                ("Positionne pièce alpha à 30 %", "ACTION_UNKNOWN"),
+                ("Positionne volet pièce alpha à 30 % et ferme volet", None)):
+            with self.subTest(reason=reason, text=text):
+                fixture.refused(text, reason)
+
+    def test_split_variants_require_exact_declared_action(self):
+        fixture = self._grammar_fixture()
+        extractor = fixture.node._extractor
+        del extractor._action_map["positionne a"]
+        fixture.refused("Positionne le volet pièce alpha à 30 %", "ACTION_UNKNOWN")
+        del extractor._action_map["regle la temperature"]
+        fixture.refused("Règle thermostat pièce alpha à 21 degrés", "ACTION_UNKNOWN")
+
+    def test_split_temperature_intent_is_not_permission_or_implied_setpoint(self):
+        fixture = self._grammar_fixture()
+        fixture.resolved("Règle le thermostat pièce alpha à 21,5 degrés",
+                         "set_temperature", "climate.example", {"temperature": ("21.5", "°C")})
+        fixture.refused("Règle le thermostat pièce alpha à 21 %", "ACTION_UNKNOWN")
+        fixture.refused("Règle le thermostat pièce alpha à 21", "ACTION_UNKNOWN")
+        fixture.refused("Règle le thermostat pièce alpha à 31 degrés",
+                        "CAPABILITY_VALUE_REJECTED")
+        fixture.node._extractor._device_map["chauffage"] = {("", "climate")}
+        # One registered climate does not prove which climate the user means.
+        result = fixture.parse("Règle le chauffage à 21 degrés")
+        self.assertEqual(result.intent.intent_type, HomeIntent.INTENT_CONTROL)
+        self.assertEqual(result.intent.action, "set_temperature")
+        self.assertEqual(result.intent.reason_code, "TARGET_SCOPE_REQUIRED")
+        self.assertFalse(result.intent.target.entity_id)
+        fixture.refused("Règle le chauffage à 21 degrés", "TARGET_SCOPE_REQUIRED")
+
+    def test_unspecified_adjustment_requires_action_not_an_invented_temperature(self):
+        fixture = self._grammar_fixture()
+        fixture.node._extractor._device_map["chauffage"] = {("", "climate")}
+        result = fixture.parse("Règle le chauffage")
+        intent = result.intent
+        self.assertEqual(intent.intent_type, HomeIntent.INTENT_CONTROL)
+        self.assertEqual(intent.target.device_class, "climate")
+        self.assertEqual(intent.status, HomeIntent.STATUS_NEEDS_CLARIFICATION)
+        self.assertEqual(intent.reason_code, "ACTION_UNSPECIFIED")
+        self.assertEqual(intent.missing_slot, "action")
+        self.assertFalse(intent.action)
+        self.assertFalse(intent.parameters)
+        self.assertFalse(result.result.success)
+        self.assertIn("Quelle action", result.result.spoken_response)
+        fixture.refused("Règle le chauffage", "ACTION_UNSPECIFIED")
+        fixture.refused("Règle le chauffage automatiquement", "ACTION_UNKNOWN")
+        fixture.refused("Règle le chauffage demain", "COMPOUND_OR_CONDITIONAL")
+
+    def test_unscoped_generic_control_refuses_single_inventory_candidate(self):
+        fixture = self._grammar_fixture()
+        # Generic cover alias, with exactly one cover in the entire inventory.
+        fixture.node._extractor._device_map["volet"] = {("", "cover")}
+        for text in ("Ferme le volet", "Arrête le volet", "Positionne le volet à 30 %"):
+            with self.subTest(text=text):
+                result = fixture.parse(text)
+                self.assertEqual(result.intent.status, HomeIntent.STATUS_NEEDS_CLARIFICATION)
+                self.assertEqual(result.intent.reason_code, "TARGET_SCOPE_REQUIRED")
+                self.assertEqual(result.intent.missing_slot, "area")
+                self.assertFalse(result.intent.target.entity_id)
+                fixture.refused(text, "TARGET_SCOPE_REQUIRED")
+        fixture.resolved("Ferme le volet pièce alpha", "close", "cover.example")
+        fixture.resolved("Ferme cover.example", "close", "cover.example")
+        # No group control or live write is enabled by the new grammar.
+        fixture.refused("Ferme tous les volets pièce alpha", "COMPOUND_OR_CONDITIONAL")
+
     def test_bounded_call_cancels(self):
         cli = Mock()
         future = cli.call_async.return_value

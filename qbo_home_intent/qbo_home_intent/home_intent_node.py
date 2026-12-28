@@ -267,6 +267,16 @@ class HomeIntentNode(Node):
             intent.candidates = [c.get("label", "") or "Équipement" for c in candidates[:5]]
             return intent
 
+        # A partial inventory is not evidence that the speaker meant its only
+        # registered actuator. Generic controls require an independent location
+        # or concrete target before resolution, even with one candidate.
+        if (intent.intent_type == HomeIntent.INTENT_CONTROL and not intent.target.entity_id
+                and not intent.target.area and not intent.target.name):
+            intent.status = HomeIntent.STATUS_NEEDS_CLARIFICATION
+            intent.reason_code = "TARGET_SCOPE_REQUIRED"
+            intent.missing_slot = "area"
+            return intent
+
         obj = candidates[0]
         intent.target.entity_id = obj.get("entity_id", "")
         intent.target.area = obj.get("area", "")

@@ -749,3 +749,82 @@ est contrôlée à partir de la sauvegarde. En cas d'arrêt brutal pendant
 plusieurs remplacements, conserver la sauvegarde et vérifier les fichiers
 avant de redémarrer. Les archives B3, l'export HA, les règles de sécurité et
 les autres questions ne sont pas modifiés. Aucun accès ROS/HA.
+
+## B4.4C — Compréhension des formulations et clarification
+
+B4.4B est validée sur Qbo : cinq sources vérifiées et intégrées,
+sauvegarde effectuée, contrôle privé 9/9. Le rejeu du dry-run prédit
+13/29 cas conformes (12 auparavant, un gain, aucune perte). Les deux
+lectures multisources restent des brouillons inactifs. Cette étape
+corrige la compréhension, pas les capacités physiques de la maison.
+
+Trois cas de grammaire et de contexte sont traités dans le moteur
+existant :
+
+- Une propriété incluse dans une formulation explicite de réglage
+  (p. ex. « règle la luminosité ») peut aussi être le nom d'un capteur.
+  Seule l'occurrence entièrement contenue dans une phrase déclarée
+  de réglage, et identifiée exclusivement comme capteur, est écartée
+  de la recherche d'actionneur. Un alias indépendant, un autre sens
+  ou un recouvrement partiel restent des indices à vérifier, jamais
+  des cibles à ignorer. Les lectures de ce capteur restent possibles.
+- « Positionne <volet identifié> à <valeur> » reconnaît une variante
+  discontinue du verbe déclaré « positionne à ». Le verbe, la cible,
+  la zone facultative et le connecteur numérique gardent chacun leur
+  portée ; aucun mot inconnu, seconde action, cible ou valeur
+  supplémentaire n'est absorbé par le motif. Une demande explicite
+  « règle <cible climate> à <valeur en degrés> » est traitée de la
+  même manière uniquement si « règle la température » est déclaré.
+  Les bornes, unités, capacités et confirmations continuent à être
+  évaluées par les mécanismes existants ; aucune permission nouvelle.
+- « Règle <cible connue> » sans opération ni valeur explicite exprime
+  une demande de contrôle incomplète. Elle retourne
+  ACTION_UNSPECIFIED / NEEDS_CLARIFICATION, slot action. Il n'est
+  pas légitime d'inventer une consigne de température à partir du
+  seul mot chauffage, notamment pour un pilotage par modes.
+  Par ailleurs, une commande générique sans zone ni cible concrète
+  ne peut plus se résoudre simplement parce qu'un seul appareil
+  figure dans le référentiel : TARGET_SCOPE_REQUIRED, slot area.
+  Les cas sans aucun candidat restent examinables par le plan B4.4A.
+
+Conséquences pour le corpus historique : on conserve les phrases et
+les assertions privées intactes. Un réglage de luminosité à l'échelle
+d'une pièce peut aboutir à une clarification si plusieurs lumières
+sont compatibles ; aucune préférence de variateur n'est inventée.
+Un arrêt sans zone n'est pas assimilé à une commande globale ou à
+l'unique volet inscrit. Une demande de consigne peut être comprise
+sans être résolue ; aucun climate non qualifié ni équipement sensible
+n'est ajouté. Le risque effectif n'est pas annoncé avant détermination
+de la cible et de ses capacités. Les commandes de groupe, les lectures
+de groupe et la réconciliation actionneur/retour d'état restent
+différées. Le slot attendu « value » d'une demande de réglage qui ne
+dit pas quelle opération effectuer est à revoir avec l'opérateur, pas
+à remplacer automatiquement pour augmenter le score.
+
+La grammaire reste centralisée dans SlotExtractor. Le diagnostic
+`lex` compte les correspondances brutes des dictionnaires ; une
+variante discontinue peut donc avoir action_hits=0 mais une action
+correctement reconnue dans `parsed`. De même, un indice de capteur
+brut peut être éliminé en tant que propriété d'une action explicite.
+Le classificateur lexical de compatibilité n'est pas un second moteur
+de routage. AIML V2, qbo_social, le bridge et les droits restent
+strictement inchangés.
+
+Qualification locale fictive B4 RUNNER 78/78 (huit tests de
+régression : propriété et alias indépendants, cibles et ambiguïtés,
+variantes discontinues, unités et bornes, catalogue privé explicite,
+demande incomplète, portée d'une commande). Le rejeu des 29 scénarios
+privés sur Qbo reste à réaliser en utilisant une seule commande
+existante, sans compilation ni démarrage du bridge :
+
+```bash
+cd ~/qbo_ws/src
+source ~/qbo_ws/install/setup.bash
+PYTHONPATH="$PWD/qbo_home_intent:$PYTHONPATH" python3 -B \
+  -m qbo_home_intent.runner_tests --diagnose
+```
+
+Critères : diagnostic COMPLETE 29/29 et HA_READS=0 ; les corrections
+doivent se voir dans les slots réellement produits. Tout changement
+de concordance avec une attente historique doit être expliqué avant
+la qualification de la chaîne. Aucun fichier privé modifié.

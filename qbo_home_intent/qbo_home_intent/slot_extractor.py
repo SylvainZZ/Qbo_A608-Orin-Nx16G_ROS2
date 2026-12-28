@@ -8,7 +8,7 @@ from pathlib import Path
 
 from .classifier import (CANCEL, QUESTION, NEGATION, STATUS, family, matches,
                          INTENT_CANCEL, INTENT_UNKNOWN, INTENT_STATUS, INTENT_CONTROL)
-from .execution_policy import CONTROL_ACTIONS, CONTROL_DOMAINS, DOMAIN_BY_CLASS, PARAM_KEYS, READ_ACTIONS
+from .execution_policy import CONTROL_ACTIONS, CONTROL_DOMAINS, DOMAIN_BY_CLASS, PARAM_KEYS, READ_ACTIONS, SENSOR_CLASSES
 from .normalizer import normalize
 from .private_data import private_resource
 from .reference import load_actions, load_areas, load_aliases
@@ -16,6 +16,16 @@ from .reference import load_actions, load_areas, load_aliases
 _NUMBER = re.compile(r"(?<![\w.])([+-]?(?:\d+(?:\.\d+)?|\.\d+))(?![\w.])")
 _UNIT = re.compile(r"^\s*(%|pour\s*cents?|°\s*c?|degres?(?:\s+celsius)?|celsius)(?!\w)")
 _ENTITY = re.compile(r"(?<!\w)[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*(?!\w)")
+# Only explicit property-bearing phrases, not isolated words or arbitrary
+# overlapping labels. These remain subject to the private action catalog.
+_PROPERTY_ACTIONS = {
+    "regle la luminosite": ("set_brightness", "luminosite"),
+    "luminosite a": ("set_brightness", "luminosite"),
+    "regle la temperature": ("set_temperature", "temperature"),
+    "temperature a": ("set_temperature", "temperature"),
+}
+_ADJUST_PREFIX = re.compile(r"^(?:qbo )?(positionne|regle)(?= |$)")
+_VALUE_CONNECTOR = re.compile(r"(?<!\w)a(?= [+-]?(?:\d|\.\d))")
 # Grammar words are not interpreted as target/action/value. Unknown modifiers
 # cause abstention rather than silently dropping a second command or target.
 _FILLER = frozenset("qbo bonjour salut stp svp s il te vous plait merci je voudrais veux peux pourrais "
@@ -72,6 +82,74 @@ class SlotExtractor:
                 if alias:
                     self._device_map.setdefault(normalize(alias), set()).add((target, kind))
 
+    @staticmethod
+    def _property_not_target(text, hit, action_hits):
+        start, end, targets = hit
+        # A quantity name inside an explicit adjustment phrase can also be
+        # a sensor alias. That grammatical occurrence names a property, not
+        # an actuator. A separate occurrence of the alias is never removed.
+        for a, b, values in action_hits:
+            spec = _PROPERTY_ACTIONS.get(text[a:b])
+            if (spec and values == {spec[0]} and a <= start and end <= b
+                    and text[start:end] == spec[1]
+                    and all((target.startswith("sensor.") if target else kind in SENSOR_CLASSES)
+                            for target, kind in targets)):
+                return True
+        return False
+
+    def _split_adjustment(self, text, slots, device_spans, covered):
+        """Recognize a declared split verb/payload, without absorbing targets.
+
+        'positionne <cover> a N' is a grammatical variant of the configured
+        'positionne a'. 'regle <climate> a N degrees' explicitly requests a
+        temperature, not an inferred capability. Missing/unknown target,
+        unit or another action never produce a fallback guess.
+        """
+        prefix = _ADJUST_PREFIX.match(text)
+        if not prefix or not device_spans:
+            return None
+        kind = slots.device_class or self._object_classes.get(slots.entity_id, "")
+        choices = {"positionne": ("set_position", "cover", "positionne a"),
+                   "regle": ("set_temperature", "climate", "regle la temperature")}
+        action, required, declared_phrase = choices[prefix[1]]
+        if kind != required or self._action_map.get(declared_phrase) != {action}:
+            return None
+        # The connector must follow *all* recognized scope/target words,
+        # not appear inside an alias or a second target after the value.
+        connectors = [m for m in _VALUE_CONNECTOR.finditer(text)
+                      if prefix.end() < m.start() and all(prefix.end() <= a and b <= m.start()
+                                                         for a, b in covered)]
+        if len(connectors) != 1:
+            return None
+        connector = connectors[0]
+        if action == "set_temperature":
+            number = _NUMBER.search(text, connector.end())
+            unit = _UNIT.match(text[number.end():]) if number else None
+            if not unit or normalize(unit.group().strip()).replace(" ", "") in ("%", "pourcent", "pourcents"):
+                return None
+        return (prefix.start(), prefix.end(), {action}), connector.span()
+
+    def _incomplete_adjustment(self, text, slots, covered):
+        # A generic 'regle <known target>' does not specify which parameter
+        # or operating mode. It is an action request requiring clarification,
+        # not a setpoint command. No unrecognized word may be swallowed.
+        prefix = _ADJUST_PREFIX.match(text)
+        if not prefix or prefix[1] != "regle":
+            return False
+        kind = slots.device_class or self._object_classes.get(slots.entity_id, "")
+        if kind not in {"light", "cover", "climate", "select"}:
+            return False
+        if not any(self._action_map.get(p) == {a} for p, a in (
+                ("regle la luminosite", "set_brightness"), ("regle a", "set_position"),
+                ("regle la temperature", "set_temperature"))):
+            return False
+        if any(a < prefix.end() for a, _ in covered):
+            return False
+        remaining = list(text)
+        for a, b in [prefix.span(), *covered]:
+            remaining[a:b] = " " * (b - a)
+        return all(token in _FILLER for token in "".join(remaining).split())
+
     def extract(self, normalized_text: str) -> Slots:
         text = normalized_text
         slots = Slots()
@@ -96,7 +174,9 @@ class SlotExtractor:
         slots.area = next(iter(areas), "")
         covered += [(a, b) for a, b, _ in area_hits]
 
-        device_hits = matches(text, self._device_map)
+        action_hits = matches(text, self._action_map)
+        device_hits = [hit for hit in matches(text, self._device_map)
+                       if not self._property_not_target(text, hit, action_hits)]
         # Explicit aliases can also accidentally coincide with a room name.
         # Interpret that span as a room, not as a second target. Without any
         # independent target evidence, an explicitly dual-use term requires
@@ -137,7 +217,6 @@ class SlotExtractor:
         slots.device_class = next(iter(classes), "")
         covered += [(a, b) for a, b, _ in device_hits] + [m.span() for m in direct_hits]
 
-        action_hits = matches(text, self._action_map)
         # A leading "est-ce que" is a question wrapper, not a second
         # independent action when followed by one declared state predicate.
         # Do not suppress repetitions of actual requests or control verbs.
@@ -152,6 +231,16 @@ class SlotExtractor:
                     }):
                 covered.append((start, end))
                 action_hits = [other]
+        if not action_hits:
+            device_spans = [(a, b) for a, b, _ in device_hits] + [m.span() for m in direct_hits]
+            split = self._split_adjustment(text, slots, device_spans, covered)
+            if split:
+                action_hit, connector_span = split
+                action_hits = [action_hit]
+                covered.append(connector_span)
+            elif self._incomplete_adjustment(text, slots, covered):
+                slots.intent_type = INTENT_CONTROL
+                return fail("ACTION_UNSPECIFIED", "action")
         # An exact known object can answer a generic interrogative ("quelle
         # est la ...", "combien y a-t-il de ..."). Only a single direct
         # entity alias enables this fallback. All remaining words still
