@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """B4.1: binary light state. Offline by default; explicit single live read."""
 import argparse
-from getpass import getpass
 import unittest
 from unittest.mock import Mock, patch
 
@@ -15,15 +14,16 @@ from qbo_home_intent.executor import READ_FAILURE_CODES, light_state_response
 from qbo_home_intent.execution_policy import validate_target
 
 
-def qualifies(intent, expected):
+def qualifies(intent, expected=None):
+    entity_id = intent.target.entity_id
     return (
         bool(intent.request_id)
         and intent.intent_type == HomeIntent.INTENT_QUERY
         and intent.status == HomeIntent.STATUS_RESOLVED
         and intent.action == "read_state"
         and intent.target.device_class == "light"
-        and intent.target.entity_id == expected
-        and validate_target(expected, "light", "read_state")
+        and (expected is None or entity_id == expected)
+        and validate_target(entity_id, "light", "read_state")
         and not intent.confirmation_required
         and not intent.parameters
     )
@@ -181,12 +181,18 @@ class B4Tests(unittest.TestCase):
 
     def test_live_preconditions(self):
         light = self.fixture.parse("etat lampe").intent
+        self.assertTrue(qualifies(light))
         self.assertTrue(qualifies(light, "light.exemple"))
         self.assertFalse(qualifies(light, "light.exemple_b"))
-        self.assertFalse(qualifies(self.fixture.parse("allume lampe").intent, "light.exemple"))
-        self.assertFalse(qualifies(self.fixture.parse("etat lampe seconde").intent, "light.exemple"))
+        self.assertFalse(qualifies(self.fixture.parse("allume lampe").intent))
+        self.assertFalse(qualifies(self.fixture.parse("etat lampe seconde").intent))
+        light.target.entity_id = "switch.exemple"
+        self.assertFalse(qualifies(light))
+        light.target.entity_id = ""
+        self.assertFalse(qualifies(light))
+        light.target.entity_id = "light.exemple"
         light.confirmation_required = True
-        self.assertFalse(qualifies(light, "light.exemple"))
+        self.assertFalse(qualifies(light))
         self.cli.call_async.assert_not_called()
 
 
@@ -212,10 +218,10 @@ def live_light():
 
     node = None
     try:
-        # Keep the actual target and spoken input at the local terminal.
-        expected = getpass("Identifiant HA exact de l'éclairage (saisie masquée) : ").strip()
-        phrase = getpass("Question sur son état (saisie masquée) : ").strip()
-        if not validate_target(expected, "light", "read_state") or not phrase:
+        # One natural-language question: the target must come from Home Intent.
+        # The input is visible locally; never include it in a shared report.
+        phrase = input("Question à Qbo : ").strip()
+        if not phrase:
             return stop("INVALID_INPUT")
         rclpy.init()
         node = rclpy.create_node("probe_b4_light")
@@ -227,12 +233,14 @@ def live_light():
             return stop("PARSE_NO_RESPONSE")
         if (not parsed.success or parsed.result.status != IntentResult.STATUS_NOT_EXECUTED
                 or parsed.result.success or parsed.result.affected_entities
-                or not qualifies(parsed.intent, expected)):
+                or not qualifies(parsed.intent)):
             if parsed.intent.status == HomeIntent.STATUS_NEEDS_CLARIFICATION:
                 return stop("NEEDS_CLARIFICATION")
-            return stop("NOT_A_RESOLVED_EXPECTED_LIGHT_QUERY")
-        print("PARSE PASS: QUERY / read_state / light / target matched / no execution")
-        # No retry, exactly one execute request after matching the chosen light.
+            return stop("NOT_A_RESOLVED_LIGHT_QUERY")
+        expected = parsed.intent.target.entity_id
+        print("PARSE PASS: QUERY / read_state / light / unique target / no execution")
+        print("Cible résolue (locale, ne pas partager) :", expected)
+        # No retry, exactly one execute request using the resolved light.
         reply = call(node, executor, ExecuteHomeIntent.Request(intent=parsed.intent, dry_run=False))
         if reply is None:
             return stop("EXECUTE_NO_RESPONSE")

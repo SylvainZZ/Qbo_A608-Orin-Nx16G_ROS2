@@ -10,8 +10,8 @@ en lecture seule. La qualification de bout en bout commence avec un seul
 
 `/home_intent/parse` (resolve, sans execute) doit produire une intention
 QUERY, RESOLVED, read_state, device_class=light, sans paramètre ni
-confirmation. L'identifiant doit être celui de l'éclairage choisi par
-l'opérateur. `/home_intent/execute` recalcule et valide cette intention
+confirmation. L'identifiant de l'éclairage provient de la résolution
+de cette unique question et est affiché localement pour contrôle opérateur. `/home_intent/execute` recalcule et valide cette intention
 selon B1/B3. HomeExecutor envoie une seule demande
 `/ha_bridge/get_entity_state`, sans réessai ni repli sur un export.
 Le bridge B2 interroge HA sur la session READY et vérifie son identité.
@@ -73,19 +73,23 @@ cd ~/qbo_ws/src
 python3 -B qbo_home_intent/scripts/probe_b4_light.py --live-light
 ```
 
-Choisir un éclairage existant dans home_objects.yaml, saisir son ID HA
-exact et une question locale (par exemple « Quel est l'état de
-light.exemple ? », ID fictif à remplacer). Les saisies sont masquées.
-Le probe s'arrête avant toute exécution si la résolution ne correspond
-pas exactement à l'éclairage choisi. Il n'envoie qu'une seule requête
-execute après validation de la demande d'information. PASS si la
+Saisir une seule question naturelle au clavier, par exemple « Quel est
+l'état de l'éclairage du salon ? » en utilisant un alias déclaré.
+Il n'est pas nécessaire de connaître l'identifiant HA. Le probe s'arrête
+avant toute exécution si la demande n'est pas une lecture résolue et
+non ambiguë d'un éclairage. L'identifiant résolu est affiché localement
+pour que l'opérateur vérifie la cible ; il n'est pas à partager. Il
+n'envoie qu'une seule requête execute après validation de la demande
+d'information et contrôle la même cible dans le résultat. PASS si la
 réponse et son code on/off concordent, sans entités affectées ; STOP
 avec un code générique si ambiguïté, erreur ou état non exploitable.
 L'opérateur compare la réponse avec l'état déjà visible dans HA,
-sans modifier l'équipement. Le probe ne publie pas l'ID ni le texte de
-la demande ; ne partager que les lignes PARSE/B4 et la formulation
-générique. Aucun changement de configuration privée nécessaire.
+sans modifier l'équipement. Le texte saisi et l'ID résolu restent locaux ; ne partager que
+les lignes PARSE/B4 et la formulation générique. Aucun changement de configuration privée nécessaire.
 
 Validation locale (doubles ROS) : B4.1 20/20, B1 28/28, B3 56/56 ;
-11 tests de données privées fictives OK. Compilation et validation
-ROS installée, puis lecture réelle à confirmer par l'opérateur.
+11 tests de données privées fictives OK. Compilation sans erreur et probe B4.1 20/20 sur les interfaces ROS
+installées confirmés par l'opérateur au commit 92e5759. Simplification
+du probe ensuite : une seule question, sans ID à saisir. La lecture
+réelle reste à confirmer ; cette adaptation du script ne nécessite
+pas de recompilation.
