@@ -1,66 +1,41 @@
-"""Resolver: maps slots to concrete objects from the knowledge base."""
-
+"""Resolve using the intersection of explicitly supplied, exact criteria."""
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
-
-import yaml
+from .normalizer import normalize
 from .private_data import private_resource
+from .reference import load_objects, require
+from .execution_policy import DOMAIN_BY_CLASS
 
 
 class HomeResolver:
-    def __init__(
-        self,
-        objects_path: Path | None = None,
-        virtual_path: Path | None = None,
-    ) -> None:
-        objects_path = objects_path or private_resource("knowledge/home_objects.yaml")
-        virtual_path = virtual_path or private_resource("knowledge/virtual_objects.yaml")
-
-        with open(objects_path, encoding="utf-8") as fh:
-            self._objects: list[dict[str, Any]] = yaml.safe_load(fh).get("objects", [])
-        with open(virtual_path, encoding="utf-8") as fh:
-            self._virtual: list[dict[str, Any]] = yaml.safe_load(fh).get("virtual_objects", [])
-
+    def __init__(self, objects_path: Path | None = None, virtual_path: Path | None = None):
+        self._objects = load_objects(objects_path or private_resource("knowledge/home_objects.yaml"), "objects")
+        self._virtual = load_objects(virtual_path or private_resource("knowledge/virtual_objects.yaml"), "virtual_objects")
         self._all = self._objects + self._virtual
+        require(len({o["entity_id"] for o in self._all}) == len(self._all), "OBJECT_ENTITY_DUPLICATE")
 
-    def resolve(
-        self,
-        area: str = "",
-        device_class: str = "",
-        name: str = "",
-        entity_id: str = "",
-    ) -> list[dict[str, Any]]:
-        """Return matching objects ordered by specificity (most specific first)."""
-        # Exact entity_id match is unambiguous — return [] if not found to avoid false fallback
-        if entity_id:
-            exact = [o for o in self._all if o.get("entity_id") == entity_id]
-            return exact
+    @property
+    def objects(self):
+        return tuple(self._all)
 
+    def resolve(self, area="", device_class="", name="", entity_id="", allowed_domains=None):
+        if not any((area, device_class, name, entity_id)):
+            return []
         candidates = list(self._all)
-
+        if entity_id:
+            candidates = [o for o in candidates if o["entity_id"] == entity_id]
         if area:
             candidates = [o for o in candidates if o.get("area") == area]
         if device_class:
-            by_class = [o for o in candidates if o.get("device_class") == device_class]
-            if not by_class:
-                # fallback: match HA domain from entity_id (e.g. device_class='sensor' → 'sensor.*')
-                prefix = device_class + "."
-                by_class = [o for o in candidates if o.get("entity_id", "").startswith(prefix)]
-            candidates = by_class
+            candidates = [o for o in candidates if o["device_class"] == device_class or
+                          (device_class == "sensor" and DOMAIN_BY_CLASS[o["device_class"]] == "sensor")]
         if name:
-            name_lower = name.lower()
-            by_name = [
-                o for o in candidates
-                if name_lower in o.get("label", "").lower()
-                or any(name_lower in a for a in o.get("aliases", []))
-            ]
-            if by_name:
-                return by_name
-
+            candidates = [o for o in candidates if normalize(name) in
+                          {normalize(a) for a in [o.get("label", ""), *o.get("aliases", [])]}]
+        if allowed_domains is not None:
+            candidates = [o for o in candidates if o["entity_id"].split(".")[0] in allowed_domains]
         return candidates
 
-    def find_by_alias(self, alias: str) -> list[dict[str, Any]]:
-        """Return objects whose aliases list contains *alias*."""
-        return [o for o in self._all if alias in o.get("aliases", [])]
+    def find_by_alias(self, alias):
+        return self.resolve(name=alias)

@@ -1,18 +1,26 @@
-"""Slot extractor: action, area, device_class, entity_id and numeric parameters."""
-
+"""Deterministic single-intent grammar: no last-match wins, no guessed targets."""
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
-import yaml
+from .classifier import (CANCEL, QUESTION, NEGATION, STATUS, family, matches,
+                         INTENT_CANCEL, INTENT_UNKNOWN, INTENT_STATUS, INTENT_CONTROL)
+from .execution_policy import CONTROL_ACTIONS, CONTROL_DOMAINS, DOMAIN_BY_CLASS, PARAM_KEYS
+from .normalizer import normalize
 from .private_data import private_resource
+from .reference import load_actions, load_areas, load_aliases
 
-# Matches integers or decimals optionally followed by a unit
-_NUMBER_RE = re.compile(
-    r"\b(\d+(?:[.,]\d+)?)\s*(pourcents?|%|degres?|°c|watts?|w\b|lux|litres?|l\b)?"
-)
+_NUMBER = re.compile(r"(?<![\w.])([+-]?(?:\d+(?:\.\d+)?|\.\d+))(?![\w.])")
+_UNIT = re.compile(r"^\s*(%|pour\s*cents?|°\s*c?|degres?(?:\s+celsius)?|celsius)(?!\w)")
+_ENTITY = re.compile(r"(?<!\w)[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*(?!\w)")
+# Grammar words are not interpreted as target/action/value. Unknown modifiers
+# cause abstention rather than silently dropping a second command or target.
+_FILLER = frozenset("qbo bonjour salut stp svp s il te vous plait merci je voudrais veux peux pourrais "
+                    "pourrais tu pouvez peux tu me le la les l un une de des du dans au aux a en sur "
+                    "pour est ce que il elle quel quelle mon ma mes ton ta tes d".split())
 
 
 @dataclass
@@ -23,105 +31,149 @@ class Slots:
     name: str = ""
     entity_id: str = ""
     parameters: dict[str, str] = field(default_factory=dict)
+    intent_type: int = INTENT_UNKNOWN
+    reason: str = ""
+    missing_slot: str = ""
 
 
 class SlotExtractor:
-    def __init__(
-        self,
-        actions_path: Path | None = None,
-        areas_path: Path | None = None,
-        aliases_path: Path | None = None,
-    ) -> None:
-        actions_path = actions_path or private_resource("config/actions.yaml")
-        areas_path = areas_path or private_resource("config/areas.yaml")
-        aliases_path = aliases_path or private_resource("config/aliases.yaml")
-
-        with open(actions_path, encoding="utf-8") as fh:
-            self._actions_data = yaml.safe_load(fh)
-        with open(areas_path, encoding="utf-8") as fh:
-            self._areas_data = yaml.safe_load(fh).get("areas", {})
-        with open(aliases_path, encoding="utf-8") as fh:
-            alias_data = yaml.safe_load(fh)
-
-        self._device_aliases = alias_data.get("devices", {})
-        self._sensor_aliases = alias_data.get("sensors", {})
-
-        # verb → (category, action_name) — sorted longest-first for greedy match
-        self._action_map: dict[str, tuple[str, str]] = {}
-        for category in ("control", "query"):
-            for action_name, data in self._actions_data.get(category, {}).items():
-                for verb in data.get("verbs", []):
-                    self._action_map[verb] = (category, action_name)
-
-        # area alias → area_id
-        self._area_map: dict[str, str] = {}
-        for area_id, data in self._areas_data.items():
-            self._area_map[area_id] = area_id
-            for alias in data.get("aliases", []):
-                self._area_map[alias] = area_id
-
-        # device alias → (dev_id, device_class)
-        self._device_map: dict[str, tuple[str, str]] = {}
-        for dev_id, data in self._device_aliases.items():
-            for alias in data.get("aliases", []):
-                self._device_map[alias] = (dev_id, data.get("device_class", ""))
-            if data.get("entity_id"):
-                self._device_map[dev_id] = (dev_id, data.get("device_class", "switch"))
-
-        # sensor alias → entity_id
-        self._sensor_entity_map: dict[str, str] = {}
-        for sensor_data in self._sensor_aliases.values():
-            for alias in sensor_data.get("aliases", []):
-                self._sensor_entity_map[alias] = sensor_data.get("entity_id", "")
+    def __init__(self, actions_path: Path | None = None, areas_path: Path | None = None,
+                 aliases_path: Path | None = None, objects=()):
+        objects = tuple(objects)
+        self._action_map = load_actions(actions_path or private_resource("config/actions.yaml"))
+        self._area_map = {}
+        self._device_map = {}
+        self._object_areas = {obj["entity_id"]: obj.get("area", "") for obj in objects}
+        for area, spec in load_areas(areas_path or private_resource("config/areas.yaml")).items():
+            for alias in [area, *spec.get("aliases", [])]:
+                self._area_map.setdefault(normalize(alias), set()).add(area)
+        for group in load_aliases(aliases_path or private_resource("config/aliases.yaml")).values():
+            for key, spec in group.items():
+                target, kind = spec.get("entity_id", ""), spec.get("device_class", "")
+                for alias in [key, *spec.get("aliases", [])]:
+                    self._device_map.setdefault(normalize(alias), set()).add((target, kind))
+        for obj in objects:
+            target, kind = obj["entity_id"], obj["device_class"]
+            for alias in [obj.get("label", ""), *obj.get("aliases", [])]:
+                if alias:
+                    self._device_map.setdefault(normalize(alias), set()).add((target, kind))
 
     def extract(self, normalized_text: str) -> Slots:
+        text = normalized_text
         slots = Slots()
+        def fail(reason, missing=""):
+            slots.reason, slots.missing_slot = reason, missing
+            return slots
+        if not text or len(text) > 512:
+            return fail("TEXT_INVALID")
+        if CANCEL.search(text):
+            slots.intent_type = INTENT_CANCEL
+            return fail("CANCELLED")
+        if NEGATION.search(text):
+            return fail("NEGATED_OR_EXCLUDED")
+        if re.search(r"\b(et puis|puis|ensuite|ou|tous|toutes|tout|chaque|sauf|si|quand|demain)\b", text):
+            return fail("COMPOUND_OR_CONDITIONAL", "action")
 
-        # --- Action: try phrases of decreasing length (up to 6 words) ---
-        words = normalized_text.split()
-        for length in range(min(6, len(words)), 0, -1):
-            for start in range(len(words) - length + 1):
-                phrase = " ".join(words[start : start + length])
-                if phrase in self._action_map:
-                    _, slots.action = self._action_map[phrase]
-                    break
-            if slots.action:
-                break
+        covered = []
+        area_hits = matches(text, self._area_map)
+        areas = set().union(*(values for _, _, values in area_hits))
+        if len(areas) > 1:
+            return fail("AREA_AMBIGUOUS", "area")
+        slots.area = next(iter(areas), "")
+        covered += [(a, b) for a, b, _ in area_hits]
 
-        # --- Area: longest alias match ---
-        for alias in sorted(self._area_map, key=len, reverse=True):
-            if alias in normalized_text:
-                slots.area = self._area_map[alias]
-                break
-
-        # --- Device class or entity_id from device aliases ---
-        for alias in sorted(self._device_map, key=len, reverse=True):
-            if alias in normalized_text:
-                dev_id, dev_class = self._device_map[alias]
-                # Check if device has a direct entity_id
-                dev_data = self._device_aliases.get(dev_id, {})
-                if dev_data.get("entity_id"):
-                    slots.entity_id = dev_data["entity_id"]
-                slots.device_class = dev_class
-                break
-
-        # --- Sensor entity_id (overrides device if more specific) ---
-        for alias in sorted(self._sensor_entity_map, key=len, reverse=True):
-            if alias in normalized_text:
-                slots.entity_id = self._sensor_entity_map[alias]
-                break
-
-        # --- Numeric parameters ---
-        for match in _NUMBER_RE.finditer(normalized_text):
-            value = match.group(1).replace(",", ".")
-            unit = (match.group(2) or "").strip()
-            if unit in ("pourcent", "pourcents", "%"):
-                slots.parameters["brightness_pct"] = value
-            elif unit in ("degre", "degres", "°c"):
-                slots.parameters["temperature"] = value
-            elif unit in ("watt", "watts", "w"):
-                slots.parameters["power"] = value
+        device_hits = matches(text, self._device_map)
+        targets = set()
+        for _, _, values in device_hits:
+            generic = {kind for target, kind in values if not target}
+            concrete = {(target, kind) for target, kind in values if target}
+            if generic:
+                # A generic alias must not silently become a particular object
+                # merely because an inventory object carries that same alias.
+                if len(generic) != 1 or any(kind and kind not in generic for _, kind in concrete):
+                    return fail("TARGET_AMBIGUOUS", "name")
+                targets.update(("", kind) for kind in generic)
             else:
-                slots.parameters.setdefault("value", value)
+                if len({target for target, _ in concrete}) > 1 and slots.area:
+                    in_area = {(target, kind) for target, kind in concrete
+                               if self._object_areas.get(target) == slots.area}
+                    if in_area:
+                        concrete = in_area
+                targets.update(concrete)
+        ids = {target for target, _ in targets if target}
+        classes = {kind for _, kind in targets if kind}
+        # A class alias and a direct alias can agree on one object.
+        direct_hits = list(_ENTITY.finditer(text))
+        ids.update(m.group() for m in direct_hits)
+        if len(ids) > 1 or len(classes) > 1:
+            return fail("TARGET_AMBIGUOUS", "name")
+        slots.entity_id = next(iter(ids), "")
+        slots.device_class = next(iter(classes), "")
+        covered += [(a, b) for a, b, _ in device_hits] + [m.span() for m in direct_hits]
 
+        action_hits = matches(text, self._action_map)
+        actions = set().union(*(values for _, _, values in action_hits))
+        slots.intent_type = family(actions)
+        if not actions:
+            slots.intent_type = INTENT_STATUS if STATUS.search(text) else INTENT_UNKNOWN
+            return fail("ACTION_UNKNOWN")
+        if QUESTION.search(text) and actions & CONTROL_ACTIONS:
+            return fail("QUERY_CONTROL_CONFLICT")
+        # A shared verb can be resolved by a declared device class/domain;
+        # two separate verbs are never combined into a command.
+        if len(action_hits) != 1:
+            return fail("MULTIPLE_ACTIONS", "action")
+        if len(actions) > 1:
+            domain = DOMAIN_BY_CLASS.get(slots.device_class) or slots.entity_id.partition(".")[0]
+            actions = {a for a in actions if domain in CONTROL_DOMAINS.get(a, set())}
+        if len(actions) != 1:
+            return fail("ACTION_AMBIGUOUS", "action")
+        slots.action = next(iter(actions))
+        covered += [(a, b) for a, b, _ in action_hits]
+
+        # Remove matched aliases/actions before extracting values. Room numbers
+        # and entity identifiers must never be treated as numeric parameters.
+        remaining = list(text)
+        for a, b in covered:
+            remaining[a:b] = " " * (b - a)
+        rest = "".join(remaining)
+        numbers = list(_NUMBER.finditer(rest))
+        key = PARAM_KEYS.get(slots.action)
+        if key in ("position", "brightness_pct", "temperature"):
+            if len(numbers) != 1:
+                return fail("VALUE_MISSING_OR_MULTIPLE", "value")
+            number = numbers[0]
+            unit = _UNIT.match(rest[number.end():])
+            suffix = normalize(unit.group().strip()) if unit else ""
+            percent = suffix.replace(" ", "") in ("%", "pourcent", "pourcents")
+            temperature = bool(suffix and not percent)
+            if (key == "temperature" and percent) or (key != "temperature" and temperature):
+                return fail("UNIT_MISMATCH")
+            try:
+                value = Decimal(number[1])
+                slots.parameters[key] = format(value, "f")
+            except InvalidOperation:
+                return fail("VALUE_INVALID")
+            rest = rest[:number.start()] + " " + rest[number.end() + (unit.end() if unit else 0):]
+        elif key in ("color_name", "option"):
+            # Exact normalized multiword options are validated by the catalog.
+            value = " ".join(rest.split())
+            # Strip only leading/trailing grammatical words; internal option
+            # words must remain part of the exact canonical spelling.
+            tokens = value.split()
+            while tokens and tokens[0] in _FILLER:
+                tokens.pop(0)
+            while tokens and tokens[-1] in {"merci", "stp", "svp"}:
+                tokens.pop()
+            value = " ".join(tokens)
+            if not value:
+                return fail("VALUE_MISSING_OR_MULTIPLE", "value")
+            slots.parameters[key] = value
+            rest = ""
+        elif numbers:
+            return fail("UNEXPECTED_VALUE")
+        if any(token not in _FILLER for token in rest.split()):
+            return fail("UNRECOGNIZED_WORDS", "name")
+        if not (slots.entity_id or slots.area or slots.device_class or slots.name):
+            return fail("TARGET_MISSING", "name")
         return slots

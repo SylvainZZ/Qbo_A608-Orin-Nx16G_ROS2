@@ -47,6 +47,7 @@ def _extract_actual(resp: ParseHomeCommand.Response) -> dict[str, Any]:
         "entity_id": intent.target.entity_id,
         "status": intent.status,
         "missing_slot": intent.missing_slot,
+        "reason_code": intent.reason_code,
         "parameters": {p.name: p.value for p in intent.parameters},
         "risk_level": intent.risk_level,
         "confirmation_required": intent.confirmation_required,

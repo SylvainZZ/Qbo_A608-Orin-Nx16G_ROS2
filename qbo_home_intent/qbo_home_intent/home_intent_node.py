@@ -11,7 +11,6 @@ from rclpy.node import Node
 from qbo_home_interfaces.msg import HomeIntent, HomeParameter, HomeTarget, IntentResult
 from qbo_home_interfaces.srv import ExecuteHomeIntent, ParseHomeCommand, ResolveHomeIntent
 
-from .classifier import IntentClassifier
 from .dialogue_context import DialogueContextManager
 from .executor import HomeExecutor
 from .normalizer import normalize
@@ -20,14 +19,12 @@ from .response_builder import ResponseBuilder
 from .slot_extractor import SlotExtractor
 from .validator import IntentValidator
 from .execution_policy import (
-    CONTROL_ACTIONS, family_matches, fingerprint, parameter_dict,
+    CONTROL_ACTIONS, CONTROL_DOMAINS, PARAM_UNITS, family_matches, fingerprint, parameter_dict,
     validate_parameters, validate_target,
 )
 
 # Default device_class inferred from action when the user doesn't name an object type
 _ACTION_DEFAULT_CLASS: dict[str, str] = {
-    "turn_on": "light",
-    "turn_off": "light",
     "set_brightness": "light",
     "set_color": "light",
     "open": "cover",
@@ -46,9 +43,8 @@ class HomeIntentNode(Node):
     def __init__(self) -> None:
         super().__init__("home_intent")
 
-        self._classifier = IntentClassifier()
-        self._extractor = SlotExtractor()
         self._resolver = HomeResolver()
+        self._extractor = SlotExtractor(objects=self._resolver.objects)
         self._validator = IntentValidator()
         self._executor = HomeExecutor(self)
         self._response = ResponseBuilder()
@@ -144,14 +140,16 @@ class HomeIntentNode(Node):
 
     def _parse(self, text: str, session_id: str) -> HomeIntent:
         normalized = normalize(text)
-        intent_type = self._classifier.classify(normalized)
         slots = self._extractor.extract(normalized)
+        if "?" in text and slots.intent_type == HomeIntent.INTENT_CONTROL:
+            slots.reason = "QUERY_CONTROL_CONFLICT"
+            slots.missing_slot = ""
 
         intent = HomeIntent()
         intent.request_id = str(uuid.uuid4())
         intent.stamp = self.get_clock().now().to_msg()
         intent.raw_text = text
-        intent.intent_type = intent_type
+        intent.intent_type = slots.intent_type
         intent.action = slots.action
         intent.target = HomeTarget(
             area=slots.area,
@@ -160,10 +158,13 @@ class HomeIntentNode(Node):
             entity_id=slots.entity_id,
         )
         intent.parameters = [
-            HomeParameter(name=k, value=v) for k, v in slots.parameters.items()
+            HomeParameter(name=k, value=v, unit=PARAM_UNITS.get(k, "")) for k, v in slots.parameters.items()
         ]
-        intent.confidence = 1.0 if (slots.action and (slots.area or slots.entity_id)) else 0.6
-        intent.status = HomeIntent.STATUS_PARSED
+        intent.reason_code = slots.reason
+        intent.missing_slot = slots.missing_slot
+        intent.confidence = 0.0 if slots.reason else 1.0  # grammar match, not a probability
+        intent.status = (HomeIntent.STATUS_NEEDS_CLARIFICATION if slots.missing_slot else
+                         HomeIntent.STATUS_REJECTED if slots.reason else HomeIntent.STATUS_PARSED)
         return intent
 
     def _build_status_result(self, intent: HomeIntent, session_id: str) -> IntentResult:
@@ -217,7 +218,11 @@ class HomeIntentNode(Node):
         return result
 
     def _resolve(self, intent: HomeIntent, session_id: str) -> HomeIntent:
-        # Classifier / extractor must agree. Neither cancellation, status nor
+        if intent.status != HomeIntent.STATUS_PARSED:
+            if intent.intent_type == HomeIntent.INTENT_CANCEL and session_id:
+                self._context.close(session_id)
+            return intent
+        # Neither cancellation, status nor
         # an unknown utterance can be resolved as an executable action.
         if not family_matches(intent.intent_type, intent.action):
             intent.status = HomeIntent.STATUS_REJECTED
@@ -227,31 +232,42 @@ class HomeIntentNode(Node):
         params_dict = parameter_dict(intent.parameters)
         if params_dict is None or not validate_parameters(intent.action, params_dict):
             intent.status = HomeIntent.STATUS_REJECTED
+            intent.reason_code = "INVALID_PARAMETERS"
             return intent
         # Infer device_class from action when the user doesn't specify an object type
-        if not intent.target.device_class and intent.action:
+        if not intent.target.device_class and intent.action and not intent.target.entity_id:
             intent.target.device_class = _ACTION_DEFAULT_CLASS.get(intent.action, "")
+
+        if not (intent.target.device_class or intent.target.entity_id or intent.target.name):
+            intent.status = HomeIntent.STATUS_NEEDS_CLARIFICATION
+            intent.reason_code = "TARGET_TYPE_MISSING"
+            intent.missing_slot = "device_class"
+            return intent
 
         candidates = self._resolver.resolve(
             area=intent.target.area,
             device_class=intent.target.device_class,
             name=intent.target.name,
             entity_id=intent.target.entity_id,
+            allowed_domains=CONTROL_DOMAINS.get(intent.action),
         )
 
         if not candidates:
             intent.status = HomeIntent.STATUS_NEEDS_CLARIFICATION
-            intent.missing_slot = "device_class" if not intent.target.device_class else "area"
+            intent.reason_code = "TARGET_NOT_FOUND_OR_CONFLICT"
+            intent.missing_slot = "name"
             return intent
 
         if len(candidates) > 1:
             intent.status = HomeIntent.STATUS_NEEDS_CLARIFICATION
+            intent.reason_code = "TARGET_AMBIGUOUS"
             intent.missing_slot = "name" if intent.target.area else "area"
-            intent.candidates = [c.get("entity_id", c.get("id", "")) for c in candidates[:5]]
+            intent.candidates = [c.get("label", "") or "Équipement" for c in candidates[:5]]
             return intent
 
         obj = candidates[0]
         intent.target.entity_id = obj.get("entity_id", "")
+        intent.target.area = obj.get("area", "")
         intent.target.name = obj.get("label", intent.target.name)
         intent.target.device_class = obj.get("device_class", intent.target.device_class)
         intent.target.aliases = obj.get("aliases", [])
@@ -259,18 +275,28 @@ class HomeIntentNode(Node):
         valid, _ = self._validator.validate_action(intent.target.device_class, intent.action)
         if not valid or not validate_target(intent.target.entity_id, intent.target.device_class, intent.action):
             intent.status = HomeIntent.STATUS_REJECTED
+            intent.reason_code = "CAPABILITY_REJECTED"
             self.get_logger().warn("Intent capability or target rejected")
             return intent
 
+        canonical = self._validator.canonical_parameters(intent.target.device_class, intent.action, params_dict)
+        if canonical is None:
+            intent.status = HomeIntent.STATUS_REJECTED
+            intent.reason_code = "CAPABILITY_VALUE_REJECTED"
+            return intent
+        params_dict = canonical
+        intent.parameters = [HomeParameter(name=k, value=v, unit=PARAM_UNITS.get(k, ""))
+                             for k, v in canonical.items()]
         risk, warning = self._validator.get_risk(
             intent.target.entity_id,
-            intent.target.device_class,
+            intent.target.entity_id.split(".")[0],
             intent.action,
             params_dict,
         )
         intent.risk_level = risk
         intent.confirmation_required = self._validator.confirmation_required(risk)
         intent.status = HomeIntent.STATUS_RESOLVED
+        intent.reason_code = ""
 
         # Store pending action in dialogue context when confirmation needed
         if intent.confirmation_required and session_id:
@@ -302,8 +328,10 @@ class HomeIntentNode(Node):
         valid, _ = self._validator.validate_action(intent.target.device_class, intent.action)
         if not valid:
             return self._refusal(intent, "CAPABILITY_REJECTED")
+        if self._validator.canonical_parameters(intent.target.device_class, intent.action, params_dict) != params_dict:
+            return self._refusal(intent, "CAPABILITY_VALUE_REJECTED")
         risk, _ = self._validator.get_risk(
-            intent.target.entity_id, intent.target.device_class, intent.action, params_dict,
+            intent.target.entity_id, intent.target.entity_id.split(".")[0], intent.action, params_dict,
         )
         if self._validator.confirmation_required(risk):
             intent.confirmation_required = True

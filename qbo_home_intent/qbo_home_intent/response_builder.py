@@ -54,6 +54,7 @@ class ResponseBuilder:
             "device_class": "Quel type d'appareil ?",
             "name": "Lequel ?",
             "value": "Quelle valeur ?",
+            "action": "Quelle action ou information souhaitez-vous exactement ?",
         }
         question = prompts.get(missing_slot, "Pouvez-vous préciser ?")
         if candidates:

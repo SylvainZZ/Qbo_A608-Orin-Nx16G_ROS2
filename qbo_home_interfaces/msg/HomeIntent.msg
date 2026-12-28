@@ -22,6 +22,7 @@ qbo_home_interfaces/HomeParameter[] parameters
 float32 confidence
 uint8 status
 
+string reason_code
 string missing_slot
 string[] candidates
 

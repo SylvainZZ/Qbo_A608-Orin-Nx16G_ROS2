@@ -46,7 +46,7 @@ class PrivateDataTests(unittest.TestCase):
             },
         })
         self.write_yaml("config/safety.yaml", {
-            "risk_levels": {2: {"requires_confirmation": True}},
+            "risk_levels": {0: {"requires_confirmation": False}, 2: {"requires_confirmation": True}},
             "rules": [{
                 "entity_id": "light.exemple", "action": "turn_on",
                 "risk_level": 2, "warning": "synthetic",
@@ -105,7 +105,7 @@ class PrivateDataTests(unittest.TestCase):
 
     def test_explicit_constructor_override_is_preserved(self):
         external = self.home / "explicit.yaml"
-        external.write_text("control: {test: {verbs: [active]}}\nquery: {}\n")
+        external.write_text("control: {turn_on: {verbs: [active]}}\nquery: {}\n")
         self.assertEqual(IntentClassifier(actions_path=external).classify("active"),
                          IntentClassifier.INTENT_CONTROL)
 

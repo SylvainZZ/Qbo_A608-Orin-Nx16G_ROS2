@@ -132,6 +132,11 @@ backoff et arrêt, absence de rejeu, absence de secrets dans les sorties.
 - Les quatre contrôles avec vraies classes ROS et la version Jetson du
   transport restent à qualifier sur Qbo. Aucun HA réel testé.
 
+## Validation sur Qbo
+
+Opérateur : compilation sans erreur, probe avec classes ROS installées
+35/35 en 2,079 s au commit `63129d3`. B2 validée.
+
 ## Suites
 
 B3 : fiabilisation du référentiel, parsing, ambiguïtés et valeurs.

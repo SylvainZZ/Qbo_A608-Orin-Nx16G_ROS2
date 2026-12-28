@@ -1,35 +1,21 @@
-"""Text normalizer: lowercase, accent removal, contraction expansion."""
-
+"""Conservative French normalization; retain numeric syntax and scope boundaries."""
 import re
 import unicodedata
 
-# French contractions expanded before accent removal
-_CONTRACTIONS: list[tuple[str, str]] = [
-    ("c'est", "cest"),
-    ("l'", "le "),
-    ("d'", "de "),
-    ("j'", "je "),
-    ("n'", "ne "),
-    ("m'", "me "),
-    ("qu'", "que "),
-    ("s'", "se "),
-]
-
-_PUNCTUATION = re.compile(r"[^\w\s]")
-_WHITESPACE = re.compile(r"\s+")
-
 
 def normalize(text: str) -> str:
-    """Return a normalized, lowercase, accent-free version of *text*."""
-    text = text.lower().strip()
-    for src, dst in _CONTRACTIONS:
-        text = text.replace(src, dst)
-    text = _strip_accents(text)
-    text = _PUNCTUATION.sub(" ", text)
-    text = _WHITESPACE.sub(" ", text).strip()
-    return text
-
-
-def _strip_accents(text: str) -> str:
-    nfkd = unicodedata.normalize("NFKD", text)
-    return "".join(c for c in nfkd if not unicodedata.combining(c))
+    text = unicodedata.normalize("NFKC", text).lower().replace("’", "'").replace("−", "-")
+    text = "".join(c for c in unicodedata.normalize("NFKD", text)
+                   if not unicodedata.combining(c))
+    # Preserve decimal comma, sign, percent, units and direct entity IDs.
+    text = re.sub(r"(?<=\d),(?=\d)", ".", text)
+    text = re.sub(r"\b([ldjnmqs])'", lambda m: {
+        "l": "le ", "d": "de ", "j": "je ", "n": "ne ", "m": "me ",
+        "q": "q ", "s": "se "}[m[1]], text)
+    text = text.replace("qu'", "que ").replace("c'", "ce ")
+    # A hyphen inside an ordinary French word is a token boundary.
+    text = re.sub(r"(?<=\w)-(?=[a-z])", " ", text)
+    text = re.sub(r"[^\w\s.%°+\-]", " ", text)
+    # End-of-sentence dots are not part of numeric or entity tokens.
+    text = re.sub(r"\.(?![\w])", " ", text)
+    return " ".join(text.split())

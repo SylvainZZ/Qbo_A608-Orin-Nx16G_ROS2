@@ -1,57 +1,58 @@
-"""Intent classifier: maps normalized text to an intent type constant."""
-
+"""Compatibility classifier sharing the parser's action index and matching."""
 from __future__ import annotations
 
 import re
 from pathlib import Path
 
-import yaml
+from .execution_policy import CONTROL_ACTIONS, READ_ACTIONS
 from .private_data import private_resource
+from .reference import load_actions
 
-# Patterns for query / status / cancel detection (accent-free)
-_QUERY_RE = re.compile(
-    r"\b(quelle|quel|combien|temperature|etat|est ce|lire|montre|affiche|donne|connais|sais)\b"
-)
-_STATUS_RE = re.compile(r"\b(statut|status|rapport|resume|bilan|recapitulatif)\b")
-_CANCEL_RE = re.compile(r"\b(annule|annuler|stop|stoppe|arrete|laisse tomber|oublie|rien)\b")
+INTENT_UNKNOWN, INTENT_CONTROL, INTENT_QUERY, INTENT_STATUS, INTENT_CANCEL = range(5)
+CANCEL = re.compile(r"\b(annule|annuler|laisse tomber|oublie|ne fais rien)\b")
+QUESTION = re.compile(r"\b(quelle|quel|combien|est ce|est il|est elle|sais tu|peux tu me dire)\b")
+NEGATION = re.compile(r"\b(ne|pas|jamais|sans|sauf|ni|non)\b")
+STATUS = re.compile(r"\b(statut|status|rapport|resume|bilan|recapitulatif)\b")
+
+
+def matches(text, index):
+    """Longest non-overlapping phrases, preserving every distinct occurrence.
+
+    Full tokens only. Equal phrases retain all possible meanings.
+    """
+    found = []
+    for phrase, values in index.items():
+        for match in re.finditer(r"(?<!\w)" + re.escape(phrase) + r"(?!\w)", text):
+            found.append((match.start(), match.end(), values))
+    selected = []
+    for start, end, values in sorted(found, key=lambda x: (-(x[1] - x[0]), x[0])):
+        if not any(start < b and end > a for a, b, _ in selected):
+            selected.append((start, end, values))
+    return sorted(selected, key=lambda x: x[0])
+
+
+def family(actions):
+    if actions and actions <= CONTROL_ACTIONS:
+        return INTENT_CONTROL
+    if actions and actions <= READ_ACTIONS:
+        return INTENT_QUERY
+    return INTENT_UNKNOWN
 
 
 class IntentClassifier:
-    INTENT_UNKNOWN = 0
-    INTENT_CONTROL = 1
-    INTENT_QUERY = 2
-    INTENT_STATUS = 3
-    INTENT_CANCEL = 4
+    INTENT_UNKNOWN = INTENT_UNKNOWN
+    INTENT_CONTROL = INTENT_CONTROL
+    INTENT_QUERY = INTENT_QUERY
+    INTENT_STATUS = INTENT_STATUS
+    INTENT_CANCEL = INTENT_CANCEL
 
-    def __init__(self, actions_path: Path | None = None) -> None:
-        path = actions_path or private_resource("config/actions.yaml")
-        with open(path, encoding="utf-8") as fh:
-            data = yaml.safe_load(fh)
-
-        self._control_verbs: set[str] = set()
-        self._query_verbs: set[str] = set()
-        for action_data in data.get("control", {}).values():
-            self._control_verbs.update(action_data.get("verbs", []))
-        for action_data in data.get("query", {}).values():
-            self._query_verbs.update(action_data.get("verbs", []))
+    def __init__(self, actions_path: Path | None = None):
+        self._index = load_actions(actions_path or private_resource("config/actions.yaml"))
 
     def classify(self, normalized_text: str) -> int:
-        if _CANCEL_RE.search(normalized_text):
-            return self.INTENT_CANCEL
-        if _STATUS_RE.search(normalized_text):
-            return self.INTENT_STATUS
-        if _QUERY_RE.search(normalized_text):
-            return self.INTENT_QUERY
-        words = set(normalized_text.split())
-        if words & self._query_verbs:
-            return self.INTENT_QUERY
-        if words & self._control_verbs:
-            return self.INTENT_CONTROL
-        # Fallback: multi-word verb phrases
-        for verb in sorted(self._query_verbs, key=len, reverse=True):
-            if verb in normalized_text:
-                return self.INTENT_QUERY
-        for verb in sorted(self._control_verbs, key=len, reverse=True):
-            if verb in normalized_text:
-                return self.INTENT_CONTROL
-        return self.INTENT_UNKNOWN
+        if CANCEL.search(normalized_text):
+            return INTENT_CANCEL
+        actions = set().union(*(v for _, _, v in matches(normalized_text, self._index)))
+        if QUESTION.search(normalized_text) and actions & CONTROL_ACTIONS:
+            return INTENT_UNKNOWN
+        return family(actions) if actions else (INTENT_STATUS if STATUS.search(normalized_text) else INTENT_UNKNOWN)

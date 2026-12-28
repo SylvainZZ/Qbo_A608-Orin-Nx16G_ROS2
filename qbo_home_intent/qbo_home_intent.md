@@ -1,6 +1,6 @@
 # qbo_home_intent — Guide de référence complet
 
-> **Qualification B1 — commandes désactivées.** Les lectures ne peuvent
+> **Qualification B3 — commandes désactivées.** Les lectures ne peuvent
 > être effectuées que si un bridge est disponible ; aucun bridge réel ne doit
 > être lancé pendant B. Le dry-run ne fait aucune requête HA, même en lecture.
 > Toute intention nécessitant confirmation reste bloquée ; il n'existe pas
@@ -8,7 +8,7 @@
 > l'intention à partir du texte original. Les statuts supplémentaires
 > `NOT_EXECUTED=5` et `SIMULATED=6` distinguent analyse et simulation.
 > Le mode `runner_tests --live` est volontairement désactivé.
-> Voir [audit B1](docs/audit_home_assistant_b1.md).
+> Voir [audit B1](docs/audit_home_assistant_b1.md) et [audit B3](docs/audit_home_assistant_b3.md).
 
 ## 1. Ordre d'exécution dans le nœud `/home_intent`
 
@@ -23,9 +23,8 @@ ros2 service call /home_intent/parse  {text, session_id, resolve, execute}
               ├─► _parse()          ← toujours exécuté
               │       │
               │       ├─ normalizer.normalize()
-              │       ├─ classifier.classify()
               │       └─ slot_extractor.extract()
-              │       └─► HomeIntent(status=PARSED)
+              │       └─► HomeIntent(status=PARSED | NEEDS_CLARIFICATION | REJECTED)
               │
               ├─► _resolve()        ← si resolve=true ou execute=true
               │       │
@@ -39,7 +38,7 @@ ros2 service call /home_intent/parse  {text, session_id, resolve, execute}
               │       │
               │       └─ executor.execute()
               │               │
-              │               └─► /ha_bridge/call_service  →  Home Assistant
+              │               └─► /ha_bridge/get_entity_state (lecture seule)
               │               └─► IntentResult(status=SUCCESS | FAILED | TIMEOUT)
               │
               └─► _build_status_result()  ← si execute=false OU status≠RESOLVED
@@ -64,8 +63,8 @@ règles de sécurité dans sa configuration privée.
 4. Le validateur contrôle les capacités et les règles de sécurité
    privées. Le risque et la confirmation requise sont rattachés à l'intention.
 5. Avec `execute=false`, le service renvoie le résultat sans appeler une
-   action HA. Avec exécution explicitement autorisée, l'exécuteur utilise
-   le service HA adapté et le résultat est converti en réponse.
+   action HA. En qualification B, seules les lectures sont exécutables ;
+   aucune commande d’écriture HA ne peut être émise.
 
 Pour une qualification sans commande réelle, toujours utiliser
 `execute=false` ou le runner de scénarios YAML (hors mode `--live`).
@@ -77,7 +76,7 @@ PARSED ──(resolve)──► RESOLVED          → execute possible
                   └─► NEEDS_CLARIFICATION → spoken_response = question
                   └─► REJECTED           → spoken_response = message d'erreur
 
-RESOLVED ──(execute)──► SUCCESS          → spoken_response = confirmation
+RESOLVED ──(execute, lecture)──► SUCCESS  → spoken_response = information
                     └─► FAILED           → spoken_response = erreur HA
                     └─► NEEDS_CONFIRMATION → spoken_response = avertissement
                                              pending_action stocké en session
@@ -118,12 +117,15 @@ share ou le dépôt ; retirer le suffixe `.example` dans le répertoire privé.
 | actions.yaml | `control`, `query` ; verbes normalisés, actions, cibles documentaires, paramètres. |
 | areas.yaml | `areas` ; identifiant de zone → alias associés. |
 | aliases.yaml | `devices`, `sensors` ; alias, classe de périphérique, éventuel identifiant HA. |
-| capabilities.yaml | `capabilities` ; actions autorisées, lecture seule. |
-| safety.yaml | `risk_levels`, `rules` ; règles ordonnées, critères d'entité/domaine/action/condition, avertissement et confirmation. |
+| capabilities.yaml | `capabilities` ; actions autorisées, lecture seule, plages et listes canoniques. |
+| safety.yaml | `risk_levels`, `rules` ; toutes les règles applicables, critères d'entité/domaine/action/condition, avertissement et confirmation. |
 
 Le modèle de sécurité public est non opérationnel et ne remplace jamais
 les règles de sécurité qualifiées du domicile. Les chemins explicites des
-constructeurs restent disponibles pour les tests unitaires.
+constructeurs restent disponibles pour les tests unitaires. Les clés YAML
+dupliquées, fusions et références invalides sont refusées. Avant lancement,
+faire le contrôle B3 séparé : `python3 -B qbo_home_intent/scripts/probe_b3.py --private-check`.
+Ne jamais écraser les ressources privées avec les exemples publics.
 
 ## 3. Connaissances privées
 
@@ -162,8 +164,7 @@ automatisés génériques sont dans `test/`.
 
 Le runner appelle le service de parse/résolution avec `execute=false`
 pour chaque scénario YAML. Une suite manquante ou vide de fichiers n'est
-pas considérée comme une réussite. Le mode `--live` reste distinct et
-peut exécuter des commandes réelles.
+pas considérée comme une réussite. Le mode `--live` est désactivé.
 
 Exemple de schéma générique non opérationnel :
 
@@ -177,34 +178,16 @@ tests:
 Les résultats attendus doivent être adaptés à la configuration privée
 de l'opérateur. Ne pas remplacer les tests réels par ce seul exemple.
 
-## 5. Heuristique action → device_class
+## 5. Résolution et capacités B3
 
-Quand `device_class` est vide après l'extraction de slots (l'utilisateur n'a
-pas nommé le type d'appareil), le nœud infère le type depuis l'action :
-
-```python
-_ACTION_DEFAULT_CLASS = {
-    "turn_on"        : "light",   # "allume le bureau" → cherche light dans bureau
-    "turn_off"       : "light",   # "éteins le salon"  → cherche light dans salon
-    "set_brightness" : "light",
-    "set_color"      : "light",
-    "open"           : "cover",   # "ouvre dans le bureau" → cherche cover dans bureau
-    "close"          : "cover",
-    "stop"           : "cover",
-    "set_position"   : "cover",
-    "set_temperature": "climate",
-    "select_option"  : "select",
-    "read_temperature": "sensor",
-    "read_power"     : "sensor",
-    "read_energy"    : "sensor",
-}
-```
-
-> Si l'utilisateur dit "allume le bureau" → `device_class=light` → resolver
-> filtre sur `(area=bureau, device_class=light)` → `light.exemple_1`.
->
-> Si l'utilisateur dit "ouvre le salon" → `device_class=cover` → resolver
-> filtre sur `(area=salon, device_class=cover)` → `cover.exemple_1`.
+Le moteur ne choisit plus lumière par défaut pour allumer/éteindre : il
+demande un type ou un équipement explicite. Les actions spécialisées
+peuvent inférer une classe (par exemple position → cover, température
+mesurée → temperature), mais jamais une cible absente. La résolution
+combine l'identifiant, la zone, la classe et le nom sans fallback
+permissif. Les actions, paramètres, unités et capacités sont validés ;
+les ambiguïtés et rejets possèdent un `reason_code`.
+Voir [le contrat B3](docs/audit_home_assistant_b3.md).
 
 ---
 
@@ -250,11 +233,13 @@ pour que leurs callbacks puissent s'exécuter en parallèle dans le même
 
 | Valeur | Constante                   | Exemple de `spoken_response`                     |
 |--------|-----------------------------|--------------------------------------------------|
-| 0      | `STATUS_SUCCESS`            | « J'ai allumé lumiere bureau. »                  |
+| 0      | `STATUS_SUCCESS`            | « Mesure : 21 °C. »                  |
 | 1      | `STATUS_FAILED`             | « Je ne peux pas accéder à la maison... »        |
 | 2      | `STATUS_CANCELLED`          | (annulation en cours de confirmation)            |
-| 3      | `STATUS_NEEDS_CONFIRMATION` | « Je vais ouvrir le portail. Confirmez-vous ? »  |
+| 3      | `STATUS_NEEDS_CONFIRMATION` | « Confirmez-vous cette action ? »  |
 | 4      | `STATUS_NEEDS_CLARIFICATION`| « Dans quelle pièce ? »                          |
+| 5      | `STATUS_NOT_EXECUTED` | Analyse sans exécution |
+| 6      | `STATUS_SIMULATED` | Simulation locale sans HA |
 
 ---
 
@@ -286,8 +271,7 @@ ros2 run qbo_home_intent runner_tests \
 ```
 
 Le runner YAML ne déclenche pas d'action réelle. Le mode vocal historique
-`--live` active au contraire l'exécution des intentions ; ne l'utiliser
-que volontairement dans un environnement qualifié.
+`--live` est désactivé durant la qualification.
 
 ### Synchronisation Home Assistant
 
@@ -311,7 +295,7 @@ ros2 service list
 ros2 topic list
 ```
 
-Le nettoyage de la configuration ne modifie ni les types ROS, ni les
-services de parse/exécution, ni le SBE. Si le build précédent a conservé
+B3 ajoute `reason_code` à HomeIntent : recompiler qbo_home_interfaces et
+qbo_home_intent. Le SBE reste inchangé et désactivé. Si le build précédent a conservé
 des copies personnelles sous `install/share`, les examiner après
 qualification avant un nettoyage local ciblé.
