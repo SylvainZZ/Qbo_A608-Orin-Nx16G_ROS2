@@ -137,6 +137,10 @@ Ne jamais écraser les ressources privées avec les exemples publics.
 
 - `home_objects.yaml` : `objects`, liste d'objets avec `entity_id`,
   `area`, `device_class`, `label`, `aliases` et attributs associés.
+  `label_is_alias: false` (facultatif) conserve le libellé pour affichage
+  sans en faire un alias implicite ; les alias explicites restent actifs.
+  La section facultative `pending_read_groups` est un brouillon privé
+  de futures lectures multi-sources, non utilisé par le moteur actuel.
 - `virtual_objects.yaml` : liste `virtual_objects`, même principe
   pour les abstractions et associations.
 - `ha_entities.json` : export en lecture des entités HA, états,

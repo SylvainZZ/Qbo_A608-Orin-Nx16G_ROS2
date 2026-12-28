@@ -119,6 +119,23 @@ class AliasReview:
                     result[f"S{n:02d}/T{i:03d}"] = old
         return result
 
+    def candidate_entries(self, old, profile):
+        terms = _hints(old, self.diag.archive_index)
+        entries = []
+        for target, row in self.snapshot.entities.items():
+            if not target.startswith("sensor."):
+                continue
+            evidence = _candidate(profile, row)
+            if evidence is None:
+                continue
+            label = row.get("friendly_name", "")
+            label = label if isinstance(label, str) else ""
+            lexical = bool(terms & (_words(target.partition(".")[2]) | _words(label)))
+            archived = target in self.diag.archive_counts
+            entries.append((target, evidence, lexical, archived))
+        entries.sort(key=lambda e: (not e[2], e[0]))
+        return entries
+
     def run(self, suites, profiles=None, local_details=False, emit=print):
         profiles = profiles or {}
         emit("MODE: B4.4B ARCHIVED QUERY REVIEW (dry-run; no ROS graph / HA / writes)")
@@ -159,22 +176,8 @@ class AliasReview:
             if case not in profiles:
                 continue
             assigned += 1
-            terms = _hints(old, self.diag.archive_index)
             for profile in profiles[case]:
-                entries = []
-                for target, row in snap.entities.items():
-                    if not target.startswith("sensor."):
-                        continue
-                    evidence = _candidate(profile, row)
-                    if evidence is None:
-                        continue
-                    label = row.get("friendly_name", "")
-                    label = label if isinstance(label, str) else ""
-                    lexical = bool(terms & (_words(target.partition(".")[2]) | _words(label)))
-                    # Do not silently substitute another archived target.
-                    archived = target in self.diag.archive_counts
-                    entries.append((target, evidence, lexical, archived))
-                entries.sort(key=lambda e: (not e[2], e[0]))
+                entries = self.candidate_entries(old, profile)
                 counts = Counter(e[1][0] for e in entries)
                 emit(f"    {profile}: candidates={len(entries)} lexical_hint={sum(e[2] for e in entries)} "
                      f"metadata_exact={counts['CLASS_AND_UNIT']} unit_only_review={counts['UNIT_ONLY_REVIEW']} "

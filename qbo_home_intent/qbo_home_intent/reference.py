@@ -118,5 +118,6 @@ def load_objects(path, key):
         require(target.split(".")[0] == DOMAIN_BY_CLASS[kind], "OBJECT_DOMAIN_MISMATCH")
         for field in ("area", "label"):
             require(isinstance(row.get(field, ""), str), "OBJECT_TEXT_INVALID")
+        require(type(row.get("label_is_alias", True)) is bool, "OBJECT_LABEL_ALIAS_INVALID")
         strings(row.get("aliases", []), "OBJECT_ALIASES_INVALID")
     return rows

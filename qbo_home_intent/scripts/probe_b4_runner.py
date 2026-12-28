@@ -1025,6 +1025,133 @@ class RunnerTests(unittest.TestCase):
                 self.assertEqual(exc.exception.code, 2)
                 init.assert_not_called()
 
+    def _archived_migration_fixture(self):
+        from migrate_archived_queries import AliasReview
+        root, tests = self._migration_fixture(extra_rows=[
+            {"entity_id": "sensor.charge_a", "friendly_name": "Charge fictive",
+             "state": "52", "attributes": {"device_class": "battery", "unit_of_measurement": "%"}},
+            {"entity_id": "sensor.charge_b", "friendly_name": "Autre charge",
+             "state": "unavailable", "attributes": {"device_class": "battery", "unit_of_measurement": "%"}},
+            {"entity_id": "sensor.production_a", "friendly_name": "Production fictive",
+             "state": "800", "attributes": {"device_class": "power", "unit_of_measurement": "W"}},
+            {"entity_id": "sensor.production_b", "friendly_name": "Autre production",
+             "state": "1.5", "attributes": {"device_class": "power", "unit_of_measurement": "kW"}},
+            {"entity_id": "sensor.reserve", "friendly_name": "Réserve fictive",
+             "state": "12", "attributes": {"unit_of_measurement": "L"}},
+        ])
+        archive = root / "migration_backups/example/archived_aliases.yaml"
+        source = {"devices": {}, "sensors": {}}
+        cases = []
+        for i, (term, quantity, targets) in enumerate((
+                ("charge fictive", "battery", ["sensor.charge_a", "sensor.charge_b"]),
+                ("production fictive", "power", ["sensor.production_a", "sensor.production_b"]),
+                ("réserve fictive", "volume", ["sensor.reserve"])), 1):
+            old = f"sensor.obsolete_{i}"
+            source["sensors"][f"obsolete_{i}"] = {"entity_id": old, "aliases": [term]}
+            cases.append({"text": (f"Combien y a-t-il de {term}" if quantity == "volume" else f"Quelle est la {term}"),
+                          "expected": {"intent_type": "query", "entity_id": old}})
+        archive.write_text(yaml.safe_dump(source, allow_unicode=True))
+        tests.write_text("# preserve comment\n" + yaml.safe_dump({"tests": cases}, allow_unicode=True))
+        review = AliasReview(lambda r: root / r, root, snapshot="snapshot.json")
+        handles = []
+        for i, (profile, targets) in enumerate((
+                ("battery", ["sensor.charge_a", "sensor.charge_b"]),
+                ("power", ["sensor.production_a", "sensor.production_b"]),
+                ("volume", ["sensor.reserve"])), 1):
+            entries = review.candidate_entries(f"sensor.obsolete_{i}", profile)
+            handles.extend(f"S01/T{i:03d}/{profile}/C{n:03d}" for n, row in enumerate(entries, 1)
+                           if row[0] in targets)
+        self.assertEqual(len(handles), 5)
+        return root, tests, handles, {"S01/T001": "list", "S01/T002": "sum"}
+
+    def test_archived_migration_dry_run_and_inactive_groups(self):
+        from migrate_archived_queries import prepare, run
+        root, tests, handles, rules = self._archived_migration_fixture()
+        original = {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
+        lines = []
+        with patch("migrate_archived_queries.private_test_files", return_value=[tests]), \
+                patch.object(runner.rclpy, "init", create=True) as init:
+            plan = prepare(root, "snapshot.json", handles, rules)
+            run(root, "snapshot.json", handles, rules, emit=lines.append)
+            init.assert_not_called()
+        self.assertEqual(original, {p: p.read_bytes() for p in root.rglob("*") if p.is_file()})
+        data = yaml.safe_load(plan.candidate["knowledge/home_objects.yaml"])
+        self.assertEqual(len(data["pending_read_groups"]), 2)
+        groups = list(data["pending_read_groups"].values())
+        self.assertEqual([g["aggregation"] for g in groups], ["list", "sum"])
+        self.assertEqual(groups[1]["canonical_unit"], "W")
+        self.assertTrue(all(g["status"] == "pending" and g["requires_all_valid"] for g in groups))
+        self.assertTrue(all(not o["label_is_alias"] for o in data["objects"]
+                            if o["entity_id"] in {"sensor.charge_a", "sensor.charge_b", "sensor.production_a",
+                                                 "sensor.production_b", "sensor.reserve"}))
+        self.assertEqual(plan.after - plan.before, {"S01/T003"})
+        self.assertIn("PREDICTED B3 PRIVATE: PASS 9/9", lines)
+        self.assertIn("group_drafts=2 single_aliases=1", " ".join(lines))
+        self.assertNotIn("sensor.reserve", " ".join(lines))
+
+    def test_archived_migration_apply_and_preserve_test_contracts(self):
+        from migrate_archived_queries import run, perform_apply
+        root, tests, handles, rules = self._archived_migration_fixture()
+        original = {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
+        lines = []
+        with patch("migrate_archived_queries.private_test_files", return_value=[tests]), \
+                patch.object(runner.rclpy, "init", create=True) as init:
+            token = run(root, "snapshot.json", handles, rules, emit=lambda _: None)
+            self.assertTrue(perform_apply(root, "snapshot.json", handles, rules, token, emit=lines.append), lines)
+            init.assert_not_called()
+        backup, = (root / "migration_backups").glob("b4_*")
+        for p, raw in original.items():
+            saved = backup / p.relative_to(root)
+            if saved.exists():
+                self.assertEqual(saved.read_bytes(), raw)
+                self.assertEqual(saved.stat().st_mode & 0o777, 0o600)
+            if p not in (root / "knowledge/home_objects.yaml", root / "config/aliases.yaml", tests):
+                self.assertEqual(p.read_bytes(), raw)
+        self.assertEqual(tests.read_text().splitlines()[0], "# preserve comment")
+        expected = yaml.safe_load(original[tests])
+        expected["tests"][2]["expected"]["entity_id"] = "sensor.reserve"
+        self.assertEqual(yaml.safe_load(tests.read_text()), expected)
+        self.assertIn("B3 PRIVATE PASS: 9/9", lines)
+        self.assertIn("B4.4B APPLY PASS", " ".join(lines))
+
+    def test_archived_migration_requires_explicit_group_and_fresh_plan(self):
+        from migrate_archived_queries import prepare, perform_apply
+        root, tests, handles, rules = self._archived_migration_fixture()
+        original = {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
+        with patch("migrate_archived_queries.private_test_files", return_value=[tests]):
+            for selected, invalid, code in (
+                    (handles, {}, "GROUP_SELECTION_RULE_REQUIRED"),
+                    (handles, {"S01/T001": "sum", "S01/T002": "sum"}, "GROUP_QUANTITY_RULE_INVALID"),
+                    (handles + [handles[-1]], rules, "SELECTION_INVALID")):
+                with self.subTest(code=code), self.assertRaisesRegex(Exception, code):
+                    prepare(root, "snapshot.json", selected, invalid)
+            lines = []
+            self.assertFalse(perform_apply(root, "snapshot.json", handles, rules, "0"*64, emit=lines.append))
+        self.assertIn("PROPOSAL_ID_MISMATCH", " ".join(lines))
+        self.assertEqual(original, {p: p.read_bytes() for p in root.rglob("*") if p.is_file()})
+
+    def test_archived_migration_rolls_back_multiple_files(self):
+        import os
+        from migrate_archived_queries import run, perform_apply
+        root, tests, handles, rules = self._archived_migration_fixture()
+        original = {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
+        calls = []
+        def replace_then_fail(staged, destination):
+            os.replace(staged, destination)
+            calls.append(destination)
+            if len(calls) == 2:
+                raise OSError("private failure")
+        lines = []
+        with patch("migrate_archived_queries.private_test_files", return_value=[tests]):
+            token = run(root, "snapshot.json", handles, rules, emit=lambda _: None)
+            self.assertFalse(perform_apply(root, "snapshot.json", handles, rules, token,
+                                           replace=replace_then_fail, emit=lines.append))
+        self.assertIn("ROLLBACK PASS", lines)
+        self.assertEqual(len(calls), 2)
+        self.assertTrue(all(p.read_bytes() == raw for p, raw in original.items()))
+        self.assertFalse((root / ".b3_migration.lock").exists())
+        self.assertNotIn("private failure", " ".join(lines))
+
     def test_bounded_call_cancels(self):
         cli = Mock()
         future = cli.call_async.return_value

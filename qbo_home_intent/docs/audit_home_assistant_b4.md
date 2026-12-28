@@ -695,3 +695,57 @@ commande, pas de ROS init, pas de changement dans les permissions.
 Qualification locale fictive B4 RUNNER 66/66, dont détection
 des questions archivées, choix explicite de grandeur, distinctions
 classe/unité, confidentialité, capture périmée et CLI sans ROS.
+
+### B4.4B — Migration après revue opérateur
+
+Le script `scripts/migrate_archived_queries.py` reprend exactement les
+repères du rapport `--alias-review` et le même export privé récent.
+Il ne choisit jamais un capteur à la place de l'opérateur. Les nouvelles
+sources sont référencées dans `home_objects.yaml` avec une zone
+non renseignée et `label_is_alias: false` : leur libellé HA sert à
+l'affichage, pas à l'identification vocale implicite. Les alias explicites
+restent possibles. Les objets préexistants compatibles sont conservés.
+
+Pour une question à source unique, seuls les termes historiques effectivement
+présents et non ambigus sont réintroduits dans `aliases.yaml`. L'ID obsolète
+attendu du test est remplacé par l'ID explicitement sélectionné ; le texte,
+les autres assertions et les commentaires du test sont conservés.
+
+Pour une question à plusieurs sources, le choix explicite `--group CAS=list`
+(batteries distinctes, sans moyenne inventée) ou `--group CAS=sum` (puissances
+instantanées indépendantes confirmées par l'opérateur, future somme en W)
+est enregistré dans la section privée `pending_read_groups` de
+`knowledge/home_objects.yaml`. Chaque brouillon contient les membres et
+leurs unités relevées dans l'export, les anciens termes, et la règle
+`requires_all_valid`. Ce champ est une exigence pour la future qualification,
+pas une capacité existante. Les brouillons ne sont ni des objets HA virtuels,
+ni des autorisations, ni une source de réponses active. Un résultat complet
+exigera une lecture HA valide de tous les membres ; un état manquant ne
+sera pas remplacé par zéro. Les tests historiques de ces groupes restent
+inchangés et ne doivent pas réussir par sélection arbitraire d'un membre.
+
+Exemple entièrement fictif (repères de la revue locale, pas d'identifiants HA) :
+
+```bash
+python3 -B qbo_home_intent/scripts/migrate_archived_queries.py --dry-run \
+  --snapshot "$SNAPSHOT" --select S01/T001/battery/C001 S01/T001/battery/C002 \
+  S01/T002/volume/C001 --group S01/T001=list --local-details
+```
+
+Vérifier localement les ID, la nature physique et les unités des sources.
+Le dry-run refuse un export périmé, les incohérences, les conflits
+d'alias, la résolution d'une question de groupe vers une cible unique
+ou une régression des scénarios qui passaient. La capture n'atteste pas
+de la validité actuelle des mesures. Le rapport doit annoncer 9/9 et
+`APPLY_ELIGIBLE: YES`. Reprendre ensuite les mêmes arguments, remplacer
+`--dry-run` par `--apply --expect-plan PROPOSAL_ID_COMPLET`, ôter
+`--local-details`, et garder Home Intent arrêté pendant la migration.
+
+L'application recalcule et vérifie le jeton, prend le verrou B3, sauvegarde
+les sept YAML et les suites privées (répertoire 0700, fichiers 0600),
+puis remplace les seules sources concernées et rejoue les contrôles.
+Chaque remplacement est atomique ; en cas d'échec intercepté, la restauration
+est contrôlée à partir de la sauvegarde. En cas d'arrêt brutal pendant
+plusieurs remplacements, conserver la sauvegarde et vérifier les fichiers
+avant de redémarrer. Les archives B3, l'export HA, les règles de sécurité et
+les autres questions ne sont pas modifiés. Aucun accès ROS/HA.

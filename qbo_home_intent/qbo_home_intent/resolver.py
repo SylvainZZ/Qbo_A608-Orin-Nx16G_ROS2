@@ -32,7 +32,8 @@ class HomeResolver:
                           (device_class == "sensor" and DOMAIN_BY_CLASS[o["device_class"]] == "sensor")]
         if name:
             candidates = [o for o in candidates if normalize(name) in
-                          {normalize(a) for a in [o.get("label", ""), *o.get("aliases", [])]}]
+                          {normalize(a) for a in ([o.get("label", "")] if o.get("label_is_alias", True) else [])
+                           + o.get("aliases", [])}]
         if allowed_domains is not None:
             candidates = [o for o in candidates if o["entity_id"].split(".")[0] in allowed_domains]
         return candidates

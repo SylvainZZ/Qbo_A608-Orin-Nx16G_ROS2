@@ -66,7 +66,7 @@ class SlotExtractor:
             # A label equal to a known area name/alias must remain an area,
             # even if it happens to be the label of one particular device.
             label = normalize(obj.get("label", ""))
-            if label and label not in self._area_map:
+            if label and obj.get("label_is_alias", True) and label not in self._area_map:
                 self._device_map.setdefault(label, set()).add((target, kind))
             for alias in obj.get("aliases", []):
                 if alias:
