@@ -327,3 +327,68 @@ Si aucun export n'est disponible, reporter la vérification d'existence
 Auto-tests fictifs : 14/14, y compris absence de capture, compte
 incohérent, doublon d'identifiant, recherche exacte, métadonnées
 insuffisantes, absence de fuite et invariance des fichiers.
+
+## B3.1 — réconciliation validée par l'opérateur
+
+La première connexion HA réelle en lecture seule est validée par
+l'opérateur : READY, export privé depuis le nouveau bridge et
+rapprochement sur capture récente. Il a approuvé six créations d'objets
+à partir des correspondances exactes et l'archivage des quatre
+définitions sans correspondance dans l'export actuel. Une absence dans
+les états exportés n'est pas une preuve de suppression dans HA ; ces
+définitions restent disponibles pour une revue future.
+
+Le script de réconciliation est limité à cette forme approuvée
+(6 correspondances et 4 absences parmi 10 cibles distinctes ; classes
+et domaines approuvés, avec vérification des décisions A01–A10). Toute autre forme impose une nouvelle revue.
+Il exige une capture de moins de 24 h, avec un horodatage cohérent ;
+aucune mesure passée n'est considérée comme valide en temps réel.
+Les six objets ont un identifiant exact, un libellé et une classe issue
+des métadonnées HA / du domaine ; leurs zones restent vides, car
+l'export ne les fournit pas. Aucune capacité, permission ou règle de
+sécurité n'est ajoutée. Les propriétés optionnelles de l'ancien
+référentiel et les autres objets restent inchangés.
+
+Le mode dry-run projette exactement deux modifications, en préservant
+les commentaires hors des blocs archivés :
+
+- `knowledge/home_objects.yaml` : ajout en fin de liste des objets
+  approuvés, sans doublons ; pas de réécriture des objets historiques.
+- `config/aliases.yaml` : retrait des quatre seules définitions
+  approuvées pour l'archivage. Les autres alias restent actifs.
+
+L'application exige un token lié aux sept YAML, au contenu de l'export
+sélectionné, à l'archive et aux deux propositions. Elle ne s'effectue
+que si le préflight des candidats en mémoire donne strictement 9/9.
+
+Depuis `~/qbo_ws/src`, avec le nom exact de la capture récente exportée
+(la variable `SNAPSHOT` utilisée lors de l'export est réutilisable
+dans le même terminal) :
+
+```bash
+python3 -B qbo_home_intent/scripts/probe_b3_alias_reconcile.py --dry-run --snapshot "$SNAPSHOT"
+# Après vérification du rapport et du token issu de celui-ci :
+read -r -p "Token du dry-run : " PLAN_TOKEN
+python3 -B qbo_home_intent/scripts/probe_b3_alias_reconcile.py --apply \
+  --snapshot "$SNAPSHOT" --expect-plan "$PLAN_TOKEN"
+python3 -B qbo_home_intent/scripts/probe_b3.py --private-check
+```
+
+Le backup sous `~/qbo_private/home_intent/migration_backups/`
+contient les sept originaux octet par octet et
+`archived_aliases.yaml` (les quatre définitions séparées, non lues
+par le moteur). Il est vérifié avant écriture. Les remplacements sont
+atomiques par fichier ; contrôle d'intégrité et préflight 9/9 après
+écriture, restauration en cas d'erreur récupérable ou Ctrl-C. Comme
+pour la migration précédente, garder le moteur arrêté, ne pas éditer
+les fichiers pendant l'application, et conserver la sauvegarde en
+cas d'interruption forcée. Aucun appel réseau, ROS ni HA pendant
+cette réconciliation et aucun contenu privé affiché.
+
+Auto-tests : 13/13 avec données fictives, dont génération sans
+écriture, vérification de la limite de fraîcheur, refus de plan périmé,
+sauvegarde, archivage, conservation de zones non devinées, contrôles
+9/9 et restaurations simulées. Les probes existants de migration
+24/24, de rapprochement 14/14 et B3 56/56 (doubles ROS) restent conformes.
+La validation effective des fichiers privés reste sous le contrôle
+de l'opérateur sur Qbo.
