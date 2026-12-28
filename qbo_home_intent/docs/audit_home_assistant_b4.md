@@ -93,3 +93,95 @@ installées confirmés par l'opérateur au commit 92e5759. Simplification
 du probe ensuite : une seule question, sans ID à saisir. La lecture
 réelle reste à confirmer ; cette adaptation du script ne nécessite
 pas de recompilation.
+
+## B4.1 validation opérateur et passage aux suites YAML
+
+Sur `e54a959`, l'opérateur a confirmé la résolution de l'entité choisie
+et la concordance de l'état lu avec Home Assistant. Un autre énoncé
+naturel a cependant été refusé et Ctrl-C a provoqué une trace
+KeyboardInterrupt. L'analyse a reproduit la différence entre les
+élisions typographiées et les anciennes formes YAML séparées par une
+espace (par exemple `l'état` et `l etat`). Le normaliseur les rapproche
+sans réécrire les fichiers privés et sans transformer les identifiants
+HA. Une autre ambiguïté éventuelle doit toujours être traitée comme telle.
+`main.py` traite KeyboardInterrupt/ExternalShutdownException comme des
+arrêts normaux, ferme l'exécuteur puis le nœud et le contexte ROS. Les
+autres exceptions ne sont pas assimilées à un arrêt normal.
+
+On abandonne la multiplication des essais interactifs par domaine.
+Le runner YAML historique devient l'outil commun, réutilisant les suites
+`tests: [{text, expected}, ...]` déjà présentes dans le répertoire privé.
+Les scénarios sont validés avant tout appel ROS ; les clés dupliquées et
+attentes inconnues/vides sont refusées. Les résultats par défaut ne
+contiennent ni nom de fichier privé, ni phrase, ni identifiant ou valeur.
+Les détails peuvent être consultés localement (`--local-details`), sans
+les partager. Les paramètres attendus sont comparés intégralement si le
+champ est présent (même un mapping vide). Chaque demande est indépendante,
+sans contexte conversationnel partagé.
+
+Depuis un environnement ROS chargé, après recompilation de qbo_home_intent :
+
+```bash
+ros2 run qbo_home_intent runner_tests
+```
+
+Tous les YAML de `~/qbo_private/home_intent/tests/` sont testés via
+`/home_intent/parse` avec resolve=true, execute=false. Même les intentions
+de contrôle sont seulement analysées. Le bridge n'est pas nécessaire.
+Un seul fichier peut être sélectionné en argument. Les anciens scénarios
+peuvent rester inchangés, sauf correction d'attentes historiquement
+incomplètes ou erronées signalées par le rapport.
+
+Pour une lecture réelle, ajouter **uniquement à un scénario de lecture
+choisi** une clé `read` à côté de `text` et `expected` (cf.
+[scénarios génériques](../test/scenarios.example.yaml)) :
+
+```yaml
+tests:
+  - text: "Quel est l'état de la lampe de démonstration ?"
+    expected:
+      intent_type: query
+      status: resolved
+      action: read_state
+      device_class: light
+      entity_id: light.example
+      parameters: {}
+      confirmation_required: false
+    read:
+      success: true
+      codes: [HA_LIGHT_ON, HA_LIGHT_OFF]
+```
+
+L'identifiant fictif doit être remplacé dans le fichier privé par
+l'attente indépendante de l'opérateur ; aucune saisie interactive. Les
+deux codes signifient qu'un état valide on ou off suffit au test,
+pas que la valeur réelle est connue d'avance. Pour tester une abstention
+délibérée, un scénario peut attendre `success: false` et un code d'échec
+autorisé (p. ex. STATE_UNKNOWN). Une vérification indépendante de la valeur
+affichée dans HA reste utile ; le runner vérifie le contrat de réponse,
+pas l'état physique de l'équipement.
+
+Avec bridge READY et accord opérateur :
+
+```bash
+ros2 run qbo_home_intent runner_tests --read-only
+```
+
+Ce mode parcourt les mêmes suites ; les seuls appels execute sont ceux
+dont la clé read est déclarée et dont la résolution correspond aux
+attentes query/resolved/action/classe/ID, sans paramètre ni confirmation.
+Il vérifie le résultat, la cible, la formulation lumineuse et le code.
+Aucun contrôle réel, aucune confirmation, aucun réessai. Un timeout ROS
+interrompt la suite. Les cas non marqués restent parse-only. Toute
+absence de scénario read en mode read-only est un échec explicite.
+`--live` (ancien mode vocal) reste interdit.
+
+La limitation B4.1 aux lectures réelles de lumières reste en place ;
+l'étape suivante étendra les contrats de lecture aux autres familles,
+sans multiplier les probes interactifs. Les scénarios YAML pourront
+les couvrir dans le même runner. Pas de modification de données privées.
+
+Non-régression locale avec doubles ROS : B4 RUNNER 24/24,
+B1 28/28, B3 56/56, B4 LIGHT 20/20. Les tests de données privées
+fictives restent conformes. La compilation Humble et l'arrêt réel sur
+Qbo restent à vérifier.

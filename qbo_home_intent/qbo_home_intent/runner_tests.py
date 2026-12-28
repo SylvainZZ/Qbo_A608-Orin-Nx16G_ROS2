@@ -1,43 +1,127 @@
-"""Test runner: calls /home_intent/parse for each case in tests/*.yaml."""
-
+"""Private YAML scenario runner. Parse-only by default; optional declared safe reads."""
 from __future__ import annotations
 
-import sys
+import argparse
 from pathlib import Path
 from typing import Any
 
 import rclpy
-import yaml
-from .private_data import private_test_files
 from rclpy.node import Node
+from qbo_home_interfaces.msg import HomeIntent, IntentResult
+from qbo_home_interfaces.srv import ParseHomeCommand, ExecuteHomeIntent
 
-from qbo_home_interfaces.srv import ParseHomeCommand
+from .private_data import private_test_files
+from .reference import load_mapping, ReferenceError
+from .execution_policy import READ_ACTIONS, validate_target, fingerprint
+from .executor import LIGHT_SUCCESS_CODES, READ_FAILURE_CODES, light_state_response
 
 _INTENT_TYPE = {"unknown": 0, "control": 1, "query": 2, "status": 3, "cancel": 4}
 _STATUS = {"parsed": 0, "resolved": 1, "needs_clarification": 2, "rejected": 3}
-
-_G = "\033[92m"   # green
-_R = "\033[91m"   # red
-_Y = "\033[93m"   # yellow
-_B = "\033[1m"    # bold
-_D = "\033[2m"    # dim
-_X = "\033[0m"    # reset
-
-_SEP_D = "\u2550" * 72   # ════... (double, file header)
-_SEP_S = "\u2500" * 72   # ────... (single, final summary)
-
-def _call_parse(node: Node, cli, text: str) -> ParseHomeCommand.Response | None:
-    req = ParseHomeCommand.Request()
-    req.text = text
-    req.session_id = "test_runner"
-    req.resolve = True
-    req.execute = False  # never trigger real HA actions during tests
-    future = cli.call_async(req)
-    rclpy.spin_until_future_complete(node, future, timeout_sec=10.0)
-    return future.result()
+_TEXT_FIELDS = {"action", "area", "device_class", "entity_id", "missing_slot", "reason_code"}
+_EXPECTED_FIELDS = _TEXT_FIELDS | {
+    "intent_type", "status", "parameters", "parameter_units", "risk_level", "confirmation_required",
+}
+# Only known parser codes are printed in a shareable report.
+_REASON_CODES = frozenset({
+    "TEXT_INVALID", "CANCELLED", "NEGATED_OR_EXCLUDED", "COMPOUND_OR_CONDITIONAL",
+    "AREA_AMBIGUOUS", "TARGET_AMBIGUOUS", "ACTION_UNKNOWN", "QUERY_CONTROL_CONFLICT",
+    "MULTIPLE_ACTIONS", "ACTION_AMBIGUOUS", "VALUE_MISSING_OR_MULTIPLE", "UNIT_MISMATCH",
+    "VALUE_INVALID", "UNEXPECTED_VALUE", "UNRECOGNIZED_WORDS", "TARGET_MISSING",
+    "INVALID_PARAMETERS", "TARGET_TYPE_MISSING", "TARGET_NOT_FOUND_OR_CONFLICT",
+    "CAPABILITY_REJECTED", "CAPABILITY_VALUE_REJECTED",
+})
 
 
-def _extract_actual(resp: ParseHomeCommand.Response) -> dict[str, Any]:
+def _normalize_expected(raw: dict) -> dict[str, Any]:
+    """Validate assertions before any ROS request, preserving historical YAML format."""
+    if not isinstance(raw, dict):
+        raise ReferenceError("EXPECTED_INVALID")
+    result = {k: v for k, v in raw.items() if k != "note"}
+    if (not result or set(result) - _EXPECTED_FIELDS
+            or not any(k not in {"parameters", "parameter_units"} or v for k, v in result.items())):
+        raise ReferenceError("EXPECTED_EMPTY_OR_UNKNOWN_FIELD")
+    for field, names in (("intent_type", _INTENT_TYPE), ("status", _STATUS)):
+        if field in result:
+            value = result[field]
+            if isinstance(value, str):
+                value = names.get(value, -1)
+            if type(value) is not int or value not in names.values():
+                raise ReferenceError("EXPECTED_ENUM_INVALID")
+            result[field] = value
+    for field in _TEXT_FIELDS:
+        if field in result and not isinstance(result[field], str):
+            raise ReferenceError("EXPECTED_TEXT_INVALID")
+    if "risk_level" in result and (type(result["risk_level"]) is not int
+                                   or not 0 <= result["risk_level"] <= 255):
+        raise ReferenceError("EXPECTED_RISK_INVALID")
+    if "confirmation_required" in result and type(result["confirmation_required"]) is not bool:
+        raise ReferenceError("EXPECTED_CONFIRMATION_INVALID")
+    for field in ("parameters", "parameter_units"):
+        if field in result:
+            values = result[field]
+            if not isinstance(values, dict) or not all(
+                isinstance(k, str) and k and
+                (isinstance(v, str) or (field == "parameters" and type(v) in (float, int)))
+                for k, v in values.items()
+            ):
+                raise ReferenceError("EXPECTED_PARAMETERS_INVALID")
+    return result
+
+
+def _validate_read(raw, expected):
+    if not isinstance(raw, dict) or set(raw) - {"success", "codes"} or type(raw.get("success")) is not bool:
+        raise ReferenceError("READ_EXPECTATION_INVALID")
+    codes = raw.get("codes")
+    allowed = LIGHT_SUCCESS_CODES if raw["success"] else READ_FAILURE_CODES
+    if not isinstance(codes, list) or not codes or any(
+        not isinstance(code, str) or code not in allowed for code in codes
+    ):
+        raise ReferenceError("READ_CODES_INVALID")
+    # Explicit, independently declared contract: not just trusting what the parser guessed.
+    if (expected.get("intent_type") != HomeIntent.INTENT_QUERY
+            or expected.get("status") != HomeIntent.STATUS_RESOLVED
+            or expected.get("action") not in READ_ACTIONS
+            or not validate_target(expected.get("entity_id", ""), expected.get("device_class", ""),
+                                   expected.get("action", ""))
+            or expected.get("confirmation_required", False) or expected.get("parameters")):
+        raise ReferenceError("READ_TARGET_EXPECTATION_REQUIRED")
+    return {"success": raw["success"], "codes": frozenset(codes)}
+
+
+def _load_cases(path: Path):
+    data = load_mapping(path)
+    tests = data.get("tests")
+    if not isinstance(tests, list) or not tests:
+        raise ReferenceError("SUITE_EMPTY_OR_INVALID")
+    cases = []
+    for case in tests:
+        if not isinstance(case, dict) or not isinstance(case.get("text"), str) or not case["text"].strip():
+            raise ReferenceError("CASE_TEXT_INVALID")
+        expected = _normalize_expected(case.get("expected"))
+        read = _validate_read(case["read"], expected) if "read" in case else None
+        cases.append((case["text"], expected, read))
+    return cases
+
+
+def _call(node, cli, request, timeout):
+    """Bounded single request, no retry and no raw exception text."""
+    try:
+        future = cli.call_async(request)
+        rclpy.spin_until_future_complete(node, future, timeout_sec=timeout)
+        if not future.done():
+            future.cancel()
+            return None
+        return future.result()
+    except Exception:
+        return None
+
+
+def _call_parse(node: Node, cli, text: str):
+    return _call(node, cli, ParseHomeCommand.Request(
+        text=text, session_id="", resolve=True, execute=False), 10.0)
+
+
+def _extract_actual(resp):
     intent = resp.intent
     return {
         "intent_type": intent.intent_type,
@@ -49,125 +133,187 @@ def _extract_actual(resp: ParseHomeCommand.Response) -> dict[str, Any]:
         "missing_slot": intent.missing_slot,
         "reason_code": intent.reason_code,
         "parameters": {p.name: p.value for p in intent.parameters},
+        "parameter_units": {p.name: p.unit for p in intent.parameters},
         "risk_level": intent.risk_level,
         "confirmation_required": intent.confirmation_required,
     }
 
 
-def _normalize_expected(raw: dict) -> dict[str, Any]:
-    result = dict(raw)
-    if isinstance(result.get("intent_type"), str):
-        result["intent_type"] = _INTENT_TYPE.get(result["intent_type"], -1)
-    if isinstance(result.get("status"), str):
-        result["status"] = _STATUS.get(result["status"], -1)
-    return result
-
-
-def _compare(expected: dict, actual: dict) -> list[tuple[str, Any, Any]]:
-    """Return (field, expected, actual) for every mismatch."""
+def _compare(expected, actual):
     mismatches = []
-    for field, exp_val in expected.items():
-        if field == "note":
-            continue
+    for field, value in expected.items():
+        got = actual.get(field)
         if field == "parameters":
-            for k, v in exp_val.items():
-                got = actual.get("parameters", {}).get(k)
-                if str(got) != str(v):
-                    mismatches.append((f"parameters.{k}", v, got))
+            # Preserve YAML numeric expectations against ROS string values;
+            # check the complete mapping, including forbidden extra parameters.
+            equal = {k: str(v) for k, v in value.items()} == got
         else:
-            got = actual.get(field)
-            if got != exp_val:
-                mismatches.append((field, exp_val, got))
+            equal = value == got
+        if not equal:
+            mismatches.append((field, value, got))
     return mismatches
 
 
-def _run_file(node: Node, cli, yaml_path: Path) -> tuple[int, int]:
-    with open(yaml_path, encoding="utf-8") as fh:
-        data = yaml.safe_load(fh)
-    tests = data.get("tests", []) if isinstance(data, dict) else []
-    if not isinstance(tests, list) or not tests:
-        print("FAIL: suite vide ou invalide")
-        return 0, 1
-    passed = 0
+def _parse_contract(response):
+    return (response.success and not response.result.success and not response.result.affected_entities
+            and response.result.status not in (IntentResult.STATUS_SUCCESS, IntentResult.STATUS_SIMULATED)
+            and response.intent.request_id and response.result.request_id == response.intent.request_id
+            and fingerprint(response.result.intent) == fingerprint(response.intent))
 
-    print(f"\n{_B}{_SEP_D}{_X}")
-    print(f"{_B}  {yaml_path.name}  \u2014  {len(tests)} test(s){_X}")
-    print(f"{_B}{_SEP_D}{_X}")
 
-    for i, case in enumerate(tests, 1):
-        text = case["text"]
-        expected = _normalize_expected(case.get("expected", {}))
+def _read_allowed(intent, expected):
+    return (intent.intent_type == HomeIntent.INTENT_QUERY and intent.status == HomeIntent.STATUS_RESOLVED
+            and intent.action in READ_ACTIONS and intent.action == expected["action"]
+            and intent.target.entity_id == expected["entity_id"]
+            and intent.target.device_class == expected["device_class"]
+            and validate_target(intent.target.entity_id, intent.target.device_class, intent.action)
+            and not intent.confirmation_required and not intent.parameters)
 
-        resp = _call_parse(node, cli, text)
-        if resp is None:
-            print(f"  {_R}\u2717{_X} [{i:02d}] TIMEOUT  {_D}{text!r}{_X}")
+
+def _read_result(response, original, expectation):
+    """Check returned result and ensure the read didn't mutate a device."""
+    result = response.result
+    if (response.success != result.success or result.success != expectation["success"]
+            or result.request_id != original.request_id
+            or fingerprint(result.intent) != fingerprint(original)
+            or result.affected_entities or not result.spoken_response):
+        return "READ_RESULT_CONTRACT"
+    if result.success:
+        code = result.technical_message
+        if (result.status != IntentResult.STATUS_SUCCESS or result.error_code
+                or code not in expectation["codes"]):
+            return "READ_RESULT_UNEXPECTED"
+        if code in LIGHT_SUCCESS_CODES:
+            state = "on" if code == "HA_LIGHT_ON" else "off"
+            if result.spoken_response != light_state_response(state)[1]:
+                return "READ_RESPONSE_MISMATCH"
+    else:
+        code = result.error_code
+        if (result.status != IntentResult.STATUS_FAILED or result.technical_message
+                or code not in expectation["codes"]):
+            return "READ_RESULT_UNEXPECTED"
+    return ""
+
+
+def _run_cases(node, parse_cli, read_cli, cases, number, local_details=False):
+    passed = reads = read_passed = 0
+    print(f"Suite {number:02d}: {len(cases)} scénario(s)")
+    for i, (text, expected, read) in enumerate(cases, 1):
+        prefix = f"S{number:02d}/T{i:03d}"
+        if local_details:
+            print(f"  {prefix} (local) {text!r}")
+        response = _call_parse(node, parse_cli, text)
+        if response is None:
+            print(f"  {prefix}: FAIL PARSE_NO_RESPONSE — suite interrompue")
+            return passed, reads, read_passed, False
+        actual = _extract_actual(response)
+        mismatches = _compare(expected, actual)
+        if not _parse_contract(response) or mismatches:
+            fields = ",".join(field for field, _, _ in mismatches) or "PARSE_CONTRACT"
+            reason = actual["reason_code"] if actual["reason_code"] in _REASON_CODES else "-"
+            print(f"  {prefix}: FAIL {fields} reason={reason}")
+            if local_details:
+                for field, exp, got in mismatches:
+                    print(f"    {field}: attendu={exp!r}, obtenu={got!r}")
             continue
 
-        actual = _extract_actual(resp)
-        mismatches = _compare(expected, actual)
-
-        if resp.success and any(k != "note" and (k != "parameters" or v)
-                                for k, v in expected.items()) and not mismatches:
-            passed += 1
-            print(f"  {_G}\u2713{_X} [{i:02d}]  {_D}{text!r}{_X}")
+        if read_cli is not None and read is not None:
+            if not _read_allowed(response.intent, expected):
+                print(f"  {prefix}: FAIL READ_NOT_PERMITTED")
+                continue
+            reads += 1
+            reply = _call(node, read_cli, ExecuteHomeIntent.Request(
+                intent=response.intent, dry_run=False), 20.0)
+            if reply is None:
+                print(f"  {prefix}: FAIL READ_NO_RESPONSE — suite interrompue")
+                return passed, reads, read_passed, False
+            error = _read_result(reply, response.intent, read)
+            if error:
+                # The server may have refused because HA is down or the
+                # family is not yet qualified. Never echo arbitrary payloads.
+                code = reply.result.error_code
+                safe = code if code in READ_FAILURE_CODES else "-"
+                print(f"  {prefix}: FAIL {error} reason={safe}")
+                continue
+            read_passed += 1
+            if local_details:
+                print(f"    {reply.result.spoken_response}")
+            print(f"  {prefix}: PASS PARSE + READ")
         else:
-            print(f"  {_R}\u2717{_X} [{i:02d}]  {_B}{text!r}{_X}")
-            for field, exp_val, act_val in mismatches:
-                print(f"         {_Y}{field:<24}{_X}"
-                      f"  attendu {_G}{exp_val!r}{_X}"
-                      f"  obtenu  {_R}{act_val!r}{_X}")
-
-    status_line = f"{_G}{passed}/{len(tests)}{_X}" if passed == len(tests) else f"{_R}{passed}/{len(tests)}{_X}"
-    print(f"  {_D}  \u2514 {status_line} passé(s){_X}")
-    return passed, len(tests)
+            print(f"  {prefix}: PASS PARSE")
+        passed += 1
+    return passed, reads, read_passed, True
 
 
-def main(args=None) -> None:
-    import argparse
-    parser = argparse.ArgumentParser(description="Run qbo_home_intent test suites")
-    parser.add_argument("files", nargs="*",
-                        help="Fichiers YAML spécifiques (défaut: tous les tests)")
-    parser.add_argument("--live", action="store_true",
-                        help="Mode vocal désactivé durant la qualification")
-    parsed, ros_args = parser.parse_known_args()
-
+def main(args=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("files", nargs="*", help="Fichiers YAML (défaut: tous les tests privés)")
+    parser.add_argument("--live", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--read-only", action="store_true",
+                        help="Effectuer uniquement les lectures explicitement déclarées dans read")
+    parser.add_argument("--local-details", action="store_true",
+                        help="Afficher phrases et valeurs locales (ne pas partager ce rapport)")
+    parsed, ros_args = parser.parse_known_args(args)
     if parsed.live:
-        parser.error("Mode vocal désactivé pendant la qualification B1 (aucune commande réelle).")
+        parser.error("Mode vocal désactivé pendant la qualification (aucune commande réelle).")
+    # Validate all suites before even creating a ROS node.
     try:
-        yaml_files = [Path(f) for f in parsed.files] if parsed.files else private_test_files()
-    except (OSError, ValueError) as exc:
-        parser.error(str(exc))
+        paths = [Path(f).expanduser() for f in parsed.files] if parsed.files else private_test_files()
+        suites = []
+        for number, path in enumerate(paths, 1):
+            try:
+                suites.append(_load_cases(path))
+            except ReferenceError as exc:
+                print(f"SUITE {number:02d} FAIL: {exc}")
+                raise SystemExit(1) from None
+    except (OSError, ValueError):
+        print("RUNNER FAIL: SUITES_UNAVAILABLE")
+        raise SystemExit(1) from None
+    count = sum(len(cases) for cases in suites)
+    declared = sum(read is not None for cases in suites for _, _, read in cases)
+    if parsed.read_only and not declared:
+        print("RUNNER FAIL: NO_DECLARED_READS (aucune clé read dans les scénarios)")
+        raise SystemExit(1)
+    if parsed.local_details:
+        print("MODE LOCAL : ne pas partager ces détails privés.")
+    print("MODE:", "PARSE + DECLARED READS (no writes)" if parsed.read_only else "PARSE ONLY (no HA call)")
+
     rclpy.init(args=ros_args)
-
-    node = Node("home_intent_test_runner")
-    cli = node.create_client(ParseHomeCommand, "/home_intent/parse")
-    node.get_logger().info("Attente du service /home_intent/parse …")
-    if not cli.wait_for_service(timeout_sec=5.0):
-        node.get_logger().error(
-            "/home_intent/parse indisponible.\n"
-            "  Vérifiez que le nœud est lancé : ros2 launch qbo_home_intent home_intent.launch.py\n"
-            "  Ou : ros2 node list | grep home_intent"
-        )
-        rclpy.shutdown()
-        sys.exit(1)
-
-    total_passed = total_tests = 0
+    node = None
+    passed = attempted_reads = read_passed = 0
+    completed = False
     try:
-        for yaml_path in yaml_files:
-            p, t = _run_file(node, cli, yaml_path)
-            total_passed += p
-            total_tests += t
+        node = Node("home_intent_test_runner")
+        parse_cli = node.create_client(ParseHomeCommand, "/home_intent/parse")
+        if not parse_cli.wait_for_service(timeout_sec=5.0):
+            print("RUNNER FAIL: PARSE_SERVICE_UNAVAILABLE")
+            raise SystemExit(1)
+        read_cli = None
+        if parsed.read_only:
+            read_cli = node.create_client(ExecuteHomeIntent, "/home_intent/execute")
+            if not read_cli.wait_for_service(timeout_sec=5.0):
+                print("RUNNER FAIL: EXECUTE_SERVICE_UNAVAILABLE")
+                raise SystemExit(1)
+        for number, cases in enumerate(suites, 1):
+            p, r, ok, completed = _run_cases(node, parse_cli, read_cli, cases, number, parsed.local_details)
+            passed += p
+            attempted_reads += r
+            read_passed += ok
+            if not completed:
+                break
+    except KeyboardInterrupt:
+        print("RUNNER STOP: INTERRUPTED")
     finally:
-        node.destroy_node()
-        rclpy.shutdown()
-
-    failed = total_tests - total_passed
-    col = _G if failed == 0 and total_tests > 0 else _R
-    print(f"\n{_B}{_SEP_S}{_X}")
-    print(f"  {_B}TOTAL : {col}{total_passed}/{total_tests} passés{_X}  "
-          f"{_R if failed else _D}({failed} échec(s)){_X}")
-    print(f"{_B}{_SEP_S}{_X}\n")
-    sys.exit(0 if total_tests > 0 and failed == 0 else 1)
+        try:
+            if node is not None:
+                node.destroy_node()
+        finally:
+            rclpy.try_shutdown()
+    success = completed and passed == count and (not parsed.read_only or read_passed == declared)
+    print(f"YAML {'PASS' if success else 'FAIL'}: {passed}/{count}")
+    if parsed.read_only:
+        print(f"READS: {read_passed}/{declared} passed; attempted={attempted_reads}")
+    raise SystemExit(0 if success else 1)
 
 
 if __name__ == "__main__":

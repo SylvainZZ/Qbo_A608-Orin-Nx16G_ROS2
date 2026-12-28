@@ -1,0 +1,37 @@
+# Fictitious examples only: adapt to the actual private inventory and aliases.
+# Copy/select individual scenarios locally; never commit the adapted file.
+tests:
+  - text: "Quel est l'état de la lampe de démonstration ?"
+    expected:
+      intent_type: query
+      status: resolved
+      action: read_state
+      device_class: light
+      entity_id: light.example
+      parameters: {}
+      confirmation_required: false
+    # Without --read-only this is still only a parse/resolve test.
+    # Both valid states are acceptable, whichever HA currently reports.
+    read:
+      success: true
+      codes: [HA_LIGHT_ON, HA_LIGHT_OFF]
+
+  - text: "Allume la lampe de démonstration"
+    expected:
+      intent_type: control
+      status: resolved
+      action: turn_on
+      device_class: light
+      entity_id: light.example
+      parameters: {}
+    # No read marker, never executed, even in --read-only mode.
+
+  - text: "Quelle est la température du local exemple ?"
+    expected:
+      intent_type: query
+      status: resolved
+      action: read_temperature
+      device_class: temperature
+      entity_id: sensor.example_temperature
+      parameters: {}
+    # Classification/resolution only until numerical reads are qualified.

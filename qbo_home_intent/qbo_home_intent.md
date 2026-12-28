@@ -276,8 +276,14 @@ ros2 run qbo_home_intent runner_tests \
     "$HOME/qbo_private/home_intent/tests/safety_commands.yaml"
 ```
 
-Le runner YAML ne déclenche pas d'action réelle. Le mode vocal historique
-`--live` est désactivé durant la qualification.
+Le runner YAML est parse-only par défaut : aucune lecture ni écriture HA.
+Le mode vocal historique `--live` est désactivé durant la qualification.
+`--read-only` permet uniquement les lectures explicitement déclarées
+dans les scénarios (clé `read`) dont la résolution correspond à l'entité
+attendue ; aucune écriture. Le compte rendu est anonymisé par défaut.
+Voir [guide B4](docs/audit_home_assistant_b4.md) et
+[exemples fictifs](test/scenarios.example.yaml). Les détails d'échec
+peuvent être affichés avec `--local-details` (ne pas partager ce rapport).
 
 ### Synchronisation Home Assistant
 
