@@ -116,7 +116,7 @@ puis sourcer l'overlay. Aucun démarrage de profil ni de SBE.
 
 ```bash
 cd ~/qbo_ws
-colcon build --packages-select qbo_home_interfaces qbo_home_intent --symlink-install
+colcon build --packages-select qbo_home_interfaces qbo_home_intent
 source install/setup.bash
 cd src
 python3 -B qbo_home_intent/scripts/probe_b3.py
@@ -143,3 +143,31 @@ B4 : mesures et unités remontées par HA, états inconnus/indisponibles,
 fraîcheur et formulations fiables. B5 : simulation de commandes et
 confirmation vérifiée. B6 : diagnostics et confidentialité à l'exécution.
 AIML V2, Talk & Listen, Bringup, interface web et SBE restent inchangés.
+
+## Revue des ressources privées héritées — contrôle détaillé
+
+Validation opérateur du commit `f1b6235` : compilation réussie avec
+le mode d’installation habituel (sans `--symlink-install`), champ
+`reason_code` présent, probe B3 avec interfaces ROS installées 56/56.
+Le contrôle privé n’est pas encore validé : doublons YAML et objets
+virtuels sans identifiant HA conforme. Ne pas lancer le moteur réel.
+
+Le diagnostic complémentaire est exclusivement en lecture :
+
+```bash
+cd ~/qbo_ws/src
+python3 -B qbo_home_intent/scripts/probe_b3_private_detail.py
+```
+
+Il recense toutes les occurrences dupliquées, y compris les doublons
+imbriqués, avec les lignes de l’occurrence précédente et de sa répétition.
+`IDENTICAL_STRUCTURE` signifie que les deux arbres YAML ont une
+structure identique (ordre compris), pas que la suppression a été
+autorisée. `DIFFERENT_OR_REORDERED` impose une revue locale. Les objets
+virtuels non conformes sont classés par forme (identifiant absent, vide,
+liste, format invalide, etc.) sans présenter de valeurs ni de clés
+personnalisées. Ce diagnostic ne remplace pas le contrôle strict 9/9.
+Il ne crée ni sauvegarde, ni fichier, et n’effectue aucune réparation.
+Son code de sortie est 1 lorsqu’il détecte des anomalies.
+Ne rien supprimer, notamment dans les règles de sécurité et les objets
+virtuels, avant d’avoir compris le rôle de chaque définition.
