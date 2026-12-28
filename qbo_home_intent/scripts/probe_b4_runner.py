@@ -371,6 +371,129 @@ class RunnerTests(unittest.TestCase):
         call.assert_called_once()
         shutdown.assert_called_once()
 
+    def _diagnostic_fixture(self):
+        from qbo_home_intent.case_diagnostics import CaseDiagnostics
+        fixture = B3Tests()
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        # One unassigned sensor (as after a read-only inventory migration).
+        data = yaml.safe_load(fixture.paths["knowledge/home_objects.yaml"].read_text())
+        for obj in data["objects"]:
+            if obj["entity_id"] == "sensor.temp":
+                obj["area"] = ""
+        fixture.paths["knowledge/home_objects.yaml"].write_text(yaml.safe_dump(data))
+        archive = fixture.root / "migration_backups" / "example" / "archived_aliases.yaml"
+        archive.parent.mkdir(parents=True)
+        archive.write_text(yaml.safe_dump({"devices": {}, "sensors": {
+            "archived_demo": {"aliases": ["ancien capteur fictif"], "entity_id": "sensor.archived_demo"}
+        }}), encoding="utf-8")
+        return fixture, CaseDiagnostics
+
+    def test_diagnostic_reports_wrong_zone_and_unassigned_object(self):
+        fixture, diagnostics = self._diagnostic_fixture()
+        diag = diagnostics(fixture.paths.__getitem__, fixture.root)
+        expected = runner._normalize_expected({"intent_type": "query", "entity_id": "sensor.temp"})
+        ok, reason, lines = diag.evaluate("Quelle température pièce alpha", expected)
+        self.assertFalse(ok)
+        self.assertEqual(reason, "TARGET_NOT_FOUND_OR_CONFLICT")
+        output = " ".join(lines)
+        self.assertIn("phase=RESOLVE", output)
+        self.assertIn("object_zone=UNASSIGNED", output)
+        self.assertIn("parsed_zone_match=NONE", output)
+        self.assertIn("class=1/0", output)
+        self.assertNotIn("sensor.temp", output)
+        self.assertNotIn("pièce alpha", output)
+
+    def test_diagnostic_detects_wrong_entity_and_archived_alias(self):
+        fixture, diagnostics = self._diagnostic_fixture()
+        diag = diagnostics(fixture.paths.__getitem__, fixture.root)
+        wrong = runner._normalize_expected({"intent_type": "query", "entity_id": "light.example_b"})
+        ok, _, lines = diag.evaluate("quel état spot", wrong)
+        self.assertFalse(ok)
+        output = " ".join(lines)
+        self.assertIn("phase=EXPECTATION", output)
+        self.assertIn("phrase_active=OTHER", output)
+        self.assertIn("resolved_id=DIFFERENT", output)
+        self.assertNotIn("light.example_b", output)
+        archived = runner._normalize_expected({"intent_type": "query", "entity_id": "sensor.archived_demo"})
+        ok, reason, lines = diag.evaluate("quel état ancien capteur fictif", archived)
+        self.assertFalse(ok)
+        output = " ".join(lines)
+        self.assertIn("expected_id=ABSENT", output)
+        self.assertIn("archive=YES", output)
+        self.assertIn("phrase_archived=MATCH", output)
+        self.assertNotIn("ancien capteur fictif", output)
+        self.assertNotIn("sensor.archived_demo", output)
+
+    def test_diagnostic_domain_filter_independent_count(self):
+        fixture, diagnostics = self._diagnostic_fixture()
+        diag = diagnostics(fixture.paths.__getitem__, fixture.root)
+        expected = runner._normalize_expected({"intent_type": "control",
+            "action": "open", "entity_id": "switch.example"})
+        ok, reason, lines = diag.evaluate("ouvre interrupteur", expected)
+        self.assertFalse(ok)
+        self.assertEqual(reason, "TARGET_NOT_FOUND_OR_CONFLICT")
+        output = " ".join(lines)
+        self.assertIn("id=1/1", output)
+        self.assertIn("domain(cover)=1/0", output)
+        self.assertIn("expected_domain=switch", output)
+        self.assertNotIn("switch.example", output)
+
+    def test_diagnostic_actual_handler_contract_and_no_writes(self):
+        fixture, diagnostics = self._diagnostic_fixture()
+        reference_bytes = {str(path): path.read_bytes() for path in fixture.paths.values()}
+        diag = diagnostics(fixture.paths.__getitem__, fixture.root)
+        cases = [
+            ("quel état spot", runner._normalize_expected({"intent_type": "query",
+                "entity_id": "light.example_a"}), None),
+            ("allume lampe", runner._normalize_expected({"intent_type": "control",
+                "status": "needs_clarification", "missing_slot": "area"}), None),
+            ("quel état spot", runner._normalize_expected({"intent_type": "query",
+                "entity_id": "light.example_b"}), None),
+        ]
+        lines = []
+        # The production handler is used statelessly. No ROS init, node,
+        # executor or service client construction is possible.
+        self.assertTrue(diag.run([cases], emit=lines.append))
+        self.assertFalse(hasattr(diag.parser, "_executor"))
+        self.assertIn("analyzed=3/3 matched=2 gaps=1; HA_READS=0", lines[-2])
+        for path, data in reference_bytes.items():
+            self.assertEqual(Path(path).read_bytes(), data)
+        shared = "\n".join(lines)
+        for private in ("spot", "allume lampe", "light.example_a", "light.example_b", str(fixture.root)):
+            self.assertNotIn(private, shared)
+
+    def test_diagnostic_cli_returns_before_ros_init(self):
+        self.write([self.case(False)])
+        with patch("qbo_home_intent.case_diagnostics.CaseDiagnostics") as diagnostic, \
+                patch.object(runner.rclpy, "init", create=True) as init, \
+                patch.object(runner, "Node") as node, redirect_stdout(StringIO()):
+            diagnostic.return_value.run.return_value = True
+            with self.assertRaises(SystemExit) as exc:
+                runner.main(["--diagnose", str(self.path)])
+        self.assertEqual(exc.exception.code, 0)
+        init.assert_not_called()
+        node.assert_not_called()
+        diagnostic.return_value.run.assert_called_once()
+
+    def test_diagnostic_mode_cannot_combine_execution_or_private_details(self):
+        for other in ("--read-only", "--local-details", "--live"):
+            with self.subTest(other=other), redirect_stderr(StringIO()), \
+                    patch.object(runner.rclpy, "init", create=True) as init:
+                with self.assertRaises(SystemExit) as exc:
+                    runner.main(["--diagnose", other])
+                self.assertEqual(exc.exception.code, 2)
+                init.assert_not_called()
+
+    def test_diagnostic_incomplete_report_is_not_complete(self):
+        fixture, diagnostics = self._diagnostic_fixture()
+        diag = diagnostics(fixture.paths.__getitem__, fixture.root)
+        lines = []
+        with patch.object(diag, "evaluate", side_effect=ValueError("private message")):
+            self.assertFalse(diag.run([[("private", {}, None)]], emit=lines.append))
+        self.assertIn("INCOMPLETE: analyzed=0/1", lines[-1])
+        self.assertNotIn("private message", " ".join(lines))
+
     def test_bounded_call_cancels(self):
         cli = Mock()
         future = cli.call_async.return_value

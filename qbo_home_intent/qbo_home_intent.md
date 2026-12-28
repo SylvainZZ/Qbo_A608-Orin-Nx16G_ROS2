@@ -277,6 +277,11 @@ ros2 run qbo_home_intent runner_tests \
 ```
 
 Le runner YAML est parse-only par défaut : aucune lecture ni écriture HA.
+Le mode `--diagnose` (B4.3) compare les scénarios aux références privées
+actuelles avec les méthodes de production, sans instancier un nœud ROS,
+un exécuteur ou un client HA. Il fournit un rapport anonyme détaillant
+les écarts de parsing, les critères et nombres de candidats, et les
+indices d'archives inactives. Aucun état HA réel ni fichier n'est modifié.
 Le mode vocal historique `--live` est désactivé durant la qualification.
 `--read-only` teste toute la chaîne en une passe : les questions positives
 des YAML existants sont lues si l'entité attendue (ou zone et classe) est

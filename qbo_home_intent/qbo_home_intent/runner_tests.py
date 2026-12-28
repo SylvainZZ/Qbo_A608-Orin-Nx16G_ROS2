@@ -338,11 +338,15 @@ def main(args=None):
     parser.add_argument("--live", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--read-only", action="store_true",
                         help="Chaîne complète : lectures des questions positives, commandes en simulation/refus")
+    parser.add_argument("--diagnose", action="store_true",
+                        help="Diagnostic local des scénarios et références, sans nœud ROS ni HA")
     parser.add_argument("--local-details", action="store_true",
                         help="Afficher phrases et valeurs locales (ne pas partager ce rapport)")
     parsed, ros_args = parser.parse_known_args(args)
     if parsed.live:
         parser.error("Mode vocal désactivé pendant la qualification (aucune commande réelle).")
+    if parsed.diagnose and (parsed.read_only or parsed.local_details or ros_args):
+        parser.error("--diagnose est un audit local anonymisé, sans autre mode ni argument ROS.")
     # Validate all suites before even creating a ROS node.
     try:
         paths = [Path(f).expanduser() for f in parsed.files] if parsed.files else private_test_files()
@@ -356,6 +360,15 @@ def main(args=None):
     except (OSError, ValueError):
         print("RUNNER FAIL: SUITES_UNAVAILABLE")
         raise SystemExit(1) from None
+    if parsed.diagnose:
+        from .case_diagnostics import CaseDiagnostics
+        try:
+            complete = CaseDiagnostics().run(suites)
+        except (Exception, KeyboardInterrupt):
+            print("B4.3 DIAGNOSTIC FAIL: PRIVATE_REFERENCES_OR_INTERNAL_ERROR; HA_READS=0")
+            raise SystemExit(1) from None
+        # Gaps are findings, not failures to produce the diagnostic itself.
+        raise SystemExit(0 if complete else 1)
     count = sum(len(cases) for cases in suites)
     declared = sum(_positive_query(expected) for cases in suites for _, expected, _ in cases)
     if parsed.local_details:

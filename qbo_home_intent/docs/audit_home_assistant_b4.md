@@ -267,3 +267,83 @@ réelle simulée, dry-run, confirmation et clarification), B1 28/28,
 B3 56/56, B4 LIGHT 20/20, 11 tests de ressources fictives. Les états HA
 de ce test sont simulés : la qualification réelle des 29 cas et des
 éventuels écarts du référentiel actuel reste à effectuer sur Qbo.
+
+## B4.3 — Diagnostic des écarts sur le référentiel privé actuel
+
+Premier retour Qbo au commit ce0dab2 : 8/29 cas conformes en chaîne complète,
+dont 1/8 lectures réelles (une seule tentative, réussie). Les 21 autres cas
+ont échoué en amont de l'exécution, sans nouvelle lecture HA ni commande.
+Les deux refus de commandes groupées sont attendus par la politique B1,
+mais en écart avec les anciennes attentes. Une cible différente de celle
+attendue et des ambigüités historiques résolues doivent être examinées
+avant toute correction de grammaire.
+
+Ajout de `--diagnose` au runner existant. Ce mode utilise exactement les
+méthodes de parsing, résolution, validation et construction du statut du
+nœud de production avec un adaptateur local stateless. Il n'instancie
+aucun nœud ROS, exécuteur, client HA ni client d'exécution. Les interfaces
+ROS installées sont utilisées uniquement comme classes de messages.
+Il ne change pas le moteur, ses règles, les protections ou les YAML.
+Le référentiel privé actif est relu ; un résultat différent de celui du
+nœud précédemment lancé peut signaler une configuration modifiée entre
+les deux essais.
+
+Après récupération du commit, depuis le dépôt sur Qbo :
+
+```bash
+source ~/qbo_ws/install/setup.bash
+cd ~/qbo_ws/src
+PYTHONPATH="$PWD/qbo_home_intent:$PYTHONPATH" python3 -B -m qbo_home_intent.runner_tests --diagnose
+```
+
+Cette commande utilise le runner du dépôt et les interfaces ROS déjà
+installées, sans compilation ni démarrage de Home Intent ou HA. Après
+compilation habituelle, la forme équivalente est
+`ros2 run qbo_home_intent runner_tests --diagnose`. Même sélection de
+suites YAML et même ordre que le runner standard.
+
+Pour chaque scénario, MATCH signifie que les attentes de parsing et de
+résolution correspondent (y compris statut implicitement RESOLVED pour
+un cas nominal). GAP précise les champs divergents, code stable et
+étape PARSE / RESOLVE / EXPECTATION. Les cas concordants sont résumés ;
+les écarts détaillent :
+
+- `lex` : nombre de correspondances du dictionnaire avant les décisions
+  du parseur ; verbes connus, cibles directes, classes génériques, zones et
+  indices d'alias archivés. Une correspondance lexicale brute ne suffit
+  pas à conclure à une résolution.
+- `parsed` et `result` : famille, action, classe, présence d'une zone/ID,
+  statut, slot manquant, confirmation et niveau de risque seulement
+  lorsqu'il a été évalué. Aucune valeur ni phrase n'est affichée.
+- `filters independent/cumulative` : critère effectivement transmis
+  au résolveur, nombre de candidats indépendamment puis après
+  intersection successive, et nombre final. SKIPPED signifie qu'aucune
+  résolution n'a été tentée. Un domaine seul est compté comme une
+  statistique d'inventaire, jamais comme une cible.
+- `expected_id` : présence dans l'inventaire privé, nombre d'alias directs
+  actifs associés, archive parmi les sauvegardes B3, relation entre
+  alias reconnu/ID parsé/ID résolu et ID attendu ; classe de l'objet,
+  zone assignée ou pas et relation avec la zone parsée. Les critères
+  attendus ont leur propre comptage indépendant (`expected_candidates`).
+  Ils ne sont jamais injectés dans le parseur ni utilisés pour l'aider
+  à choisir une cible. Une archive manquante ou partielle ne prouve
+  pas l'absence de l'alias.
+
+Le rapport ne contient jamais de phrase utilisateur, ID, nom de zone,
+nom de fichier privé, avertissement ni valeur mesurée. Il est donc
+partageable tel quel. Aucun accès à une capture HA ni à HA réel ; une
+absence d'objet dans le référentiel n'établit pas son absence de HA.
+`--diagnose` est incompatible avec `--read-only`, `--live` et
+`--local-details`. COMPLETE signifie que tous les scénarios ont été
+diagnostiqués, même avec des écarts ; ce n'est pas une qualification
+fonctionnelle. Une erreur interne ou un audit incomplet retourne un
+code d'échec. Ne pas modifier automatiquement les attentes ou les
+alias pour augmenter le score.
+
+Les méthodes de production sont conservées sans changement ; seul le
+runner de test comporte le nouvel adaptateur. Tests fictifs : B4 RUNNER
+41/41, dont 7 nouveaux tests de diagnostic (zone non assignée, cible
+erronée, archive, intersection du domaine, absence d'exécuteur, mode
+incompatible et audit incomplet), B1 28/28, B3 56/56, B4 LIGHT 20/20 et
+11 tests de ressources. Les 29 cas privés attendent leur diagnostic
+sur le robot.
