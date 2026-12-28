@@ -190,11 +190,13 @@ risk_levels:
   2:
     requires_confirmation: true
 rules:
-  - entity_id: cover.example
+  - id: confirmation_ouverture_exemple
+    entity_id: cover.example
     action: open
     risk_level: 2
     warning: "Confirmez-vous cette demande ?"
-  - domain: climate
+  - id: confirmation_consigne_exemple
+    domain: climate
     action: set_temperature
     condition:
       parameter: temperature
@@ -214,12 +216,13 @@ Le moteur évalue toutes les règles applicables ; une règle requérant
 confirmation prime sur une règle qui ne la requiert pas. Les opérateurs
 acceptés sont `>`, `>=`, `<`, `<=`, `==`, `!=`.
 
-Les anciens référentiels peuvent contenir un `id` documentaire par
-règle. B3.1 les préserve dans son aperçu ; le validateur B3 n'accepte
-pas encore ce champ. Il faut qualifier la compatibilité comme métadonnée
-identifiable, pas supprimer les identifiants ou ignorer silencieusement
-les champs de sécurité inconnus. Le modèle ci-dessus correspond au
-schéma actuellement accepté.
+Le champ facultatif `id` identifie une règle pour sa maintenance. Il
+doit être une chaîne imprimable non vide, sans espaces périphériques,
+de 128 caractères au maximum, unique dans le fichier (comparaison
+insensible à la casse). C'est uniquement une métadonnée : elle ne
+change ni le risque ni la confirmation, et n'est pas encore publiée
+dans les diagnostics. Les champs inconnus restent refusés. Les anciens
+identifiants de règle sont donc conservés lors de la migration B3.1.
 
 Cette couche ne constitue pas un contrôle d'accès complet : le bridge
 doit aussi refuser les commandes non autorisées, et l'envoi ne vaut pas
@@ -242,11 +245,14 @@ python3 -B qbo_home_intent/scripts/probe_b3_private_detail.py
 python3 -B qbo_home_intent/scripts/probe_b3_private_migration.py --dry-run
 ```
 
-Le dernier script simule en mémoire un référentiel corrigé ; il ne valide
-pas le référentiel réellement installé et n'écrit aucun fichier. Les
-anciens blocs masqués sont à préserver dans une sauvegarde privée avant
-toute migration. Une fois les corrections autorisées et appliquées
-localement, relancer le préflight strict et les scénarios privés.
+Le mode dry-run simule en mémoire un référentiel corrigé ; il ne valide
+pas le référentiel réellement installé et n'écrit aucun fichier. Le
+mode apply exige le token exact de ce dry-run, sauvegarde les sept
+fichiers dans un dossier privé et vérifie la migration. Ne pas lancer
+l'application tant que les corrections et les anomalies restantes
+n'ont pas été approuvées. Voir le [protocole B3.1](audit_home_assistant_b3.md).
+Une fois les corrections autorisées et appliquées localement, relancer
+le préflight strict et les scénarios privés.
 Ne partager que les codes et décomptes.
 
 La prochaine qualification des données HA (B4) vérifiera états,

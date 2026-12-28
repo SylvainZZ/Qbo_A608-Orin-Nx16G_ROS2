@@ -55,10 +55,17 @@ class IntentValidator:
         require(0 in self._risk_levels, "RISK_DEFAULT_MISSING")
         self._rules = safety.get("rules")
         require(isinstance(self._rules, list), "RISK_RULES_INVALID")
+        rule_ids = set()
         for rule in self._rules:
             rule = mapping(rule, "RISK_RULE_INVALID")
-            require(set(rule) <= {"entity_id", "domain", "action", "risk_level", "warning", "condition"},
+            require(set(rule) <= {"id", "entity_id", "domain", "action", "risk_level", "warning", "condition"},
                     "RISK_RULE_FIELD_UNKNOWN")
+            if "id" in rule:
+                identifier = rule["id"]
+                require(isinstance(identifier, str) and 0 < len(identifier) <= 128 and
+                        identifier == identifier.strip() and identifier.isprintable(), "RISK_RULE_ID_INVALID")
+                require(identifier.casefold() not in rule_ids, "RISK_RULE_ID_DUPLICATE")
+                rule_ids.add(identifier.casefold())
             require(type(rule.get("risk_level")) is int and rule["risk_level"] in self._risk_levels,
                     "RISK_RULE_LEVEL_UNKNOWN")
             require(not rule.get("entity_id") or entity_id(rule["entity_id"]), "RISK_ENTITY_INVALID")

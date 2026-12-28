@@ -196,9 +196,77 @@ ne sont pas réécrits car aucune sortie YAML n'est enregistrée.
 
 Les contrôles prévus portent sur les candidats en mémoire et ne sont
 pas une validation des ressources actives. Les schémas de capacités
-et sécurité sont également vérifiés séparément. Un mode d'application
-n'est pas disponible à ce stade : il devra être qualifié après
-validation de ce rapport, avec sauvegarde et vérification de
-l'invariance des règles actives.
+et sécurité sont également vérifiés séparément. À cette première étape, aucun mode d'application
+n'était disponible. La suite ci-dessous décrit son introduction après
+validation de l'aperçu, avec sauvegarde et contrôle des règles actives.
 
 Guide de construction : [Référentiel Home Intent](reference_configuration.md).
+
+
+## B3.1 — migration autorisée, sauvegarde et contrôle
+
+L'opérateur a autorisé le nettoyage des doublons, la conservation de
+l'ensemble des règles de sécurité (y compris les identifiants), l'archivage
+des objets virtuels sans entité concrète et le maintien des alias actifs
+dont la cible manque à l'inventaire. Aucun alias historique n'est réactivé.
+Le validateur accepte désormais `id` comme métadonnée facultative,
+imprimable, non vide, unique sans distinction de casse ; le calcul du
+risque et les protections B1 restent strictement inchangés.
+
+Le mode `--dry-run` prévisualise aussi les modifications ciblées du
+texte original. Les commentaires et les octets hors des blocs supprimés
+ou des valeurs explicitement corrigées sont conservés. Les mises en
+forme non prises en charge (p. ex. doublons dans une mapping en forme
+flow) bloquent l'application : aucun reformatage intégral automatique.
+Les sept originaux, commentaires compris, sont sauvegardés octet
+pour octet, y compris les ressources inchangées.
+
+Avant d'appliquer, reconstruire uniquement `qbo_home_intent` avec le
+mode de compilation habituel, sourcer l'overlay et effectuer un **nouveau**
+dry-run pour obtenir `APPLY_PLAN_TOKEN`. Ce token lie le contenu de tous
+les fichiers et des candidats. Ne jamais fabriquer le token ni
+l'extraire d'un nouveau dry-run automatiquement dans la commande apply :
+c'est le plan relu par l'opérateur qui doit être appliqué.
+
+```bash
+cd ~/qbo_ws
+colcon build --packages-select qbo_home_intent
+source install/setup.bash
+cd src
+python3 -B qbo_home_intent/scripts/probe_b3_private_migration.py --dry-run
+# Copier le token du rapport lu.
+read -r -p "Token du dry-run : " PLAN_TOKEN
+python3 -B qbo_home_intent/scripts/probe_b3_private_migration.py --apply \
+  --expect-plan "$PLAN_TOKEN" --allow-unresolved-active-aliases 10
+```
+
+La valeur 10 est l'exception explicitement validée pour le nombre d'alias
+actifs sans cible dans l'inventaire de cette installation ; à adapter
+seulement avec une nouvelle validation opérateur. Par défaut, zéro
+est exigé. Si le nombre diffère ou si une autre incohérence apparaît,
+l'application est refusée avant écriture. Le préflight attendu est
+8/9 avec cette exception (`cross references: FAIL ALIAS_ENTITY_UNKNOWN`),
+ou 9/9 pour une installation sans référence manquante. Ce n'est pas un
+PASS complet et aucun démarrage nominal ne doit être effectué tant que
+le strict préflight n'est pas validé.
+
+La sauvegarde est créée sous `~/qbo_private/home_intent/migration_backups/`
+avec répertoires 0700 et les sept fichiers originaux 0600. Elle est
+vérifiée avant remplacement. Les fichiers corrigés sont remplacés
+atomiquement un par un et vérifiés ; les fichiers inchangés ne sont
+pas réécrits. Un verrou exclut les autres migrations concurrentes,
+mais ne verrouille pas les éditeurs : arrêter Home Intent et ne pas
+éditer les ressources pendant l'application. Toute divergence détectée
+fait échouer la migration ; le script restaure les fichiers qu'il a
+modifiés lors d'une erreur récupérable ou d'un Ctrl-C. Il ne remplace
+pas un fichier modifié simultanément par un processus externe.
+Une coupure d'alimentation ou un arrêt forcé peut interrompre cette
+transaction entre deux fichiers : en cas de doute, garder le moteur
+arrêté, retrouver la sauvegarde annoncée et rétablir les originaux
+avant de poursuivre. Ne pas supprimer un verrou restant sans vérifier
+qu'aucune migration n'est en cours. Aucun accès ROS/HA ni commande réelle.
+
+Qualification locale : 24/24 auto-tests de migration, incluant la
+préservation des commentaires et données, la vérification du jeton
+de plan, la sauvegarde, le refus d'une exception non validée et le
+rollback simulé ; B1 28/28 et B3 56/56 avec doubles ROS.

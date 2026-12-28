@@ -6,5 +6,6 @@ risk_levels:
   2:
     requires_confirmation: true
 rules:
-  - risk_level: 2
+  - id: confirmation_exemple
+    risk_level: 2
     warning: "Exemple : confirmation requise. Configurer les regles de securite privees."
