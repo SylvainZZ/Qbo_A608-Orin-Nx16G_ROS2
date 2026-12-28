@@ -1,14 +1,17 @@
 # qbo_home_intent — Guide de référence complet
 
-> **Qualification B3 — commandes désactivées.** Les lectures ne peuvent
-> être effectuées que si un bridge est disponible ; aucun bridge réel ne doit
-> être lancé pendant B. Le dry-run ne fait aucune requête HA, même en lecture.
+> **Qualification B4.1 — commandes désactivées.** Le seul essai réel
+> Home Intent autorisé est la lecture read_state d’un éclairage déclaré,
+> avec bridge READY et accord opérateur. Les autres lectures effectives
+> Home Intent sont temporairement refusées (READ_NOT_QUALIFIED).
+> Le dry-run ne fait aucune requête HA, même en lecture.
 > Toute intention nécessitant confirmation reste bloquée ; il n'existe pas
 > encore de service de confirmation. `/execute` recalcule et compare
 > l'intention à partir du texte original. Les statuts supplémentaires
 > `NOT_EXECUTED=5` et `SIMULATED=6` distinguent analyse et simulation.
 > Le mode `runner_tests --live` est volontairement désactivé.
-> Voir [audit B1](docs/audit_home_assistant_b1.md) et [audit B3](docs/audit_home_assistant_b3.md).
+> Voir [audit B1](docs/audit_home_assistant_b1.md), [audit B3](docs/audit_home_assistant_b3.md)
+> et [audit B4.1](docs/audit_home_assistant_b4.md).
 
 ## 1. Ordre d'exécution dans le nœud `/home_intent`
 
@@ -63,8 +66,8 @@ règles de sécurité dans sa configuration privée.
 4. Le validateur contrôle les capacités et les règles de sécurité
    privées. Le risque et la confirmation requise sont rattachés à l'intention.
 5. Avec `execute=false`, le service renvoie le résultat sans appeler une
-   action HA. En qualification B, seules les lectures sont exécutables ;
-   aucune commande d’écriture HA ne peut être émise.
+   action HA. En B4.1, seule la lecture de l’état d’un éclairage est
+   qualifiée pour un essai réel ; aucune commande d’écriture HA ne peut être émise.
 
 Pour une qualification sans commande réelle, toujours utiliser
 `execute=false` ou le runner de scénarios YAML (hors mode `--live`).

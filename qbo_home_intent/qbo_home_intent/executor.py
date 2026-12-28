@@ -1,9 +1,7 @@
-"""B1 executor: simulated intents and read-only HA queries."""
+"""Read-only Home Intent executor. B4.1 qualifies one light-state query."""
 
 from __future__ import annotations
 
-import json
-import random
 import time
 
 from rclpy.callback_groups import ReentrantCallbackGroup
@@ -13,6 +11,48 @@ from qbo_ha_interfaces.srv import GetEntityState
 
 from .execution_policy import READ_ACTIONS, validate_target, validate_parameters
 
+# Codes that may safely cross the ROS response boundary. Do not relay
+# arbitrary bridge text or raw HA state/attributes.
+READ_FAILURE_CODES = frozenset({
+    "NOT_CONNECTED", "NOT_READY", "DISCONNECTED", "SESSION_CHANGED",
+    "REQUEST_TIMEOUT", "ROS_TIMEOUT", "TIMEOUT", "REQUEST_REJECTED",
+    "REQUEST_FAILED", "BUSY", "PROTOCOL_ERROR", "ENTITY_NOT_FOUND",
+    "INTERNAL_ERROR", "READ_FAILED", "INVALID_RESPONSE", "ENTITY_MISMATCH",
+    "STATE_UNKNOWN", "STATE_UNAVAILABLE", "STATE_INVALID", "READ_NOT_QUALIFIED",
+})
+_LIGHT_RESPONSES = {
+    "on": ("D'après Home Assistant, la lumière est allumée.", "HA_LIGHT_ON"),
+    "off": ("D'après Home Assistant, la lumière est éteinte.", "HA_LIGHT_OFF"),
+}
+LIGHT_SUCCESS_CODES = frozenset(code for _, code in _LIGHT_RESPONSES.values())
+
+
+def light_state_response(state: str) -> tuple[bool, str, str]:
+    """Never infer off from anything other than the exact HA state 'off'."""
+    if not isinstance(state, str):
+        return False, "Je n'ai pas reçu d'état valide pour cette lumière.", "STATE_INVALID"
+    if state in _LIGHT_RESPONSES:
+        spoken, code = _LIGHT_RESPONSES[state]
+        return True, spoken, code
+    if state == "unknown":
+        return False, "Home Assistant ne connaît pas l'état de cette lumière.", "STATE_UNKNOWN"
+    if state == "unavailable":
+        return False, "Cette lumière est actuellement indisponible dans Home Assistant.", "STATE_UNAVAILABLE"
+    return False, "Je n'ai pas reçu d'état valide pour cette lumière.", "STATE_INVALID"
+
+
+def read_failure(code: str) -> tuple[bool, str, str]:
+    safe = code if isinstance(code, str) and code in READ_FAILURE_CODES else "READ_FAILED"
+    if safe in {"NOT_CONNECTED", "NOT_READY", "DISCONNECTED", "SESSION_CHANGED"}:
+        spoken = "Je ne peux pas accéder à Home Assistant pour l'instant."
+    elif safe in {"REQUEST_TIMEOUT", "ROS_TIMEOUT", "TIMEOUT"}:
+        spoken = "Home Assistant n'a pas répondu à temps."
+    elif safe == "ENTITY_NOT_FOUND":
+        spoken = "Home Assistant n'a pas retrouvé cet équipement."
+    else:
+        spoken = "Je n'ai pas pu lire un état fiable dans Home Assistant."
+    return False, spoken, safe
+
 
 class HomeExecutor:
     _TIMEOUT_S = 15.0
@@ -20,8 +60,6 @@ class HomeExecutor:
 
     def __init__(self, node: Node) -> None:
         self._node = node
-        # ReentrantCallbackGroup allows response callbacks to run while the
-        # service handler thread is blocked in the polling loop below.
         _cbg = ReentrantCallbackGroup()
         self._state_cli = node.create_client(GetEntityState, "/ha_bridge/get_entity_state", callback_group=_cbg)
 
@@ -34,151 +72,65 @@ class HomeExecutor:
         dry_run: bool = False,
         label: str = "",
     ) -> tuple[bool, str, str]:
-        """Return (success, spoken_response, technical_message)."""
+        """Return (success, spoken_response, sanitized result code)."""
         if not validate_target(entity_id, device_class, action) or not validate_parameters(action, parameters):
             return False, "Je ne peux pas traiter cette demande.", "INVALID_REQUEST"
         if dry_run:
             return True, "Simulation uniquement. Aucun équipement n'a été sollicité.", "SIMULATED"
         if action in READ_ACTIONS:
             return self._execute_read(action, entity_id, label=label, device_class=device_class)
-        # Second, intentional B1 interlock: no write client exists in this
-        # executor. Even a direct Python caller cannot send an HA command.
+        # B1 interlock: no write client exists, even for direct callers.
         return False, "Les commandes domotiques sont désactivées.", "READ_ONLY"
 
-    def _execute_read(self, action: str, entity_id: str, label: str = "", device_class: str = "") -> tuple[bool, str, str]:
-        """Handle query actions by reading entity state from HA."""
-        import json as _json
-        ok, state, attrs_raw = self.read_state(entity_id)
+    def _execute_read(self, action: str, entity_id: str, label: str = "",
+                      device_class: str = "") -> tuple[bool, str, str]:
+        # Other query families can still be parsed/resolved or simulated,
+        # but their real read/formulation contract is not qualified yet.
+        if action != "read_state" or device_class != "light":
+            return False, "Cette lecture domotique n'est pas encore qualifiée.", "READ_NOT_QUALIFIED"
+        ok, state, detail = self.read_state(entity_id)
         if not ok:
-            return False, "Je ne peux pas lire l'état de cet appareil.", attrs_raw
-
-        try:
-            attrs = _json.loads(attrs_raw) if attrs_raw else {}
-        except (ValueError, TypeError):
-            attrs = {}
-
-        unit = attrs.get("unit_of_measurement", "")
-        name = label.lower() if label else (attrs.get("friendly_name") or entity_id.split(".")[-1].replace("_", " "))
-
-        # Convert Wh to kWh for readability
-        display_state = state
-        display_unit = unit
-        if unit == "Wh":
-            try:
-                kwh = float(state) / 1000
-                display_state = f"{kwh:.1f}"
-                display_unit = "kWh"
-            except (ValueError, TypeError):
-                pass
-
-        value_str = f"{display_state} {display_unit}".strip()
-
-        _read_variants: dict[str, list[str]] = {
-            "read_temperature": [
-                f"La {name} est de {value_str}.",
-                f"Il fait {value_str} ({name}).",
-                f"{name.capitalize()} : {value_str}.",
-            ],
-            "read_power": [
-                f"La {name} est de {value_str}.",
-                f"{name.capitalize()} : {value_str}.",
-            ],
-            "read_energy": [
-                f"La {name} est de {value_str}.",
-                f"{name.capitalize()} : {value_str}.",
-            ],
-        }
-
-        if action == "read_state":
-            variants = self._build_read_state_variants(name, state, attrs, device_class)
-        else:
-            variants = _read_variants.get(action, [f"{name.capitalize()} : {value_str}."])
-        return True, random.choice(variants), f"state={state} unit={unit}"
-
-    @staticmethod
-    def _build_read_state_variants(
-        name: str, state: str, attrs: dict, device_class: str
-    ) -> list[str]:
-        # Translations for raw HA states
-        _STATE_FR: dict[str, str] = {
-            "on": "allumé", "off": "éteint",
-            "open": "ouvert", "closed": "fermé", "closing": "en cours de fermeture", "opening": "en cours d'ouverture",
-            "unavailable": "indisponible", "unknown": "inconnu",
-            "heat": "en chauffe", "cool": "en refroidissement", "auto": "automatique",
-            "idle": "en veille",
-        }
-
-        if device_class == "cover":
-            pos = attrs.get("current_position")
-            if pos is not None:
-                ouvert = state == "open"
-                etat = "ouvert" if ouvert else "fermé"
-                return [
-                    f"Le {name} est {etat} à {pos} %.",
-                    f"{name.capitalize()} : {etat}, position {pos} %.",
-                    f"Oui, le {name} est {etat} ({pos} %)." if ouvert else f"Non, le {name} est {etat} ({pos} %).",
-                ]
-            etat = _STATE_FR.get(state, state)
-            return [
-                f"Le {name} est {etat}.",
-                f"{name.capitalize()} : {etat}.",
-            ]
-
-        if device_class in ("light", "switch"):
-            etat = _STATE_FR.get(state, state)
-            allume = state == "on"
-            return [
-                f"La {name} est {etat}.",
-                f"{'Oui' if allume else 'Non'}, la {name} est {etat}.",
-                f"{name.capitalize()} : {etat}.",
-            ]
-
-        if device_class == "climate":
-            current = attrs.get("current_temperature", "?")
-            setpoint = attrs.get("temperature", "?")
-            return [
-                f"Le {name} : {current} °C mesurés, consigne {setpoint} °C.",
-                f"Il fait {current} °C, consigne réglée à {setpoint} °C.",
-            ]
-
-        if device_class == "select":
-            return [
-                f"Le {name} est en mode {state}.",
-                f"Mode actuel du {name} : {state}.",
-            ]
-
-        if device_class == "battery":
-            unit = attrs.get("unit_of_measurement", "%")
-            return [
-                f"La batterie du {name} est à {state} {unit}.",
-                f"{name.capitalize()} : {state} {unit} de charge.",
-            ]
-
-        etat = _STATE_FR.get(state, state)
-        return [f"{name.capitalize()} : {etat}."]
+            return read_failure(detail)
+        # Attributes are not needed to answer the binary light state.
+        # The response is about HA's report, not independent physical proof.
+        return light_state_response(state)
 
     def read_state(self, entity_id: str) -> tuple[bool, str, str]:
-        """Return (success, state_value, attributes_json)."""
-        if not self._state_cli.wait_for_service(timeout_sec=self._CONNECT_TIMEOUT_S):
-            return False, "", "NOT_CONNECTED"
-
-        req = GetEntityState.Request()
-        req.entity_id = entity_id
-
-        future = self._state_cli.call_async(req)
-        if not self._wait(future):
-            return False, "", "TIMEOUT"
-
-        resp = future.result()
-        if resp.success:
-            return True, resp.entity_state.state, resp.entity_state.attributes
-        return False, "", resp.error_message
+        """One on-demand bridge request, with no retry or cached fallback."""
+        try:
+            if not self._state_cli.wait_for_service(timeout_sec=self._CONNECT_TIMEOUT_S):
+                return False, "", "NOT_CONNECTED"
+            req = GetEntityState.Request()
+            req.entity_id = entity_id
+            future = self._state_cli.call_async(req)
+            if not self._wait(future):
+                # ROS cancellation is local; an eventual late response must
+                # never be used or turned into a second request.
+                try:
+                    future.cancel()
+                except Exception:
+                    pass
+                return False, "", "TIMEOUT"
+            resp = future.result()
+            if resp is None:
+                return False, "", "INVALID_RESPONSE"
+            if not resp.success:
+                code = resp.error_message
+                return False, "", code if isinstance(code, str) and code in READ_FAILURE_CODES else "READ_FAILED"
+            state = resp.entity_state
+            if state.entity_id != entity_id or state.domain != entity_id.partition(".")[0]:
+                return False, "", "ENTITY_MISMATCH"
+            if not isinstance(state.state, str):
+                return False, "", "INVALID_RESPONSE"
+            # Kept for API compatibility; B4.1 uses only the validated state.
+            return True, state.state, ""
+        except Exception:
+            return False, "", "INTERNAL_ERROR"
 
     def _wait(self, future) -> bool:
-        """Poll until future done; the MultiThreadedExecutor handles response dispatch."""
         deadline = time.monotonic() + self._TIMEOUT_S
-        while not future.done():
-            if time.monotonic() > deadline:
-                return False
+        while time.monotonic() < deadline:
+            if future.done():
+                return True
             time.sleep(0.01)
-        return True
+        return False

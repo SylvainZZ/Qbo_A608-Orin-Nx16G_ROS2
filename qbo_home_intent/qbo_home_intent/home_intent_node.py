@@ -12,7 +12,7 @@ from qbo_home_interfaces.msg import HomeIntent, HomeParameter, HomeTarget, Inten
 from qbo_home_interfaces.srv import ExecuteHomeIntent, ParseHomeCommand, ResolveHomeIntent
 
 from .dialogue_context import DialogueContextManager
-from .executor import HomeExecutor
+from .executor import HomeExecutor, LIGHT_SUCCESS_CODES, READ_FAILURE_CODES
 from .normalizer import normalize
 from .resolver import HomeResolver
 from .response_builder import ResponseBuilder
@@ -357,8 +357,11 @@ class HomeIntentNode(Node):
             IntentResult.STATUS_SUCCESS if success else IntentResult.STATUS_FAILED
         )
         result.spoken_response = spoken
-        result.error_code = "SIMULATED" if success and dry_run else ("" if success else "EXECUTION_FAILED")
+        result.error_code = ("SIMULATED" if success and dry_run else "" if success else
+                             _technical if isinstance(_technical, str) and _technical in READ_FAILURE_CODES
+                             else "EXECUTION_FAILED")
         # No device was modified during B1, including a successful simulation.
         # Avoid echoing raw HA responses and private entity/parameter data.
-        result.technical_message = "SIMULATED" if success and dry_run else ""
+        result.technical_message = ("SIMULATED" if success and dry_run else
+                                    _technical if success and isinstance(_technical, str) and _technical in LIGHT_SUCCESS_CODES else "")
         return result

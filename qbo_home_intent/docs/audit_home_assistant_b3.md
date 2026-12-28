@@ -392,3 +392,12 @@ sauvegarde, archivage, conservation de zones non devinées, contrôles
 24/24, de rapprochement 14/14 et B3 56/56 (doubles ROS) restent conformes.
 La validation effective des fichiers privés reste sous le contrôle
 de l'opérateur sur Qbo.
+
+### Validation finale opérateur
+
+Sur le commit `08ed4c0`, le bridge a été vérifié READY en lecture seule,
+un inventaire récent a permis de rapprocher six entités et d'archiver
+quatre alias avec sauvegarde. L'opérateur a confirmé
+`B3 PRIVATE PASS: 9/9`. Aucun identifiant d'entité ni contenu privé
+n'est consigné ici. Le prochain essai est limité à la lecture
+d'un éclairage ([B4.1](audit_home_assistant_b4.md)).
