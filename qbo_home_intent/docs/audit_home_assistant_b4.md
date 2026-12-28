@@ -503,3 +503,77 @@ hors du dépôt. Le BMML est une source partielle KNX ; les autres
 intégrations restent représentées par HA. Le moteur Home Intent
 demeure indépendant de MariaLite ; qbo_social orchestrera la
 conversation et la décision à terme.
+
+### B4.4A — Une zone n'est pas un alias d'équipement
+
+Le dry-run avec plusieurs équipements révèle qu'un libellé HA peut
+être identique au nom ou à un alias de zone. L'utiliser comme alias
+implicite d'un appareil détourne alors une question de mesure ou une
+commande concernant une autre classe ; un PASS obtenu par cette
+sélection accidentelle ne qualifie pas la compréhension.
+
+Correction générique dans SlotExtractor : un libellé d'affichage
+qui correspond exactement, après normalisation, à un alias de zone
+reste un libellé et n'entre pas dans l'index implicite des cibles.
+Les autres libellés et les alias explicites distincts restent utilisables.
+Une occurrence de cible explicite située entièrement dans une
+occurrence de zone ne peut pas suffire à déterminer une cible
+concrète : sans autre indice indépendant, clarification plutôt
+que choix arbitraire. Une cible ou classe distincte de la zone
+continue à être traitée normalement. Les identifiants HA, libellés
+d'origine et YAML privés ne sont pas renommés.
+
+Les questions historiques restent légitimes et ne sont pas effacées :
+une demande concernant tous les éclairages d'une zone pourra à terme
+obtenir une synthèse de leurs états sans les confondre avec un seul
+équipement. L'étape actuelle reste à cible unique et, si plusieurs
+objets sont possibles, s'abstient ou clarifie. Aucun changement de
+droits ni d'appel HA. Les tests fictifs B4 RUNNER passent à 57/57,
+dont trois régressions dédiées (mesure/ouvrant dans une zone portant
+aussi un libellé d'éclairage, absence de choix implicite parmi deux
+lumières, alias explicite recouvrant la zone). B1 et B3 inchangés.
+
+Le dry-run de migration doit être rejoué avec le nouveau moteur :
+vérifier les repères et les valeurs LOCAL sélectionnées avant
+d'autoriser une future application avec sauvegarde. Des cas
+historiques encore en écart ne justifient pas de modifier leur
+formulation sans analyse fonctionnelle.
+
+### Perspective : associer plusieurs sources de connaissance
+
+Le bridge dispose déjà de méthodes de lecture des registres HA des
+entités, zones et étages dans HAClient/HAWebSocket. Cependant
+`_raw_to_entity_state` initialise actuellement `area_id` à une
+chaîne vide ; l'export des états ne peut donc pas refléter
+l'organisation des pièces de HA. Une prochaine étape en lecture seule
+devra qualifier les registres nécessaires, les associations
+entité/appareil/zone et les cas non assignés, avec données fictives
+et respect de l'allowlist WebSocket. Aucune découverte de commande
+ne doit être transformée en permission.
+
+Proposition de séparation logique (schemas à valider avant
+implémentation, pas de nouveau fichier privé obligatoire à ce stade) :
+
+- HA : inventaire exact, topologie des entités et états actuels.
+- BMML optionnel : zones, voisinage, participants KNX, rôle
+  commande/retour, groupe de régulation physique ou logique.
+  Ne pas inventer d'association HA d'après une simple ressemblance.
+- Connaissance Home Intent : objets et alias conversationnels
+  validés, liens de composition (pièce / zone fonctionnelle /
+  groupe / mesure / actionneur / retour), règles métier explicites.
+  Les groupes de régulation peuvent desservir plusieurs pièces ;
+  le modèle à une seule zone par objet reste insuffisant pour eux.
+- Politique indépendante : capacités et safety validées par
+  l'opérateur, refus par défaut, confirmation et contrôle au bridge.
+  Les registres ou le catalogue ne sont pas des autorisations.
+- Qbo Social : orchestration exclusive et demandes de précision,
+  récupération des résultats et verbalisation de faits vérifiés.
+
+La connaissance professionnelle est recueillie progressivement sous
+forme de fiches métier : fonction physique, type de mesure et unité,
+rôle de la commande et du retour, portée (individuelle/collective),
+conditions de validité, limites, refus et cas de clarification. Une
+fiche se traduit ensuite en données privées déclaratives, règles
+validées, réponses naturelles et tests positifs/négatifs sur données
+fictives. Elle ne modifie pas automatiquement les politiques ni
+n'active une commande réelle.

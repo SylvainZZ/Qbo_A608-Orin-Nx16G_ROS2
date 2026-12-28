@@ -338,6 +338,57 @@ class RunnerTests(unittest.TestCase):
                 fixture.resolved(wording, "read_temperature", "sensor.temp")
         fixture.resolved("Est-ce que la pièce alpha est allumée ?", "read_state", "light.example_a")
 
+    def _area_label_parser(self, explicit=False):
+        from qbo_home_intent.case_diagnostics import CaseDiagnostics
+        fixture = B3Tests()
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        path = fixture.paths["knowledge/home_objects.yaml"]
+        data = yaml.safe_load(path.read_text())
+        for obj in data["objects"]:
+            if obj["entity_id"] == "light.example_a":
+                obj["label"] = "Pièce alpha"
+                if explicit:
+                    obj["aliases"] = ["alpha"]
+            if obj["entity_id"] == "light.example_b":
+                obj["area"] = "alpha"
+        path.write_text(yaml.safe_dump(data))
+        return CaseDiagnostics(fixture.paths.__getitem__, fixture.root).parser
+
+    def test_area_display_label_never_steals_temperature_or_cover(self):
+        parser = self._area_label_parser()
+        for text, action, entity in (("Quelle température pièce alpha", "read_temperature", "sensor.temp"),
+                                      ("ferme volet pièce alpha", "close", "cover.example")):
+            with self.subTest(action=action):
+                intent = parser.parse(text).intent
+                self.assertEqual(intent.status, HomeIntent.STATUS_RESOLVED)
+                self.assertEqual(intent.action, action)
+                self.assertEqual(intent.target.entity_id, entity)
+
+    def test_area_display_label_never_chooses_one_of_two_lights(self):
+        parser = self._area_label_parser()
+        intent = parser.parse("allume pièce alpha").intent
+        self.assertEqual(intent.reason_code, "TARGET_TYPE_MISSING")
+        self.assertFalse(intent.target.entity_id)
+        intent = parser.parse("Est-ce que la pièce alpha est allumée ?").intent
+        self.assertEqual(intent.reason_code, "TARGET_AMBIGUOUS")
+        self.assertFalse(intent.target.entity_id)
+        self.assertEqual(intent.intent_type, HomeIntent.INTENT_QUERY)
+
+    def test_explicit_alias_overlapping_area_requires_independent_target(self):
+        parser = self._area_label_parser(explicit=True)
+        for text in ("allume alpha", "allume pièce alpha"):
+            intent = parser.parse(text).intent
+            self.assertEqual(intent.reason_code, "TARGET_AMBIGUOUS")
+            self.assertFalse(intent.target.entity_id)
+        # A distinct alias or generic class outside the area span still works.
+        intent = parser.parse("ferme volet pièce alpha").intent
+        self.assertEqual(intent.status, HomeIntent.STATUS_RESOLVED)
+        self.assertEqual(intent.target.entity_id, "cover.example")
+        intent = parser.parse("allume spot pièce alpha").intent
+        self.assertEqual(intent.status, HomeIntent.STATUS_RESOLVED)
+        self.assertEqual(intent.target.entity_id, "light.example_a")
+
     def test_runner_cli_default_never_creates_execute_client(self):
         self.write([self.case()])
         parsed = self.fixture.parse("etat lampe")

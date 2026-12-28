@@ -62,7 +62,13 @@ class SlotExtractor:
                     self._device_map.setdefault(normalize(alias), set()).add((target, kind))
         for obj in objects:
             target, kind = obj["entity_id"], obj["device_class"]
-            for alias in [obj.get("label", ""), *obj.get("aliases", [])]:
+            # A HA display label is not an explicit conversation alias.
+            # A label equal to a known area name/alias must remain an area,
+            # even if it happens to be the label of one particular device.
+            label = normalize(obj.get("label", ""))
+            if label and label not in self._area_map:
+                self._device_map.setdefault(label, set()).add((target, kind))
+            for alias in obj.get("aliases", []):
                 if alias:
                     self._device_map.setdefault(normalize(alias), set()).add((target, kind))
 
@@ -91,6 +97,19 @@ class SlotExtractor:
         covered += [(a, b) for a, b, _ in area_hits]
 
         device_hits = matches(text, self._device_map)
+        # Explicit aliases can also accidentally coincide with a room name.
+        # Interpret that span as a room, not as a second target. Without any
+        # independent target evidence, an explicitly dual-use term requires
+        # clarification instead of silently choosing its equipment meaning.
+        area_spans = [(a, b) for a, b, _ in area_hits]
+        def in_area_span(start, end):
+            return any(a <= start and end <= b for a, b in area_spans)
+        unambiguous_hits = [(a, b, values) for a, b, values in device_hits
+                            if not in_area_span(a, b)]
+        direct_hits = [m for m in _ENTITY.finditer(text) if not in_area_span(*m.span())]
+        if len(unambiguous_hits) != len(device_hits) and not (unambiguous_hits or direct_hits):
+            return fail("TARGET_AMBIGUOUS", "name")
+        device_hits = unambiguous_hits
         targets = set()
         for _, _, values in device_hits:
             generic = {kind for target, kind in values if not target}
@@ -111,7 +130,6 @@ class SlotExtractor:
         ids = {target for target, _ in targets if target}
         classes = {kind for _, kind in targets if kind}
         # A class alias and a direct alias can agree on one object.
-        direct_hits = list(_ENTITY.finditer(text))
         ids.update(m.group() for m in direct_hits)
         if len(ids) > 1 or len(classes) > 1:
             return fail("TARGET_AMBIGUOUS", "name")
