@@ -1,5 +1,12 @@
 # qbo_home_assistant — Documentation
 
+> **Bilan B4.5 :** bridge observé READY sur Qbo ; cinq lectures de la
+> chaîne Home Intent validées sur cinq tentées. Douze scénarios
+> fonctionnels restent en écart (17/29). La reconnexion sur réseau
+> réel et les commandes ne sont pas qualifiées. Le verrou READ_ONLY
+> reste obligatoire, y compris via ROS direct. Voir le
+> [bilan de qualification](../qbo_home_intent/docs/audit_home_assistant_b4.md).
+
 > **Qualification B1 — lecture seule obligatoire.** Le service
 > `/ha_bridge/call_service` reste découvert par ROS 2, mais renvoie toujours
 > `success=false`, `READ_ONLY` et aucun résultat. Il n'envoie aucune

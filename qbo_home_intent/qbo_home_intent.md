@@ -1,5 +1,11 @@
 # qbo_home_intent — Guide de référence complet
 
+> **Bilan de qualification B4.5 (29/12/2026).** Référentiel privé validé
+> à 9/9 ; chaîne ROS/HA à 17/29 (5 lectures sur 5 tentées, 5 simulations,
+> 7 refus). La qualification des 29 scénarios reste incomplète ;
+> les commandes réelles, l'intégration vocale et le SBE restent hors
+> qualification. Voir le [bilan et les écarts restants](docs/audit_home_assistant_b4.md#b45--bilan-de-clôture-de-la-qualification-initiale-29-décembre-2026).
+
 > **Qualification B4.2 — commandes désactivées.** Les lectures d'états et
 > mesures validées par Home Intent sont qualifiées en lot avec le runner YAML,
 > bridge READY et accord opérateur. Les contrôles restent exclusivement

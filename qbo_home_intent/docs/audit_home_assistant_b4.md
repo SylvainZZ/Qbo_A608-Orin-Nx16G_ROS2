@@ -981,3 +981,150 @@ arrêté, verrou B3, sauvegarde vérifiée des sept YAML et des tests,
 remplacements atomiques par fichier, contrôle 9/9 et rollback vérifié
 sur erreur interceptée. B4 RUNNER 89/89 (quatre nouveaux tests fictifs
 de migration, sauvegarde, retour arrière et indication instantanée).
+
+## B4.5 — Bilan de clôture de la qualification initiale (29 décembre 2026)
+
+Référence de code qualifiée par l'opérateur : `76f4ad8`.
+Compilation ciblée OK, migration B4.4D effectivement appliquée avec
+sauvegarde, contrôle du référentiel privé 9/9. Une exécution précédente
+(14/29) utilisait encore les assertions historiques d'ouverture : le
+diagnostic source et installé concordait, puis l'application effective
+de la migration a levé les trois écarts concernés. Ne pas confondre
+préflight B3, dry-run et succès effectif de la migration.
+
+### Résultats rapportés sur Qbo
+
+| Qualification | Résultat | Portée |
+|---|---:|---|
+| B1 | 28/28 | Interfaces ROS installées, verrou lecture seule |
+| Lancement privé du bridge | 5/5 | Tests de configuration |
+| B2 | 35/35 | Transport HA simulé, délais et reconnexion |
+| B3 | 56/56 | Validation YAML et contrats ROS |
+| B3 privé | 9/9 | Structure, schémas et références croisées |
+| B4.1 | 20/20 | Probe éclairage hors ligne ; lecture réelle comparée par l'opérateur |
+| B4.4D | APPLY PASS | Migration privée et sauvegarde |
+| B4.5 | 17/29 | Chaîne réelle ROS : lectures, simulations et refus |
+
+Le dernier probe B4 RUNNER, exécuté en environnement d'audit avec
+doubles ROS, est à 89/89 (pas un résultat revendiqué sur les interfaces
+installées du robot). Le runner fonctionnel sur le robot, distinct du
+probe, fournit le bilan suivant :
+
+| Suite | PASS / total | Nature des PASS |
+|---|---:|---|
+| 01 | 4/5 | 4 refus |
+| 02 | 5/10 | 5 simulations |
+| 03 | 5/8 | 5 lectures |
+| 04 | 3/6 | 3 refus |
+| Total | 17/29 | 5 lectures, 5 simulations, 7 refus |
+
+`YAML FAIL: 17/29`, `READS: 5/8 passed; attempted=5`.
+Toutes les lectures effectivement tentées ont satisfait le contrat de
+résultat du runner. Trois lectures sont bloquées avant interrogation HA ;
+aucune panne de transport n'apparaît dans ce dernier retour. Les
+résultats ne sont pas une mesure indépendante de la valeur physique
+des cinq états ou mesures. La comparaison avec HA a été explicitement
+confirmée pour l'éclairage lors du premier essai réel.
+
+Les trois cas B4.4D (deux refus de commande et une lecture du contact)
+sont PASS ; aucune ouverture n'a été exécutée. Le second contact a
+été déclaré, mais sa lecture réelle n'est pas couverte par ces trois cas.
+La qualification globale reste **FAIL** : 12/29 scénarios ne satisfont
+pas encore les attentes. Ne pas transformer les échecs en succès en
+affaiblissant les assertions.
+
+### Écarts et suite de travail
+
+| Cas | Constat | Suite de qualification |
+|---|---|---|
+| S01/T003 | ACTION_UNSPECIFIED, slot action au lieu de l'ancien slot valeur | Revoir la clarification attendue, ne jamais présumer une consigne |
+| S02/T001 | TARGET_TYPE_MISSING | Clarifier ou déclarer une cible univoque, sans sélection implicite |
+| S02/T005, S02/T008, S03/T004 | TARGET_AMBIGUOUS | Affiner la résolution, les alias et les limites des groupes |
+| S02/T007, S04/T003 | COMPOUND_OR_CONDITIONAL | Définir les groupes explicites et leur politique ; pas de diffusion automatique |
+| S02/T006, S04/T005-006 | TARGET_NOT_FOUND_OR_CONFLICT | Modèle métier chauffage, zones, capacités et politiques réelles |
+| S03/T005 | UNRECOGNIZED_WORDS | Lecture de groupe avec résultats individuels, pas de valeur substituée |
+| S03/T006 | ACTION_UNKNOWN | Lecture de groupe agrégée, unités compatibles et complétude contrôlée |
+
+Priorité avant évolution des capacités : maintenir l'interverrouillage
+lecture seule, la distinction refus/simulation/exécution et la
+séparation entre information et action. Les demandes ambiguës ou
+incomplètes doivent rester abstentions/clarifications. Les cas à
+sémantique métier non implémentée restent dans la suite historique
+comme objectifs de régression ; les brouillons de groupes privés
+restent inactifs.
+
+### Périmètre clos et périmètre à reprendre
+
+- A : cartographie et constats établis ; corrections prioritaires
+  du transport, des frontières de sécurité et du référentiel documentées.
+- B : qualification initiale hors ligne et migration du référentiel
+  réalisées. Couverture fonctionnelle partielle (17/29 en B4.5).
+- C : connexion READY, inventaire en lecture seule et cinq résultats de
+  lecture validés par le runner ; les essais de coupure/reprise HA réelle,
+  de fraîcheur physique et de couverture des différents équipements
+  restent à compléter. Le transport et ses erreurs sont qualifiés en B2
+  sur serveur simulé, pas sur tous les incidents du réseau réel.
+- D : non démarrée ; aucune commande réelle autorisée. Un futur essai
+  limité à un éclairage réversible exigera une autorisation explicite,
+  un contrôle indépendant au bridge/transport, une confirmation
+  non contournable, une exécution unique et une preuve d'état après
+  commande. En timeout, résultat incertain, pas de rejeu automatique.
+  Les équipements sensibles sont exclus.
+- E : non démarrée ; aucune intégration vocale ou SBE activée par cet
+  audit. Les diagnostics ROS du bridge sont documentés en B2, mais leur
+  présentation finale dans l'interface web et leur routage social ne
+  sont pas qualifiés sur cette branche.
+
+Les lectures interrogent HA ; une valeur enregistrée dans un inventaire
+ne vaut jamais preuve d'un état actuel. L'horodatage ROS ne démontre
+pas la fraîcheur physique d'une mesure HA/KNX. Le suivi de péremption
+et de la disponibilité de chaque source reste une amélioration à
+qualifier avant d'élargir les réponses.
+
+### Préparer le référentiel métier et Qbo Social
+
+Le futur import BMML (description des équipements KNX, et non des
+automatisations HA) pourra proposer un référentiel privé en croisant
+structure des lieux et équipements, fonctions, capacités et retours
+déclarés, puis inventaire HA récent. L'import devra présenter les
+correspondances exactes et les conflits pour validation explicite,
+sans autoriser un nouvel équipement par simple similarité de nom.
+Les fiches métier décriront par exemple impulsion vs état maintenu,
+contact de position vs état de commande, modes de chauffage vs
+consigne réglable, et modalités d'agrégation des mesures. Les
+paramètres propres à l'installation restent privés.
+
+Le SBE doit rester l'orchestrateur unique : Listen fournit le texte,
+qbo_social l'oriente une seule fois vers AIML V2 ou Home Intent,
+et décide de la réponse à transmettre à TTS. Home Intent fournit
+l'intention structurée (`/home_intent/parse` avec execute=false)
+et un résultat corrélé (`/home_intent/execute` après validation).
+AIML conserve ses fonctions conversationnelles et ses diagnostics
+qualifiés ; éviter toute double interprétation ou relance implicite.
+Les confirmations, réponses personnalisables, diagnostics et
+formulations de clarification devront être conçus en préservant
+ces responsabilités. Le SBE ne doit jamais annoncer un succès
+d'action depuis une simulation, NOT_EXECUTED ou un accusé HA seul.
+Pas de modification de ces packages dans la clôture actuelle.
+
+### Reprise reproductible
+
+Le point de reprise reste le runner YAML existant, sans nouveau
+script métier ni lancement automatique. Avec l'environnement ROS
+chargé, bridge READY et Home Intent démarré manuellement :
+
+```bash
+ros2 run qbo_home_intent runner_tests --read-only
+```
+
+Hors connexion, `runner_tests --diagnose` permet le diagnostic des
+mêmes scénarios. Après toute évolution du référentiel privé :
+`python3 -B qbo_home_intent/scripts/probe_b3.py --private-check`.
+Les programmes, exemples fictifs et comptes rendus anonymisés
+restent versionnés ; les configurations et inventaires réels, textes
+de tests privés, sauvegardes et lignes LOCAL restent hors Git.
+
+**Décision de clôture proposée :** conserver cette base sécurisée en
+lecture seule comme jalon d'audit, non comme qualification à 100 % ni
+autorisation de commande. Fusion sur main après accord opérateur,
+avec verrou d'écriture inchangé et liste des travaux restants.
