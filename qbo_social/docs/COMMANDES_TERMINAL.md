@@ -246,3 +246,20 @@ En cas de FAIL, ne pas forcer une relance ni poursuivre avant analyse.
 Arrêt manuel possible par le web. Le démarrage autonome des deux
 nouveaux profils et l'activation d'échanges réels seront qualifiés
 séparément après ce contrôle.
+
+### D6.1 — relancer le probe corrigé sans redémarrage
+
+Après mise à jour Git, sur les services déjà installés et actifs :
+
+```bash
+cd ~/qbo_ws
+source install/setup.bash
+python3 src/qbo_social/qbo_social/dialogue_contract_check.py --wait-ready 90
+```
+
+Le probe exécute les 12 cas AIML synthétiques dès que le service est
+qualifié, indépendamment de Whisper. Le contrôle final exige les
+deux profils disponibles, y compris les diagnostics de route et
+de confidentialité. Les conditions manquantes sont imprimées.
+Ctrl+C donne FAIL/code 130, jamais PASS. Le lancement direct du
+probe source n'installe aucune modification dans le SBE actif.

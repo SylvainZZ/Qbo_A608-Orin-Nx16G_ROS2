@@ -5,7 +5,6 @@ import time
 import uuid
 from qbo_social.clients.dialogue_client import DialogueClient, Turn, validate_reply
 
-
 def cases():
     exchange, question = uuid.uuid4().hex, uuid.uuid4().hex
     for text, label, delay in (
@@ -25,6 +24,40 @@ def cases():
     yield Turn.new("USER_QUERY", "mets le nez en jaune"), "BLOCKED", -1
 
 
+
+AIML_STATUS = "qbo_aiml: AIML Status"
+LISTEN_STATUS = "qbo_listen"
+
+
+def diagnostic_checks(observed, name, fields, now):
+    """Report each readiness gate independently; never print transcript data."""
+    item = observed.get(name)
+    if item is None:
+        return {f"{name} diagnostic": (False, "not received (or invalid/duplicate)")}
+    received, level, values = item
+    age = now - received
+    fresh = 0 <= age < 3
+    checks = {f"{name} diagnostic": (fresh and level == 0,
+               f"level={level}; " + ("fresh" if fresh else "stale"))}
+    for key, expected in fields.items():
+        value = values.get(key)
+        # Expected values are closed enums/booleans. Do not dump arbitrary values.
+        detail = value if value in ("True", "False", "Active", "Unavailable",
+                                    "v2", "legacy", "shadow", "0", "1") else (
+                                        "missing" if value is None else "unexpected")
+        checks[f"{name} / {key}"] = (fresh and level == 0 and value == expected,
+                                    f"{detail}; expected {expected}")
+    return checks
+
+
+def gates_ok(checks):
+    return bool(checks) and all(ok for ok, _ in checks.values())
+
+
+def result_ok(failures, completed, total, postvalidated):
+    return not failures and completed == total and total > 0 and postvalidated
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--wait-ready", type=int, default=180)
@@ -33,47 +66,85 @@ def main():
         parser.error("--wait-ready must be 10..300")
     import rclpy
     from diagnostic_msgs.msg import DiagnosticArray
-    from rclpy.executors import SingleThreadedExecutor
+    from rclpy.executors import SingleThreadedExecutor, ExternalShutdownException
     rclpy.init(args=[])
     node = rclpy.create_node("qbo_dialogue_contract_check")
     executor = SingleThreadedExecutor()
     executor.add_node(node)
     client = DialogueClient(node)
     failures, observed = [], {}
+    tests = tuple(cases())
+    completed = 0
+    postvalidated = False
+    interrupted = False
+    pending = None
 
     def diagnostics(msg):
-        for status in msg.status:
-            if status.name not in ("qbo_listen", "qbo_aiml: AIML Status"):
+        now = time.monotonic()
+        for name in (AIML_STATUS, LISTEN_STATUS):
+            matches = [status for status in msg.status if status.name == name]
+            if not matches:
                 continue
-            level = status.level[0] if isinstance(status.level, bytes) else status.level
+            if len(matches) != 1:
+                observed.pop(name, None)
+                continue
+            status = matches[0]
+            level = status.level[0] if isinstance(status.level, bytes) and len(status.level) == 1 else status.level
             values = {item.key: item.value for item in status.values}
-            if len(values) != len(status.values):
-                observed.pop(status.name, None)
+            if level not in (0, 1, 2, 3) or len(values) != len(status.values):
+                observed.pop(name, None)
                 continue
-            observed[status.name] = (time.monotonic(), level, values)
+            observed[name] = (now, level, values)
 
     sub = node.create_subscription(DiagnosticArray, "/diagnostics", diagnostics, 10)
 
-    def ready(name):
-        item = observed.get(name)
-        return item[2] if item and item[1] == 0 and time.monotonic() - item[0] < 3 else {}
-
-    def profiles_ready():
+    def readiness():
         names = node.get_node_names()
-        if names.count("qbo_aiml") != 1 or names.count("qbo_listen") != 1:
-            return False
-        if [p.node_name for p in node.get_publishers_info_by_topic("/listen")] != ["qbo_listen"]:
-            return False
-        services = node.get_service_names_and_types_by_node("qbo_aiml", "/")
-        if not any(n == "/aiml/dialogue_turn" and "qbo_msgs/srv/DialogueTurn" in types
-                   for n, types in services):
-            return False
-        aiml = ready("qbo_aiml: AIML Status")
-        listen = ready("qbo_listen")
-        return (client.client.service_is_ready() and aiml.get("Ready") == "True"
-                and aiml.get("Mode") == "v2" and aiml.get("Dialogue contract version") == "1"
-                and listen.get("Route verified") == "True" and listen.get("Audio stream") == "Active"
-                and listen.get("Transcript logging") == "False")
+        aiml_count, listen_count = names.count("qbo_aiml"), names.count("qbo_listen")
+        publishers = node.get_publishers_info_by_topic("/listen")
+        publishers_ok = (len(publishers) == 1 and publishers[0].node_name == "qbo_listen"
+                         and publishers[0].node_namespace == "/")
+        advertised = False
+        if aiml_count == 1:
+            try:
+                services = node.get_service_names_and_types_by_node("qbo_aiml", "/")
+                advertised = any(n == "/aiml/dialogue_turn" and "qbo_msgs/srv/DialogueTurn" in types
+                                 for n, types in services)
+            except Exception:
+                # The node may disappear between discovery and the graph query.
+                advertised = False
+        aiml = {
+            "Unique qbo_aiml node": (aiml_count == 1, f"count={aiml_count}"),
+            "AIML typed service advertised": (advertised, f"advertised={advertised}"),
+            "AIML client ready": (client.client.service_is_ready(), "matching service"),
+        }
+        aiml.update(diagnostic_checks(observed, AIML_STATUS,
+                    {"Ready": "True", "Mode": "v2", "Dialogue contract version": "1"}, time.monotonic()))
+        listen = {
+            "Unique qbo_listen node": (listen_count == 1, f"count={listen_count}"),
+            "Unique /listen publisher": (publishers_ok, f"count={len(publishers)}"),
+        }
+        listen.update(diagnostic_checks(observed, LISTEN_STATUS,
+                      {"Route verified": "True", "Audio stream": "Active",
+                       "Transcript logging": "False"}, time.monotonic()))
+        return aiml, listen
+
+    def wait_ready(part, deadline):
+        previous, last_report = None, float("-inf")
+        while True:
+            aiml, listen = readiness()
+            checks = aiml if part == "AIML" else {**aiml, **listen}
+            waiting = tuple((name, detail) for name, (ok, detail) in checks.items() if not ok)
+            now = time.monotonic()
+            if waiting != previous or now - last_report >= 10:
+                print(f"[{part}] " + ("READY" if not waiting else
+                      "WAIT: " + " | ".join(f"{name}: {detail}" for name, detail in waiting)), flush=True)
+                previous, last_report = waiting, now
+            if gates_ok(checks):
+                return True
+            if now >= deadline:
+                return False
+            executor.spin_once(timeout_sec=min(0.2, max(0.0, deadline - now)))
 
     def check(label, passed):
         print(f"{label}: {'PASS' if passed else 'FAIL'}", flush=True)
@@ -83,46 +154,60 @@ def main():
 
     print("===== QBO D6.1 — REAL ROS / SYNTHETIC TEXT =====")
     print("UTC:", datetime.now(timezone.utc).isoformat())
-    print("No TTS, no profile command, no listening to /listen.")
+    print("No TTS, no profile command, no listening to /listen.", flush=True)
     try:
-        until = time.monotonic() + args.wait_ready
-        while time.monotonic() < until and not profiles_ready():
-            executor.spin_once(timeout_sec=0.2)
-        if not check("Unique running Whisper, AIML V2, diagnostics and typed service; transcript logs disabled",
-                     profiles_ready()):
+        # AIML text qualification does not need the microphone. If Whisper is
+        # unavailable, report the independent AIML result before the joint gate.
+        deadline = time.monotonic() + args.wait_ready
+        if not check("AIML V2 typed service and diagnostics ready", wait_ready("AIML", deadline)):
             return 1
-        for index, (turn, label, delay) in enumerate(cases(), 1):
-            future = client.send(turn)
-            executor.spin_until_future_complete(future, timeout_sec=15)
-            if not future.done():
-                future.cancel()
+        for index, (turn, label, delay) in enumerate(tests, 1):
+            pending = client.send(turn)
+            executor.spin_until_future_complete(pending, timeout_sec=15)
+            if not pending.done():
+                pending.cancel()
                 check(f"Case {index}: bounded response", False)
                 break
             try:
-                reply = validate_reply(turn, future.result())
+                reply = validate_reply(turn, pending.result())
                 passed = reply.reply_class == label and reply.defer_seconds == delay
                 print(f"Case {index} class={reply.reply_class}; requested_delay_s={reply.defer_seconds}")
-            except Exception:
+            except Exception as exc:
+                print(f"Case {index} invalid response: {type(exc).__name__}")
                 passed = False
+            pending = None
             if not check(f"Case {index}: correlation/class/delay", passed):
                 break
-        # Inference temporarily occupies the mutually-exclusive callback group.
-        until = time.monotonic() + 10
-        while time.monotonic() < until and not profiles_ready():
-            executor.spin_once(timeout_sec=0.2)
-        check("Profiles still ready after requests", profiles_ready())
-        check("No generic executable intent publishers",
+            completed += 1
+        check("All synthetic AIML cases completed", completed == len(tests))
+        # Reserve at least ten seconds after inference, without waiting forever.
+        checks_ready = wait_ready("AIML+WHISPER", max(deadline, time.monotonic() + 10))
+        joint = check("Whisper route, privacy and AIML diagnostics ready", checks_ready)
+        passive = check("No generic executable intent publishers",
               all(node.count_publishers(t) == 0 for t in ("/qbo_social/intent_raw", "/qbo_social/intent")))
-        return int(bool(failures))
+        postvalidated = joint and passive
+        return 0 if result_ok(failures, completed, len(tests), postvalidated) else 1
+    except (KeyboardInterrupt, ExternalShutdownException):
+        interrupted = True
+        failures.append("Interrupted by operator or ROS shutdown; qualification incomplete")
+        return 130
     except Exception as exc:
         check("Probe exception: " + type(exc).__name__, False)
         return 1
     finally:
+        if pending is not None and not pending.done():
+            pending.cancel()
+        print(f"Synthetic cases passed: {completed}/{len(tests)}")
         print("===== RESULT =====")
-        print("FAIL" if failures else "PASS")
-        if failures:
-            print("First cause:", failures[0])
-        print("Synthetic utterances only; no physical speech or exchange memory qualified.")
+        success = not interrupted and result_ok(failures, completed, len(tests), postvalidated)
+        print("PASS" if success else "FAIL")
+        if not success:
+            print("First cause:", failures[0] if failures else "Qualification incomplete")
+        print("Synthetic utterances only; no physical speech or exchange memory qualified.", flush=True)
         executor.remove_node(node)
         node.destroy_node()
         rclpy.try_shutdown()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

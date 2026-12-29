@@ -44,3 +44,41 @@ la mémoire locale d'échange à 90 jours et contrôle de confidentialité.
 Le lexique contextuel est un périmètre initial et non une compréhension
 libre de toutes les réponses françaises ; extension sur corpus distinct
 à partir des essais, sans modifier silencieusement le bank V2 qualifié.
+
+## Première qualification réelle — 2026-12-29 (retour opérateur)
+
+- Compilation des trois packages réussie après nettoyage des anciennes
+  installations Python symlink de qbo_driver et qbo_social. Interface
+  DialogueTurn générée ; Qbo redémarré. VOICE_INPUT et CONVERSATION_ENGINE
+  lancés manuellement depuis le web.
+- Lors du lancement AIML, l'opérateur a constaté une baisse de tension
+  et entendu l'alerte réelle de demande de recharge. Il a branché Qbo.
+  C'est une confirmation d'audibilité et d'un événement réel, distincte
+  du test nominal D5 ; l'amplitude/durée de la chute, le courant batterie
+  et la cause électrique exacte ne sont pas établis. Ne pas reproduire
+  volontairement cette situation ni modifier les seuils matériels.
+- Contrôle énergie installé 120 s à 14:12:51 UTC : PASS, 242 décisions
+  et 242 comportements CHARGING, quatre profils présents, aucune
+  proposition/speech inattendue, historique actif sans perte. Historique
+  de la session quotidienne : 88 échantillons, 85 mesures Jetson valides,
+  6.8–11.6 W, moyenne des échantillons 7.526 W ; cinq combinaisons de
+  profils, donc ni moyenne isolée des quatre profils ni puissance totale
+  du robot. La charge est déclarée, courant non mesuré.
+- Premier dialogue_contract_check à 14:11:41 UTC interrompu avant readiness.
+  Le finally affichait PASS car failures était vide, malgré zéro cas
+  exécuté et KeyboardInterrupt. Résultat réel INCOMPLET, **pas qualifié**.
+  L'interface web confirme quatre processus launch RUNNING ; ce n'est
+  pas une preuve de disponibilité de Whisper ou d'AIML.
+- Correction du probe : afficher les conditions bloquantes au changement
+  et au moins toutes les 10 s ; qualifier AIML indépendamment de Whisper,
+  puis vérifier les deux diagnostics et la confidentialité ; verdict PASS
+  seulement si les 12 cas, les contrôles finaux et l'absence de FAIL
+  sont satisfaits. Interruption -> FAIL, 0/N ou N/N cas et code 130.
+  Trois tests unitaires locaux de régression PASS, dont Ctrl+C simulé.
+  Prochain essai source sur robot sans recompiler ni arrêter les services.
+  L'origine de l'attente de readiness reste à déterminer ; aucun seuil
+  de disponibilité abaissé.
+
+La stabilité énergétique à quatre profils est qualifiée au repos **en
+mode charge déclarée**, pas le démarrage automatique des deux profils
+supplémentaires sur batterie ni la conversation vocale.
