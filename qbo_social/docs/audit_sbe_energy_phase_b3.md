@@ -94,3 +94,16 @@ garantie face à une panne physique du stockage.
 
 Après B3 réel PASS, décider séparément l'activation quotidienne et
 enchaîner avec le modèle de décision énergétique passif (phase C).
+
+## Résultat réel B3 — 29 décembre 2026 à 10:01 UTC
+
+Commit qualifié : 20d0f7f. Retour opérateur : les 54 tests unitaires
+et le probe réel PASS. Deux sessions de qualification fermées,
+7/7 puis 4/4 écritures réalisées, aucune perte ni erreur SQLite.
+La première session reste identique après réouverture ; un intervalle
+périmé y est conservé avec valeurs NULL. Jetson VDD_IN : 6,8 W sur
+4 échantillons valides puis 6,8–6,9 W sur 3 (moyenne d'échantillons
+6,83 W). MINIMAL seul, aucune estimation inventée, aucun éditeur
+d'intentions ni commande. Historique local conservé hors Git.
+Il s'agit d'une réouverture SQLite et non d'un redémarrage électrique.
+B3 validée ; l'activation quotidienne reste une décision distincte.

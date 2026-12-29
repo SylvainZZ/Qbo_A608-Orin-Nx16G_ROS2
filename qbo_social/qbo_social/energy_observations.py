@@ -390,7 +390,7 @@ def _finite_number(value):
         return False
 
 
-def _valid_snapshot(payload):
+def valid_observation_snapshot(payload):
     """Check the observation schema at the World Model boundary; no decision."""
     if (not isinstance(payload, dict) or payload.keys() != {"schema_version", "groups", "unmeasured"}
             or type(payload.get("schema_version")) is not int or payload["schema_version"] != 1):
@@ -470,7 +470,7 @@ class EnergyWorldState:
         if self._stamp_ns is not None and event_stamp_ns <= self._stamp_ns:
             return False
         transit = (ros_now_ns - event_stamp_ns) / 1e9
-        if not -2.0 <= transit < STREAM_TIMEOUT_S or not _valid_snapshot(payload):
+        if not -2.0 <= transit < STREAM_TIMEOUT_S or not valid_observation_snapshot(payload):
             return False
         self._snapshot = deepcopy(payload)
         self._stamp_ns = event_stamp_ns

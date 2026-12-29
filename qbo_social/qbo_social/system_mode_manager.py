@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 
 import json
+import time
+from qbo_social.energy_policy import EnergyModePolicy
 import rclpy
 
 from rclpy.node import Node
@@ -238,8 +240,21 @@ INTENT_REQUIREMENTS = {
 
 class SystemModeManager(Node):
 
-    def __init__(self):
-        super().__init__('qbo_system_mode_manager')
+    def __init__(self, *, parameter_overrides=None):
+        super().__init__('qbo_system_mode_manager', parameter_overrides=parameter_overrides)
+        self.declare_parameter('energy_decision_only', False)
+        if self.get_parameter('energy_decision_only').value:
+            self.declare_parameter('energy_confirmation_s', 5.0)
+            self.energy_policy = EnergyModePolicy(self.get_parameter('energy_confirmation_s').value)
+            self.energy_subscription = self.create_subscription(
+                SocialEvent, '/qbo_social/energy_state', self._on_energy_state, 10)
+            self.energy_publisher = self.create_publisher(
+                SocialEvent, '/qbo_social/energy_decision', 10)
+            self.energy_timer = self.create_timer(0.5, self._publish_energy_decision)
+            self._last_energy_trace = None
+            self.get_logger().info('System Mode Manager: energy decision only, no intent/profile publishers')
+            return
+
 
         # ===== Paramètre : profil actif =====
         self.declare_parameter('active_profile', 'MINIMAL')
@@ -350,6 +365,33 @@ class SystemModeManager(Node):
     # ✅ Simplifié : Appelé depuis _on_social_event lors de la réception de PROFILE_STATUS.
     #    Les profils sont déjà structurés et validés par diagnostics_adapter.
     # =========================================================================
+
+    def _on_energy_state(self, event):
+        if event.source != 'world_model' or event.event_type != 'ENERGY_STATE_UPDATED':
+            return
+        try:
+            payload = json.loads(event.payload_json)
+            stamp = event.stamp.sec * 1_000_000_000 + event.stamp.nanosec
+            self.energy_policy.accept(payload, stamp, time.monotonic(), self.get_clock().now().nanoseconds)
+        except (ValueError, TypeError, OverflowError):
+            return
+
+    def _publish_energy_decision(self):
+        decision = self.energy_policy.evaluate(time.monotonic())
+        event = SocialEvent()
+        stamp = self.get_clock().now().to_msg()
+        event.header.stamp = stamp
+        event.header.frame_id = 'qbo_social'
+        event.stamp = stamp
+        event.source = 'system_mode_manager'
+        event.event_type = 'ENERGY_DECISION_UPDATED'
+        event.payload_json = json.dumps(decision, allow_nan=False)
+        self.energy_publisher.publish(event)
+        signature = (decision['mode'], decision['candidate_mode'], decision['mode_reason'],
+                     tuple(decision['reason_codes']))
+        if signature != self._last_energy_trace:
+            self.get_logger().info(f'Energy decision: {signature}; no action')
+            self._last_energy_trace = signature
 
     def _sync_active_profile(self, active_profiles: list):
         """
