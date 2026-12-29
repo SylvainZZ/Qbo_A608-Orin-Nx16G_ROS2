@@ -84,3 +84,37 @@ Le rapport doit indiquer WAITING_REQUESTED_DELAY et une clôture
 EXTERNAL_SUPPLY_DECLARED quand le contrôleur le constate. Le rappel
 à échéance et l'escalade critique sont validés par rejeu isolé ;
 ne jamais provoquer une décharge pour les observer.
+
+## Qualification nominale sur Qbo — 29 décembre 2026
+
+Compilation sans symlink et redémarrage du SBE PASS. Neuf tests de
+rejeu PASS sur le robot. Fenêtre réelle silencieuse de 60 s : 122
+décisions et 122 comportements CHARGING, 244 états dialogue IDLE,
+les trois profils vocaux/conversation fonctionnellement prêts sur
+122/122 décisions, mémoire saine sans écriture nouvelle, historique
+énergie actif. Aucun rappel, aucune proposition et aucun intent
+générique exécutable. Qualification nominale D6.5 acquise.
+
+## Probe groupé D6.5 réel/passif
+
+`scripts/probe_recharge_d6_5.py` observe les topics décision, dialogue
+et résultat annonce. Aucun publisher/client, ni test paramètre, ni
+abonnement aux transcriptions. Il attend initialement charge déclarée
+et dialogue IDLE, puis accompagne une utilisation normale sur batterie
+sous surveillance (maximum 900 s par défaut, pas un objectif de
+décharge). Il s'interrompt si les données deviennent douteuses,
+le mode critique/thermique, la mémoire défaillante ou le graphe
+incompatible. Au premier état faible naturel, il vérifie la demande
+et la confirmation du service TTS. L'opérateur peut répondre « dans
+cinq minutes » si l'état le permet, puis rebrancher immédiatement
+si nécessaire, au plus tard après l'accusé de réception. Ne pas
+attendre l'échéance réelle. Le probe contrôle la baisse du compte à
+rebours si observable, l'absence de répétition et la clôture sur
+alimentation extérieure déclarée ; il lit uniquement les métadonnées
+des deux enregistrements SQLite corrélés. L'audibilité reste à
+confirmer par l'opérateur. INCOMPLETE (exit 2) si la preuve requise
+n'est pas observée : ce n'est pas un verdict sur la batterie, et on
+ne prolonge pas l'essai pour obtenir PASS. 178 tests SBE locaux PASS
+après ajout du contrôle mémoire sur faux DDS. Le probe lui-même
+reste à exécuter sur Qbo. Pas de test réel du rappel à échéance ou
+de la criticité provoquée.

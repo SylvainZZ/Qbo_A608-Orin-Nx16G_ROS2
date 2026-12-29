@@ -468,3 +468,22 @@ ros2 run qbo_social dialogue_history_report --limit 10
 Les délais de rappel sont en mémoire vive ; les épisodes et échanges
 restent sur disque. Un résultat nominal n'est pas une validation
 réelle batterie faible. Ne pas décharger intentionnellement Qbo.
+
+### D6.5 — qualification groupée réelle (lecture seule)
+
+Démarrer sur chargeur, Qbo immobilisé et surveillé. Aucun rebuild ni
+restart pour ce probe exécuté directement depuis les sources.
+
+```bash
+cd ~/qbo_ws
+source install/setup.bash
+python3 ~/qbo_ws/src/qbo_social/scripts/probe_recharge_d6_5.py --seconds 900
+```
+
+Attendre l'invitation avant de passer sur batterie. Si une alerte
+faible survient naturellement, répondre « Dans cinq minutes » à
+l'invitation, puis remettre le chargeur dès que possible ; ne pas
+attendre cinq minutes. Interrompre en cas d'anomalie. Le probe
+s'arrête sur criticité, données incohérentes, perte de supervision ou
+timeout. INCOMPLETE si observation interrompue ou seuil non rencontré.
+Le délai complet et l'alerte critique restent des tests simulés.

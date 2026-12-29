@@ -407,6 +407,39 @@ class RosWiringTest(unittest.TestCase):
         self.assertEqual(human["reply_to"], ident)
         self.assertTrue(all(r["action_executed"] == 0 and r["audible_confirmed"] is None for r in rows))
 
+    def test_real_probe_metadata_from_mocked_defer_and_charge(self):
+        from qbo_social.dialogue_memory import exchange_events
+        from test_energy_policy import CHARGE_CC
+        probe = load("probe_recharge_d6_5_fake", ROOT/"scripts/probe_recharge_d6_5.py")
+        self.set_decision(decision(**LOW))
+        self.with_memory()
+        self.behavior.energy_announced("a"*32, "RECHARGE")
+        episode = self.behavior.recharge.episode_id
+        for status in ("REQUESTED", "TTS_CONFIRMED"):
+            self.m.publish_event(self.en, self.ann, "action_executor", "ENERGY_ANNOUNCEMENT_RESULT",
+                                 {"announcement_id": "a"*32, "kind": "RECHARGE", "result": status})
+            self.bus.pump()
+        self.advance(1)
+        exchange = self.behavior.session.exchange_id
+        self.bus.recharge_answer = ("DEFER", 300)
+        self.say("Dans cinq minutes")
+        self.poll()
+        self.poll()
+        self.advance(5)
+        self.set_decision(decision(battery=CHARGE_CC))
+        self.behavior.tick()
+        self.bus.pump()
+        w = self.behavior.memory
+        self.assertTrue(w.close())
+        self.assertEqual(w.status()["dropped"], 0)
+        rows = exchange_events(self.db, exchange)
+        epi = exchange_events(self.db, episode)
+        self.assertTrue(probe.durable_exchange(rows, epi, w.run_id, "a"*32, exchange, episode),
+                        [(r["event_type"], r["result"]) for r in rows + epi])
+        self.assertFalse(probe.durable_exchange(rows, epi, w.run_id, "b"*32, exchange, episode))
+        self.assertIsNone(probe.safety_issue(decision(**LOW)))
+        self.assertTrue(probe.safety_issue(decision(**EMPTY)))
+
     def test_journal_memory_failure_never_blocks_dialogue(self):
         self.with_memory()
         self.behavior.memory.close()
