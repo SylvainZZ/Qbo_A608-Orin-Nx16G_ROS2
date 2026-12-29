@@ -150,3 +150,32 @@ absence de relance et START), puis autorisation automatique au démarrage
 à froid avec politique de non-relance après STOP manuel. Ne pas confondre
 l'armement explicite déjà validé et le démarrage automatique permanent.
 Pas de modification comportementale ni de fusion dans main à ce stade.
+
+## Résultats réels D3 — priorité manuelle web (29 décembre 2026)
+
+- Première situation : MINIMAL lancé depuis l'interface. L'armement
+  explicite par le vérificateur a été refusé avec « Bringup accepted the
+  one-shot authorization: FAIL ». Résultat nominal FAIL attendu : il ne
+  faut ni démarrer une seconde fois MINIMAL ni autoriser un bootstrap
+  quand un profil est suivi.
+- Deuxième situation à 11:40 UTC : départ IDLE, armement accepté, une
+  intention de bootstrap et LAUNCH_CONFIRMED. STOP volontaire de MINIMAL
+  depuis le web pendant la qualification, avec le SBE actif.
+  Le vérificateur nominal a échoué avant sa fenêtre d'observation,
+  conformément à l'interruption volontaire. La dernière décision et le
+  dernier comportement sont INSUFFICIENT_INFORMATION, avec données
+  batterie, puissance et températures indisponibles (null),
+  active_profiles vide, autorisation CONSUMED et ready=false.
+  Aucun nouvel armement ni relance autonome n'est observé dans ce retour.
+- Conclusion : refus du double démarrage, priorité STOP manuel et
+  invalidation des observations après arrêt confirmés sur Qbo. Le
+  résultat nominal D3 précédemment PASS reste distinct de ces deux
+  essais volontairement non nominaux. Le message générique du
+  vérificateur sur une autorisation possiblement restante ne signifie
+  pas qu'elle est encore armée : la dernière observation la montre
+  CONSUMED pour le second essai.
+- Dernière confirmation à demander : possibilité de START MINIMAL
+  manuellement après retour IDLE, SBE toujours actif. Si le bouton
+  demeure bloqué après actualisation des diagnostics, relever le motif
+  web exact (ne pas contourner le verrou). Ensuite contrôle passif
+  nominal sans --arm-minimal. Aucun changement de code dans ce relevé.
