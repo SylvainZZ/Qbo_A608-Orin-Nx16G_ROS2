@@ -355,3 +355,44 @@ ros2 topic echo /qbo_social/dialogue_state
 Ctrl+C pour quitter. Ne pas faire d'echo de /listen ni des canaux
 transportant le texte si l'objectif est seulement de diagnostiquer
 l'état. Un état confirmé TTS ne confirme pas une charge ou une action.
+
+## 14. D6.4 — mémoire privée des échanges
+
+Même mise à jour ciblée que D6.3 : sur feat/sbe-energy-reliability,
+git pull --ff-only ; arrêter qbo_social_energy seul, supprimer
+build/qbo_social et install/qbo_social, compiler sans symlink-install,
+source install/setup.bash, puis démarrer le service. Les quatre profils
+et le robot restent gérés par Bringup, pas de réarmement.
+
+```bash
+ros2 run qbo_social energy_runtime_check --seconds 60 --expect-operating --expect-voice --expect-dialogue --expect-dialogue-session --expect-dialogue-memory --wait-ready 180
+
+ros2 param set /qbo_social_behavior_engine dialogue_test_enabled true
+ros2 run qbo_social dialogue_session_check --expect-memory --wait-ready 180
+ros2 param set /qbo_social_behavior_engine dialogue_test_enabled false
+
+ros2 run qbo_social dialogue_history_report --limit 10
+```
+
+Le checker-vocal ne lit pas le texte stocké, contrôle seulement les
+événements et leur corrélation. Pour lire un échange précis localement :
+
+```bash
+ros2 run qbo_social dialogue_history_report --exchange IDENTIFIANT_ECHANGE --show-text
+```
+
+Ne pas transmettre le texte privé ni la base au dépôt. L'option sans
+--show-text n'affiche pas de paroles. Pour vérifier la persistance
+après redémarrage du SBE seul (une fois le test terminé) :
+
+```bash
+sudo systemctl restart qbo_social_energy.service
+systemctl is-active qbo_social_energy qbo_bringup qbo_interface
+ros2 run qbo_social dialogue_history_report --limit 10
+```
+
+Comparer les identifiants d'échange et le run CLOSED précédent. Les
+profils demeurent actifs et aucune question n'est rejouée. Pour
+diagnostiquer l'état de mémoire, topic echo /qbo_social/dialogue_state
+(en JSON metadata seulement). Si FAILED, consulter permissions et
+codes d'erreur, ne pas effacer de base. 90 jours, aucun audio.

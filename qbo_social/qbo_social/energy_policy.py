@@ -289,6 +289,23 @@ class EnergyModePolicy:
         recommendation = RECOMMENDATIONS[self.mode]
         if self.mode == "LOW_BATTERY" and facts["source"] == "EXTERNAL_CHARGE_DECLARED":
             recommendation = "MONITOR_DECLARED_CHARGE"
+        # Correlation only, not a second source of measurements. The history
+        # writer samples every ten seconds; this reference does not guarantee
+        # that this particular observation has its own persisted sample.
+        observation_stamp, history_id = None, None
+        if self.snapshot is not None:
+            stream = self.snapshot.get("observation_stream", {})
+            source_stamp = stream.get("stamp_ns")
+            elapsed = self.transit + max(0.0, now_s - self.received)
+            if (stream.get("quality") == "VALID" and type(source_stamp) is int
+                    and elapsed < STREAM_TIMEOUT_S and finite(stream.get("age_s"))
+                    and max(stream["age_s"], (self.stamp-source_stamp)/1e9) + elapsed < STREAM_TIMEOUT_S):
+                observation_stamp = source_stamp
+                history = self.snapshot.get("history")
+                if isinstance(history, dict) and history.get("state") == "RUNNING":
+                    ident = history.get("session_id")
+                    if isinstance(ident, str) and re.fullmatch(r"[a-f0-9]{32}", ident):
+                        history_id = ident
         return {
             "schema_version": 1, "observation_only": True, "mode": self.mode,
             "candidate_mode": candidate, "confirmation_pending": self.pending is not None,
@@ -298,4 +315,6 @@ class EnergyModePolicy:
             "recommendation": recommendation,
             "action_executed": False, "intent_published": False,
             "world_stamp_ns": self.stamp,
+            "observation_stamp_ns": observation_stamp,
+            "energy_history_session_id": history_id,
         }

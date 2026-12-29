@@ -115,9 +115,9 @@ def contextual_answer(kind, result, row):
 class DialogueSession:
     """One exchange, one outstanding operation, monotonic deadlines.
 
-    No transcript retained after turn completion. State metadata can be observed
-    without exposing the words. A later persistence layer may consume engaged
-    turns, not raw ambient recognitions.
+    No transcript retained by this machine after turn completion. State
+    metadata is public within ROS; only admitted turns feed the optional local
+    journal at the behavioral boundary.
     """
     def __init__(self):
         self.phase = "IDLE"
@@ -162,10 +162,12 @@ class DialogueSession:
         self._begin("HEARING_TEST")
         return self._speak(HEARING_QUESTION, True, now)
 
-    def start_recharge(self, announcement_id, now):
+    def start_recharge(self, announcement_id, now, exchange_id=None):
         if not isinstance(announcement_id, str) or not ID.fullmatch(announcement_id):
             return
         self._begin("RECHARGE_REQUEST")
+        if isinstance(exchange_id, str) and ID.fullmatch(exchange_id) and exchange_id != announcement_id:
+            self.exchange_id = exchange_id
         self.reply_to = self.turn_id = announcement_id
         self.speech_confirmed = True
         self._guard(now)

@@ -3,6 +3,7 @@ from collections import deque
 from dataclasses import asdict
 import json
 import time
+import uuid
 from types import SimpleNamespace
 
 from qbo_msgs.msg import BehaviorIntent, ListenResult, SocialEvent
@@ -14,7 +15,8 @@ from qbo_social.clients.dialogue_client import DialogueClient, Turn, ID, CLASSES
 from qbo_social.dialogue_session import (
     DialogueSession, admitted_text, clean_text, operational, ready, GUARD_S, WINDOW_S,
 )
-from qbo_social.energy_speech import speech_kind, test_ready
+from qbo_social.energy_speech import speech_kind, test_ready, PHRASES
+from qbo_social.dialogue_memory import DialogueMemoryWriter, DEFAULT_DB, energy_context
 
 STATE = "/qbo_social/dialogue_state"
 INPUT = "/qbo_social/dialogue_input"
@@ -148,6 +150,76 @@ class DialogueBehavior:
         self.input_stamp = 0
         self.energy_pending = None
         self.last_test = -1000.0
+        self.memory = None
+        self._memory_error = None
+        self._memory_dropped = 0
+        self._memory_session = None
+        self._memory_phase = None
+        self._memory_open = {}
+        self._memory_operations = {}
+        self._memory_alarms = {}
+        node.declare_parameter("dialogue_memory_enabled", False)
+        node.declare_parameter("dialogue_memory_db", DEFAULT_DB)
+        node.declare_parameter("dialogue_memory_retention_days", 90)
+        if node.get_parameter("dialogue_memory_enabled").value:
+            try:
+                self.memory = DialogueMemoryWriter(
+                    node.get_parameter("dialogue_memory_db").value,
+                    node.get_parameter("dialogue_memory_retention_days").value)
+            except Exception as exc:
+                self._memory_error = type(exc).__name__
+
+    def memory_status(self):
+        if self.memory is not None:
+            status = self.memory.status()
+            if self._memory_error is not None:
+                status["error"] = self._memory_error
+                status["dropped"] += self._memory_dropped
+            return status
+        return {"state": "FAILED" if self._memory_error else "DISABLED", "error": self._memory_error}
+
+    def remember(self, ident, kind, event_type, **fields):
+        if self.memory is None:
+            return
+        try:
+            row = self.decision()
+            context = energy_context(row, getattr(self.node.energy_behavior, "stamp", None))
+            self.memory.submit(ident, kind, event_type, context=context, **fields)
+        except Exception as exc:
+            # Memory is observational: an error cannot inhibit D5 or dialogue.
+            self._memory_error = type(exc).__name__
+            self._memory_dropped += 1
+
+    def memory_open(self, ident, kind):
+        if self.memory is not None and ident not in self._memory_open:
+            self._memory_open[ident] = kind
+            self.remember(ident, kind, "OPEN")
+
+    def memory_close(self, ident, reason):
+        kind = self._memory_open.pop(ident, None)
+        if kind is not None:
+            self.remember(ident, kind, "CLOSE", result=reason)
+
+    def sync_memory(self):
+        if self.memory is None:
+            return
+        s = self.session
+        previous = self._memory_session
+        if previous is not None and (s.exchange_id != previous or s.phase == "IDLE"):
+            self.memory_close(previous, s.outcome if s.exchange_id == previous else "REPLACED")
+            self._memory_session, self._memory_phase = None, None
+        if s.phase != "IDLE":
+            self.memory_open(s.exchange_id, s.kind)
+            if s.phase == "WAITING" and (self._memory_session != s.exchange_id or self._memory_phase != "WAITING"):
+                self.remember(s.exchange_id, s.kind, "WINDOW_OPEN", turn_id=s.turn_id or None)
+            self._memory_session, self._memory_phase = s.exchange_id, s.phase
+
+    def close(self):
+        if self.memory is None:
+            return
+        for ident in list(self._memory_open):
+            self.memory_close(ident, "SERVICE_STOPPED")
+        self.memory.close(timeout=5.0)
 
     def decision(self):
         behavior = self.node.energy_behavior
@@ -163,11 +235,20 @@ class DialogueBehavior:
         if self.session.phase != "IDLE" and (not operational(row) or self.energy_pending):
             self.session.close("ENERGY_OR_PROFILE_UNAVAILABLE")
         self.session.tick(now)
-        publish_event(self.node, self.state_pub, "behavior_engine", "DIALOGUE_STATE",
-                      self.session.state(now, ready(row) and self.energy_pending is None
-                                         and unique(self.node, INTENT, EXECUTOR, subscriber=True)))
+        self.sync_memory()
+        for key, operation in list(self._memory_operations.items()):
+            if now >= operation[2]:
+                del self._memory_operations[key]
+        for ident, alarm in list(self._memory_alarms.items()):
+            if now >= alarm[2]:
+                self.memory_close(alarm[0], "ANNOUNCEMENT_RESULT_TIMEOUT")
+                del self._memory_alarms[ident]
+        state = self.session.state(now, ready(row) and self.energy_pending is None
+                                   and unique(self.node, INTENT, EXECUTOR, subscriber=True))
+        state["memory"] = self.memory_status()
+        publish_event(self.node, self.state_pub, "behavior_engine", "DIALOGUE_STATE", state)
 
-    def dispatch(self, command):
+    def dispatch(self, command, *, parent_turn=None):
         if command is None:
             self.tick()
             return
@@ -183,6 +264,14 @@ class DialogueBehavior:
         msg.reason = command["question_kind"]
         msg.payload_json = json.dumps(command, ensure_ascii=False, allow_nan=False)
         self.intent_pub.publish(msg)
+        self.sync_memory()
+        if self.memory is not None:
+            ident, turn, kind, action = (command[k] for k in ("exchange_id", "turn_id", "question_kind", "action"))
+            reply = command.get("reply_to") or parent_turn
+            self._memory_operations[(ident, turn, action)] = (kind, reply, time.monotonic() + 180)
+            self.remember(ident, kind, "AIML_INTENT" if action == "INTERPRET" else "SPEECH_INTENT",
+                          turn_id=turn, reply_to=reply, event_stamp_ns=fresh_stamp(self.node, msg),
+                          **({"text": command["text"]} if action == "SPEAK" else {}))
         self.tick()
 
     def on_input(self, msg):
@@ -197,62 +286,127 @@ class DialogueBehavior:
         if stamp <= self.input_stamp:
             return
         self.input_stamp = stamp
-        self.dispatch(self.session.utterance(row["text"], row["confidence"], row["window_id"],
-                                             time.monotonic()))
+        self.tick()
+        previous = self.session.exchange_id
+        command = self.session.utterance(row["text"], row["confidence"], row["window_id"], time.monotonic())
+        if command is not None:
+            self.sync_memory()
+            self.remember(command["exchange_id"], command["question_kind"], "HUMAN_RECOGNIZED",
+                          turn_id=command["turn_id"], reply_to=command["reply_to"] or None,
+                          text=row["text"], confidence=row["confidence"], event_stamp_ns=stamp)
+        elif self.session.exchange_id != previous and self.session.phase == "WAITING":
+            self.memory_open(self.session.exchange_id, self.session.kind)
+            self.remember(self.session.exchange_id, self.session.kind, "WAKE_ACCEPTED",
+                          text=row["text"], confidence=row["confidence"], event_stamp_ns=stamp)
+        self.dispatch(command)
 
     def on_result(self, msg):
         row = read_event(self.node, msg, RESULT, EXECUTOR, "action_executor", "DIALOGUE_RESULT")
         if row is None:
             return
+        action, ident, turn_id = (row.get(k) for k in ("action", "exchange_id", "turn_id"))
+        if (action not in ("INTERPRET", "SPEAK") or not isinstance(ident, str)
+                or not ID.fullmatch(ident) or not isinstance(turn_id, str) or not ID.fullmatch(turn_id)):
+            return
         now = time.monotonic()
         session, decision = self.session, self.decision()
-        action = row.get("action")
-        if action not in ("INTERPRET", "SPEAK") or not session.matches(
-                row.get("exchange_id"), row.get("turn_id"), action, now):
+        current = session.matches(ident, turn_id, action, now)
+        operation = self._memory_operations.pop((ident, turn_id, action), None)
+        if not current and operation is None:
+            self.tick()
             return
-        if self.energy_pending or not operational(decision):
-            session.close("ENERGY_OR_PROFILE_UNAVAILABLE")
-        elif row.get("status") != "CONFIRMED":
-            session.close("OPERATION_FAILED_" + action)
-        elif action == "SPEAK":
-            session.spoken(now)
-        else:
+        kind, reply = (session.kind, session.reply_to or None) if operation is None else operation[:2]
+        status = row.get("status")
+        if status not in ("CONFIRMED", "REFUSED", "FAILED", "INDETERMINATE"):
+            status = "INVALID_RESULT"
+        result = None
+        if action == "INTERPRET" and status == "CONFIRMED":
             try:
-                # The executor already checked the complete service response.
-                # Revalidate typed fields/correlation at the behavioral boundary.
                 fields = row["linguistic"]
-                turn = Turn(session.exchange_id, session.turn_id, session.reply_to, session.kind, "")
+                turn = Turn(ident, turn_id, reply or "", kind, "")
                 result = validate_reply(turn, SimpleNamespace(
-                    version=1, success=True, exchange_id=row["exchange_id"], turn_id=row["turn_id"],
+                    version=1, success=True, exchange_id=ident, turn_id=turn_id,
                     reply_to=row["reply_to"], reply_class=fields["reply_class"],
                     intent_id=fields["intent_id"], reason=fields["reason"],
                     response_text=fields["response_text"], defer_seconds=fields["defer_seconds"]))
-                self.dispatch(session.interpreted(result, decision, now))
-                return
             except (TypeError, ValueError, KeyError, AttributeError):
-                session.close("INVALID_LINGUISTIC_RESULT")
+                status = "INVALID_RESULT"
+        applied = bool(current and not self.energy_pending and operational(decision) and status == "CONFIRMED")
+        if operation is not None:
+            metadata = {}
+            if result is not None:
+                metadata = dict(reply_class=result.reply_class, intent_id=result.intent_id,
+                                aiml_reason=result.reason,
+                                requested_delay_s=result.defer_seconds if result.defer_seconds > 0 else None)
+            self.remember(ident, kind, "AIML_RESULT" if action == "INTERPRET" else "SPEECH_RESULT",
+                          turn_id=turn_id, reply_to=reply, result=status, applied=applied,
+                          event_stamp_ns=fresh_stamp(self.node, msg), **metadata)
+        if not current:
+            self.tick()
+            return
+        if self.energy_pending or not operational(decision):
+            session.close("ENERGY_OR_PROFILE_UNAVAILABLE")
+        elif status != "CONFIRMED":
+            session.close("INVALID_LINGUISTIC_RESULT" if status == "INVALID_RESULT"
+                          else "OPERATION_FAILED_" + action)
+        elif action == "SPEAK":
+            session.spoken(now)
+        else:
+            self.dispatch(session.interpreted(result, decision, now), parent_turn=turn_id)
+            return
         self.tick()
 
     def energy_announced(self, ident, kind):
         # D5 independently issues its fixed warning even if dialogue is down.
         self.session.close("ENERGY_ANNOUNCEMENT")
-        self.energy_pending = (ident, kind, time.monotonic() + 165.0)
+        self.sync_memory()
+        deadline = time.monotonic() + 165.0
+        self.energy_pending = (ident, kind, deadline)
+        if self.memory is not None and kind in PHRASES:
+            exchange = uuid.uuid4().hex
+            memory_kind = "RECHARGE_REQUEST" if kind == "RECHARGE" else "ENERGY_TEST" if kind == "TEST" else kind
+            self._memory_alarms[ident] = (exchange, memory_kind, deadline)
+            self.memory_open(exchange, memory_kind)
+            self.remember(exchange, memory_kind, "SPEECH_INTENT", turn_id=ident, text=PHRASES[kind])
         self.tick()
 
     def on_energy_result(self, msg):
         row = read_event(self.node, msg, ANNOUNCEMENT, EXECUTOR, "action_executor",
                          "ENERGY_ANNOUNCEMENT_RESULT")
-        if (row is None or self.energy_pending is None
-                or (row.get("announcement_id"), row.get("kind")) != self.energy_pending[:2]
-                or row.get("result") == "REQUESTED"):
+        if row is None:
             return
-        ident, kind, _ = self.energy_pending
-        self.energy_pending = None
+        ident, kind, status = (row.get(k) for k in ("announcement_id", "kind", "result"))
+        if (not isinstance(ident, str) or not isinstance(kind, str) or kind not in PHRASES
+                or status not in ("REQUESTED", "TTS_CONFIRMED", "TTS_FAILED", "INDETERMINATE",
+                                  "EXPIRED", "CANCELED", "SUPPRESSED", "REFUSED")):
+            return
+        current = self.energy_pending is not None and (ident, kind) == self.energy_pending[:2]
+        alarm = self._memory_alarms.get(ident)
+        expected_kind = "RECHARGE_REQUEST" if kind == "RECHARGE" else "ENERGY_TEST" if kind == "TEST" else kind
+        if alarm is not None and alarm[1] != expected_kind:
+            alarm = None
+        if status == "REQUESTED":
+            if alarm is not None and len(alarm) == 3:
+                self.remember(alarm[0], alarm[1], "SPEECH_REQUESTED", turn_id=ident,
+                              result=status, event_stamp_ns=fresh_stamp(self.node, msg))
+                self._memory_alarms[ident] = (*alarm, True)
+            return
+        if not current and alarm is None:
+            return
         decision = self.decision()
-        if (kind == "RECHARGE" and row.get("result") == "TTS_CONFIRMED"
-                and operational(decision) and (speech_kind(decision) == "RECHARGE"
-                    or decision["observed"].get("source") in ("EXTERNAL_CHARGE_DECLARED", "EXTERNAL_FULL_DECLARED"))):
-            self.session.start_recharge(ident, time.monotonic())
+        opens = bool(current and kind == "RECHARGE" and status == "TTS_CONFIRMED"
+                     and operational(decision) and (speech_kind(decision) == "RECHARGE"
+                         or decision["observed"].get("source") in ("EXTERNAL_CHARGE_DECLARED", "EXTERNAL_FULL_DECLARED")))
+        if alarm is not None:
+            self._memory_alarms.pop(ident, None)
+            self.remember(alarm[0], alarm[1], "SPEECH_RESULT", turn_id=ident, result=status,
+                          applied=opens, event_stamp_ns=fresh_stamp(self.node, msg))
+            if not opens:
+                self.memory_close(alarm[0], "ANNOUNCEMENT_" + status)
+        if current:
+            self.energy_pending = None
+            if opens:
+                self.session.start_recharge(ident, time.monotonic(), exchange_id=alarm[0] if alarm else None)
         self.tick()
 
     def on_test(self, request, response):

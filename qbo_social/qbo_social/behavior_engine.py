@@ -131,6 +131,14 @@ class SocialBehaviorEngine(Node):
         self.get_logger().info(f"  - spatial_reassociation_threshold: {self.spatial_reassociation_threshold}m")
         self.get_logger().info(f"  - greet_cooldown: {self.greet_cooldown}s")
 
+    def destroy_node(self):
+        dialogue = getattr(self, "dialogue", None)
+        if dialogue is not None:
+            dialogue.close()
+            status = dialogue.memory_status()
+            self.get_logger().info(f'Dialogue memory closed: {status}')
+        return super().destroy_node()
+
     def _on_energy_decision(self, event):
         if event.source != 'system_mode_manager' or event.event_type != 'ENERGY_DECISION_UPDATED':
             return

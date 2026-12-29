@@ -39,6 +39,7 @@ setup(
             'energy_announcement_check = qbo_social.energy_announcement_check:main',
             'dialogue_contract_check = qbo_social.dialogue_contract_check:main',
             'dialogue_session_check = qbo_social.dialogue_session_check:main',
+            'dialogue_history_report = qbo_social.dialogue_history_report:main',
             'sbe_follower_client_example = qbo_social.sbe_follower_client_example:main',
             'debug_behavior_state = qbo_social.debug_behavior_state:main',
             'time_event_publisher = qbo_social.utils.time_event_publisher:main',

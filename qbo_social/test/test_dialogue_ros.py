@@ -130,7 +130,7 @@ class RosWiringTest(unittest.TestCase):
         self.advance(1)
 
     def set_decision(self, row):
-        self.bn.energy_behavior = SimpleNamespace(row=row, received=self.bus.now, transit=0)
+        self.bn.energy_behavior = SimpleNamespace(row=row, received=self.bus.now, transit=0, stamp=100)
         self.en._speech_decision, self.en._speech_received, self.en._speech_transit = row, self.bus.now, 0
 
     def advance(self, seconds):
@@ -248,6 +248,116 @@ class RosWiringTest(unittest.TestCase):
         self.say("bonjour")
         self.assertFalse(self.bus.calls)
         self.assertEqual(self.behavior.session.outcome, "ENERGY_OR_PROFILE_UNAVAILABLE")
+
+    def with_memory(self):
+        import tempfile
+        from qbo_social.dialogue_memory import DialogueMemoryWriter
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.db = Path(self.temp.name) / "dialogue.sqlite3"
+        self.behavior.memory = DialogueMemoryWriter(self.db)
+        self.addCleanup(self.behavior.close)
+        self.bn.energy_behavior.stamp = 100
+        self.bn.energy_behavior.row.update(world_stamp_ns=90, observation_stamp_ns=80,
+                                          energy_history_session_id="e"*32)
+
+    def test_journal_real_chain_and_quiet_privacy(self):
+        from qbo_social.dialogue_memory import exchange_events, recent_exchanges
+        from qbo_social.dialogue_session_check import qualified_exchange
+        self.with_memory()
+        self.say("unaddressed private ambient text")
+        self.say("Qbo, quel est ton état énergétique ?")
+        ident = self.behavior.session.exchange_id
+        self.poll()
+        self.poll()
+        self.advance(1)
+        self.advance(21)
+        w = self.behavior.memory
+        self.assertTrue(w.close())
+        self.assertEqual(w.status()["dropped"], 0, w.status())
+        rows = exchange_events(self.db, ident)
+        self.assertTrue(qualified_exchange(rows, w.run_id, "USER_QUERY"), rows)
+        self.assertEqual(len(recent_exchanges(self.db)), 1)
+        private = exchange_events(self.db, ident, show_text=True)
+        self.assertNotIn("ambient", str(private))
+        self.assertEqual([r["text"] for r in private if r["event_type"] == "HUMAN_RECOGNIZED"],
+                         ["Qbo, quel est ton état énergétique ?"])
+
+    def test_journal_hearing_question_and_answer(self):
+        from qbo_social.dialogue_memory import exchange_events
+        from qbo_social.dialogue_session_check import qualified_exchange
+        self.with_memory()
+        self.bn.params["dialogue_test_enabled"] = True
+        res = self.behavior.on_test(None, SimpleNamespace())
+        self.bus.pump()
+        self.poll()
+        self.advance(1)
+        self.say("Oui")
+        self.poll()
+        self.poll()
+        w = self.behavior.memory
+        self.assertTrue(w.close())
+        self.assertEqual(w.status()["dropped"], 0)
+        rows = exchange_events(self.db, res.message)
+        self.assertTrue(qualified_exchange(rows, w.run_id, "HEARING_TEST"), rows)
+
+    def test_journal_d5_recharge_same_exchange_and_no_false_charge(self):
+        from qbo_social.dialogue_memory import exchange_events, recent_exchanges
+        self.with_memory()
+        self.set_decision(decision(**LOW))
+        self.bn.energy_behavior.stamp = 100
+        ident = "a"*32
+        self.behavior.energy_announced(ident, "RECHARGE")
+        self.m.publish_event(self.en, self.ann, "action_executor", "ENERGY_ANNOUNCEMENT_RESULT",
+                             {"announcement_id": ident, "kind": "RECHARGE", "result": "REQUESTED"})
+        self.bus.pump()
+        self.m.publish_event(self.en, self.ann, "action_executor", "ENERGY_ANNOUNCEMENT_RESULT",
+                             {"announcement_id": ident, "kind": "RECHARGE", "result": "TTS_CONFIRMED"})
+        self.bus.pump()
+        self.advance(1)
+        exchange = self.behavior.session.exchange_id
+        self.say("Oui")
+        self.poll()
+        self.poll()
+        w = self.behavior.memory
+        self.assertTrue(w.close())
+        self.assertEqual(w.status()["dropped"], 0)
+        self.assertEqual(len(recent_exchanges(self.db)), 1)
+        rows = exchange_events(self.db, exchange)
+        self.assertEqual([r["event_type"] for r in rows].count("OPEN"), 1)
+        speech = next(r for r in rows if r["event_type"] == "SPEECH_INTENT")
+        human = next(r for r in rows if r["event_type"] == "HUMAN_RECOGNIZED")
+        self.assertEqual(speech["turn_id"], ident)
+        self.assertEqual(human["reply_to"], ident)
+        self.assertTrue(all(r["action_executed"] == 0 and r["audible_confirmed"] is None for r in rows))
+
+    def test_journal_memory_failure_never_blocks_dialogue(self):
+        self.with_memory()
+        self.behavior.memory.close()
+        self.say("Qbo, quelle est ta tension ?")
+        self.poll()
+        self.poll()
+        self.advance(1)
+        self.assertEqual(self.behavior.session.phase, "WAITING")
+        self.assertGreater(self.behavior.memory_status()["dropped"], 0)
+
+    def test_journal_late_tts_result_not_applied_after_stop(self):
+        from qbo_social.dialogue_memory import exchange_events
+        self.with_memory()
+        self.say("Qbo, quelle est ta tension ?")
+        ident = self.behavior.session.exchange_id
+        self.poll() # AIML result delivered; speech already issued
+        row = decision()
+        row["observed"]["active_profiles"].remove("VOICE_INPUT")
+        self.set_decision(row)
+        self.behavior.tick()
+        self.poll()
+        self.assertTrue(self.behavior.memory.close())
+        rows = exchange_events(self.db, ident)
+        r = next(r for r in rows if r["event_type"] == "SPEECH_RESULT")
+        self.assertEqual(r["result"], "CONFIRMED")
+        self.assertEqual(r["applied"], 0)
+        self.assertEqual(self.behavior.session.phase, "IDLE")
 
 
 if __name__ == "__main__":

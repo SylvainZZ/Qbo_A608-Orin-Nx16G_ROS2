@@ -17,7 +17,8 @@ NODES = (
                                               "energy_history_enabled": True,
                                               "energy_history_session_kind": "daily"}),
     ("system_mode_manager", "qbo_system_mode_manager", {"energy_decision_only": True}),
-    ("behavior_engine", "qbo_social_behavior_engine", {"energy_behavior_only": True, "energy_announcements_enabled": True, "energy_dialogue_enabled": True}),
+    ("behavior_engine", "qbo_social_behavior_engine", {"energy_behavior_only": True, "energy_announcements_enabled": True, "energy_dialogue_enabled": True,
+                                                      "dialogue_memory_enabled": True, "dialogue_memory_retention_days": 90}),
     ("action_executor", "qbo_social_action_executor", {"energy_bootstrap_only": True, "energy_announcements_enabled": True, "energy_dialogue_enabled": True}),
 )
 

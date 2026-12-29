@@ -109,6 +109,21 @@ class ModeTest(unittest.TestCase):
         row = Replay().send(0, profile={"minimal_bootstrap_state": "ARMED", "minimal_bootstrap_id": "bad"})
         self.assertFalse(row["observed"]["minimal_bootstrap"]["ready"])
 
+    def test_memory_reference_fresh_and_not_restored_after_expiry(self):
+        r = Replay()
+        r.send(0)
+        snapshot = deepcopy(r.last)
+        snapshot["history"] = {"state": "RUNNING", "session_id": "e"*32}
+        p = EnergyModePolicy()
+        self.assertTrue(p.accept(snapshot, 100_000_000_000, 0., 100_000_000_000))
+        row = p.evaluate(0.)
+        self.assertEqual(row["world_stamp_ns"], 100_000_000_000)
+        self.assertEqual(row["observation_stamp_ns"], snapshot["observation_stream"]["stamp_ns"])
+        self.assertEqual(row["energy_history_session_id"], "e"*32)
+        row = p.evaluate(10.)
+        self.assertIsNone(row["observation_stamp_ns"])
+        self.assertIsNone(row["energy_history_session_id"])
+
     def test_initial_unknown(self):
         self.assertMode(EnergyModePolicy().evaluate(0.), "INSUFFICIENT_INFORMATION")
 

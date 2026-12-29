@@ -74,6 +74,8 @@ def main():
                         help="Qualify MINIMAL, VOICE_OUTPUT, VOICE_INPUT and CONVERSATION_ENGINE")
     parser.add_argument("--expect-dialogue-session", action="store_true",
                         help="Require the D6.3 restricted exchange endpoints")
+    parser.add_argument("--expect-dialogue-memory", action="store_true",
+                        help="Require a healthy private dialogue writer and no writes during quiet observation")
     parser.add_argument("--wait-ready", type=int, default=60, help="Startup/nominal wait in seconds (10..300)")
     parser.add_argument("--db", default=DEFAULT_DB)
     parser.add_argument("--arm-minimal", action="store_true",
@@ -91,6 +93,8 @@ def main():
         parser.error("--arm-minimal requires a nominal expectation and cannot be used with --preflight")
     if args.expect_voice and not modes:
         parser.error("--expect-voice requires a nominal expectation")
+    if args.expect_dialogue_memory and (not args.expect_dialogue_session or not args.expect_dialogue or args.preflight):
+        parser.error("--expect-dialogue-memory requires --expect-dialogue-session and --expect-dialogue")
     if args.expect_dialogue and not args.expect_voice:
         parser.error('--expect-dialogue requires --expect-voice and a nominal expectation')
     expected_profiles = ("MINIMAL", "VOICE_OUTPUT") if args.expect_voice else ("MINIMAL",)
@@ -109,6 +113,8 @@ def main():
     failures = []
     data = {"state": [], "decision": [], "behavior": []}
     dialogue_states = []
+    dialogue_memories = []
+    from qbo_social.dialogue_session_check import memory_ready
     proposals = []
     trace_count = 0
     boot_intents, boot_results = [], []
@@ -201,6 +207,8 @@ def main():
             if row.get("action_executed") is not False or row.get("audible_confirmed") is not None:
                 failures.append("Unsafe dialogue state")
             dialogue_states.append((time.monotonic(), row.get("phase")))
+            if args.expect_dialogue_memory:
+                dialogue_memories.append(row.get("memory", {}))
         except (ValueError, TypeError, AttributeError):
             failures.append("Malformed dialogue state")
 
@@ -284,7 +292,9 @@ def main():
                 spin(0.5)
                 ready = (expected_graph() and all(data[k] for k in data)
                          and (not args.expect_dialogue_session or
-                              bool(dialogue_states and dialogue_states[-1][1] == "IDLE")))
+                              bool(dialogue_states and dialogue_states[-1][1] == "IDLE"))
+                         and (not args.expect_dialogue_memory or bool(dialogue_memories
+                              and memory_ready({"memory": dialogue_memories[-1]}))))
                 if ready and (args.arm_minimal or not modes or nominal_ready()):
                     break
             if not check("Five installed SBE nodes / restricted executor endpoints", expected_graph()):
@@ -348,7 +358,12 @@ def main():
                 boot_results.clear()
             for rows in data.values():
                 rows.clear()
+            dialogue_baseline = dialogue_memories[-1] if dialogue_memories else {}
+            if args.expect_dialogue_memory and not check("Dialogue memory ready, queue drained, retention 90 days",
+                    memory_ready({"memory": dialogue_baseline})):
+                return 1
             dialogue_states.clear()
+            dialogue_memories.clear()
             proposals.clear()
             utterances.clear()
             speech_results.clear()
@@ -379,6 +394,11 @@ def main():
             if args.expect_dialogue_session:
                 check("Dialogue heartbeat and no unsolicited exchange in quiet window",
                       len(dialogue_states) >= args.seconds and all(phase == "IDLE" for _, phase in dialogue_states))
+            if args.expect_dialogue_memory:
+                check("Dialogue memory healthy and no new events in quiet window",
+                      len(dialogue_memories) >= args.seconds and all(memory_ready({"memory": m})
+                          and m["run_id"] == dialogue_baseline["run_id"]
+                          and m["accepted"] == dialogue_baseline["accepted"] for m in dialogue_memories))
             check("Decision contract remains passive", bool(decisions) and all(
                 r.get("observation_only") is True and r.get("intent_published") is False
                 and r.get("action_executed") is False for r in decisions))
