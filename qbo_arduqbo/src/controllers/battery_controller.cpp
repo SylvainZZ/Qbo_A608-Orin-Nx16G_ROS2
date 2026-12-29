@@ -1,7 +1,9 @@
 #include "qbo_arduqbo/controllers/battery_controller.hpp"
+#include "qbo_arduqbo/controllers/battery_warning_policy.hpp"
 #include <chrono>
 #include <sstream>
 #include <cmath>
+#include <exception>
 
 using namespace std::chrono_literals;
 
@@ -23,11 +25,18 @@ CBatteryController::CBatteryController(
 {
     // Reading parameters
     get_parameter("error_battery_level", error_battery_level_);
-    get_parameter("warn_battery_level", warn_battery_level_);
+    get_parameter("warn_battery_level", warn_battery_baseline_);
     get_parameter("capacity_ah", capacity_ah_);
     get_parameter("nominal_voltage", nominal_voltage_);
     get_parameter("battery_type", battery_type_);
     get_parameter("voltage_filter_size", voltage_filter_size_);
+
+    // Validation only: do not update a cached value from a pre-commit callback.
+    // The diagnostic reads the committed ROS parameter on its normal tick.
+    parameter_callback_ = this->add_on_set_parameters_callback(
+        [this](const std::vector<rclcpp::Parameter> & parameters) {
+            return validateParameters(parameters);
+        });
 
     // Diagnostics
     updater_.setHardwareID("Qboard_3");
@@ -41,7 +50,30 @@ CBatteryController::CBatteryController(
                                 "       - Error level: %.2f V\n"
                                 "       - Voltage filter size: %d samples",
             battery_type_.c_str(), nominal_voltage_, capacity_ah_,
-            warn_battery_level_, error_battery_level_, voltage_filter_size_);
+            warn_battery_baseline_, error_battery_level_, voltage_filter_size_);
+}
+
+rcl_interfaces::msg::SetParametersResult CBatteryController::validateParameters(
+    const std::vector<rclcpp::Parameter> & parameters)
+{
+    rcl_interfaces::msg::SetParametersResult result;
+    result.successful = true;
+    for (const auto & parameter : parameters) {
+        if (parameter.get_name() == "error_battery_level") {
+            result.successful = false;
+            result.reason = "Critical battery threshold is fixed at startup";
+            return result;
+        }
+        if (parameter.get_name() == "warn_battery_level" &&
+            (parameter.get_type() != rclcpp::ParameterType::PARAMETER_DOUBLE ||
+             !qbo_battery_warning::allowed(parameter.as_double(), warn_battery_baseline_,
+                                           error_battery_level_, nominal_voltage_))) {
+            result.successful = false;
+            result.reason = "Warning threshold must be a finite double between startup warning and software upper bound";
+            return result;
+        }
+    }
+    return result;
 }
 
 std::string formatDouble(double value, int precision = 2)
@@ -109,14 +141,41 @@ void CBatteryController::diagnosticCallback(diagnostic_updater::DiagnosticStatus
     }
     status.add("Charge Mode Description", charge_desc);
 
-    // Niveau batterie
-    if (!pc_on) {
-        status.summary(diagnostic_msgs::msg::DiagnosticStatus::ERROR, "Battery Controller: Power PC Off");
-    } else if (voltage < error_battery_level_) {
-        status.summary(diagnostic_msgs::msg::DiagnosticStatus::ERROR, "Battery Controller: Empty battery");
-    } else if (voltage <= warn_battery_level_) {
-        status.summary(diagnostic_msgs::msg::DiagnosticStatus::WARN, "Battery Controller: Low battery");
-    } else {
-        status.summary(diagnostic_msgs::msg::DiagnosticStatus::OK, "Battery Controller: Battery OK");
+    // Read the committed value, not a parameter proposal. Only the diagnostic
+    // warning is dynamic; never write to the QBoards or change the error limit.
+    double requested_warning = warn_battery_baseline_;
+    bool valid_warning = false;
+    try {
+        valid_warning = get_parameter("warn_battery_level", requested_warning) &&
+            qbo_battery_warning::allowed(requested_warning, warn_battery_baseline_,
+                                         error_battery_level_, nominal_voltage_);
+    } catch (const std::exception &) {
+        // Fall back to the original startup behaviour, visibly in diagnostics.
+        requested_warning = warn_battery_baseline_;
+    }
+    const double warning = qbo_battery_warning::effective(
+        requested_warning, warn_battery_baseline_, valid_warning, charge_mode, ext_power);
+    status.add("Warning Threshold V", formatDouble(warning));
+    status.add("Warning Threshold Requested V", valid_warning ? formatDouble(requested_warning) : "Unavailable");
+    status.add("Warning Threshold Baseline V", formatDouble(warn_battery_baseline_));
+    status.add("Warning Threshold Limit V", formatDouble(
+        qbo_battery_warning::upper_bound(warn_battery_baseline_, nominal_voltage_)));
+    status.add("Critical Threshold V", formatDouble(error_battery_level_));
+    status.add("Warning Threshold Valid", valid_warning ? "True" : "False");
+    status.add("Warning Threshold Override", warning > warn_battery_baseline_ ? "True" : "False");
+
+    switch (qbo_battery_warning::classify(pc_on, voltage, error_battery_level_, warning)) {
+        case qbo_battery_warning::Health::POWER_PC_OFF:
+            status.summary(diagnostic_msgs::msg::DiagnosticStatus::ERROR, "Battery Controller: Power PC Off");
+            break;
+        case qbo_battery_warning::Health::EMPTY:
+            status.summary(diagnostic_msgs::msg::DiagnosticStatus::ERROR, "Battery Controller: Empty battery");
+            break;
+        case qbo_battery_warning::Health::LOW:
+            status.summary(diagnostic_msgs::msg::DiagnosticStatus::WARN, "Battery Controller: Low battery");
+            break;
+        case qbo_battery_warning::Health::OK:
+            status.summary(diagnostic_msgs::msg::DiagnosticStatus::OK, "Battery Controller: Battery OK");
+            break;
     }
 }

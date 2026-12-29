@@ -13,6 +13,7 @@ endif()
 # --------------------
 find_package(ament_cmake REQUIRED)
 find_package(rclcpp REQUIRED)
+find_package(rcl_interfaces REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(std_msgs REQUIRED)
 find_package(std_srvs REQUIRED)
@@ -129,7 +130,7 @@ target_link_libraries(qbo_arduqbo
   sensor_controller
 )
 ament_target_dependencies(qbo_arduqbo
-  rclcpp std_msgs diagnostic_msgs diagnostic_updater qbo_msgs
+  rclcpp rcl_interfaces std_msgs diagnostic_msgs diagnostic_updater qbo_msgs
 )
 
 # ====================================
@@ -184,6 +185,8 @@ if(BUILD_TESTING)
   add_test(NAME test_dynamixel_command_guard COMMAND test_dynamixel_command_guard)
   add_executable(test_sensor_snapshot test/test_sensor_snapshot.cpp)
   add_test(NAME test_sensor_snapshot COMMAND test_sensor_snapshot)
+  add_executable(test_battery_warning_policy test/test_battery_warning_policy.cpp)
+  add_test(NAME test_battery_warning_policy COMMAND test_battery_warning_policy)
   add_executable(test_base_command_guard test/test_base_command_guard.cpp)
   add_test(NAME test_base_command_guard COMMAND test_base_command_guard)
   add_executable(test_odometry_velocity test/test_odometry_velocity.cpp)

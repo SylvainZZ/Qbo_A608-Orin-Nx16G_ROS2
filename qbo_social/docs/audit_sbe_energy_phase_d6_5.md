@@ -118,3 +118,18 @@ ne prolonge pas l'essai pour obtenir PASS. 178 tests SBE locaux PASS
 après ajout du contrôle mémoire sur faux DDS. Le probe lui-même
 reste à exécuter sur Qbo. Pas de test réel du rappel à échéance ou
 de la criticité provoquée.
+
+## D6.5 — variante avertissement logiciel provoqué
+
+L'opérateur autorise le relèvement dynamique de warn_battery_level
+pour éviter d'attendre un état faible naturel. Voir
+qbo_arduqbo/docs/audit_battery_warning_runtime.md. Le probe
+--raise-warning garde toutes les observations physiques réelles,
+n'envoie qu'un changement du seuil WARN borné et sa restauration.
+Le seuil ERROR est figé et l'override n'est actif que sur batterie.
+Avertissement logiciel provoqué, à distinguer du précédent mode
+naturel ; conserver la trace locale avec episode_id / exchange_id.
+Aucune modification de la décision SBE ni de l'AIML. 181 tests
+SBE locaux PASS (dont trois contrôles des garde-fous du probe),
+22 vérifications C++ isolées PASS. Build ROS réel/restauration
+du paramètre et qualification sur Qbo en attente.

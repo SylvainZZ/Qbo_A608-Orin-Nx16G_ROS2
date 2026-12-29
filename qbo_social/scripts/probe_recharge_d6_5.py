@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """D6.5 real/passive: observe natural low battery, DEFER and charge declaration.
 
-No test parameter, synthetic event, publisher or client. Never prolong a low
-battery to observe a deadline. Exit 2 means incomplete, not a battery failure.
+Default: no parameter writes. Explicit --raise-warning: one bounded software
+warning override and restoration, with measured voltage and charge flags.
+No synthetic event, profile/electrical command or transcript subscription.
+Never prolong a low battery. Exit 2 means incomplete, not a battery failure.
 """
 import argparse
 from datetime import datetime, timezone
 import json
+import math
 import time
 
 from qbo_social.clients.dialogue_client import ID
@@ -20,6 +23,159 @@ EXTERNAL = {"EXTERNAL_CHARGE_DECLARED", "EXTERNAL_FULL_DECLARED"}
 DECISION = "/qbo_social/energy_decision"
 STATE = "/qbo_social/dialogue_state"
 ANNOUNCEMENT = "/qbo_social/energy_announcement_result"
+BATTERY_NODE = "/qbo_arduqbo/battery_ctrl"
+WARN_PARAM = "warn_battery_level"
+ERROR_PARAM = "error_battery_level"
+
+
+def warning_fields(status):
+    """Only the new explicit diagnostic contract; never infer active threshold."""
+    if status.hardware_id != "Qboard_3" or status.name != "battery_ctrl: Battery Status":
+        return None
+    values = {v.key: v.value for v in status.values}
+    if len(values) != len(status.values) or values.get("Warning Threshold Valid") != "True":
+        return None
+    try:
+        keys = {"voltage": "Voltage", "effective": "Warning Threshold V",
+                "requested": "Warning Threshold Requested V", "baseline": "Warning Threshold Baseline V",
+                "limit": "Warning Threshold Limit V", "critical": "Critical Threshold V"}
+        result = {k: float(values[v]) for k,v in keys.items()}
+        if not all(math.isfinite(x) for x in result.values()):
+            return None
+        if not 0 < result["critical"] <= result["baseline"] <= result["requested"] <= result["limit"]:
+            return None
+        flag = values.get("Warning Threshold Override")
+        if flag not in ("True", "False"):
+            return None
+        result.update(override=flag == "True", external=values.get("External Power"),
+                      mode=values.get("Charge Mode"),
+                      level=int.from_bytes(status.level, "little") if isinstance(status.level, bytes) else status.level,
+                      message=status.message)
+        return result
+    except (TypeError, ValueError, KeyError):
+        return None
+
+
+def select_warning(sample):
+    """A small software-only margin above the real voltage, not a battery limit."""
+    if not sample or sample["level"] != 0 or sample["external"] != "False" or sample["mode"] != "4":
+        raise RuntimeError("Warning override requires qualified NORMAL battery operation")
+    if (sample["override"] or sample["requested"] != sample["baseline"]
+            or sample["effective"] != sample["baseline"] or sample["voltage"] <= sample["baseline"]):
+        raise RuntimeError("Warning override requires unchanged startup warning and normal voltage")
+    target = min(sample["limit"], math.ceil((sample["voltage"] + .2) * 10) / 10)
+    if target < sample["voltage"] + .09 or target <= sample["baseline"]:
+        raise RuntimeError("No bounded temporary warning above observed voltage; do not extend discharge")
+    return target
+
+
+class WarningOverride:
+    """Explicit, single-use, reversible ROS parameter write; no electrical I/O."""
+    def __init__(self, node, executor):
+        from diagnostic_msgs.msg import DiagnosticArray
+        from rcl_interfaces.srv import GetParameters, SetParametersAtomically
+        self.Get, self.Set = GetParameters, SetParametersAtomically
+        self.node, self.executor = node, executor
+        self.get = node.create_client(GetParameters, BATTERY_NODE + "/get_parameters")
+        self.set = node.create_client(SetParametersAtomically, BATTERY_NODE + "/set_parameters_atomically")
+        self.sub = node.create_subscription(DiagnosticArray, "/diagnostics", self.receive, 10)
+        self.sample, self.stamp, self.received = None, 0, 0.0
+        self.baseline = self.critical = self.target = None
+        self.attempted = False
+
+    def receive(self, msg):
+        matches = [s for s in msg.status if s.hardware_id == "Qboard_3"
+                   and s.name.endswith(": Battery Status")]
+        if not matches:
+            return
+        stamp = msg.header.stamp.sec * 10**9 + msg.header.stamp.nanosec
+        age = (self.node.get_clock().now().nanoseconds - stamp) / 1e9
+        if stamp <= self.stamp or not -0.5 <= age < 3:
+            return
+        self.stamp, self.received = stamp, time.monotonic()
+        self.sample = warning_fields(matches[0]) if len(matches) == 1 else None
+
+    def current(self):
+        return self.sample if time.monotonic() - self.received < 3 else None
+
+    def rpc(self, client, request):
+        if not client.service_is_ready() and not client.wait_for_service(timeout_sec=2):
+            raise RuntimeError("Battery parameter service not ready")
+        future = client.call_async(request)
+        self.executor.spin_until_future_complete(future, timeout_sec=4)
+        if not future.done():
+            future.cancel()
+            raise RuntimeError("Battery parameter service timeout; verify restoration")
+        return future.result()
+
+    def parameters(self):
+        from rcl_interfaces.msg import ParameterType
+        req = self.Get.Request()
+        req.names = [WARN_PARAM, ERROR_PARAM]
+        values = self.rpc(self.get, req).values
+        if len(values) != 2 or any(v.type != ParameterType.PARAMETER_DOUBLE or not math.isfinite(v.double_value) for v in values):
+            raise RuntimeError("Unexpected battery parameter type")
+        return tuple(v.double_value for v in values)
+
+    def set_warning(self, value):
+        from rcl_interfaces.msg import Parameter, ParameterValue, ParameterType
+        req = self.Set.Request()
+        req.parameters = [Parameter(name=WARN_PARAM,
+                                    value=ParameterValue(type=ParameterType.PARAMETER_DOUBLE, double_value=value))]
+        reply = self.rpc(self.set, req).result
+        if not reply.successful:
+            raise RuntimeError("Warning parameter refused: " + str(reply.reason))
+
+    def arm(self):
+        if self.attempted:
+            raise RuntimeError("Warning override already attempted")
+        sample = self.current()
+        select_warning(sample)
+        self.baseline, self.critical = sample["baseline"], sample["critical"]
+        warn, critical = self.parameters()
+        if abs(warn-self.baseline) > .005 or abs(critical-self.critical) > .005:
+            raise RuntimeError("Parameters differ from startup diagnostic; no override")
+        # The parameter read may have spun callbacks; recheck the newest sample.
+        sample = self.current()
+        self.target = select_warning(sample)
+        if sample["baseline"] != self.baseline or sample["critical"] != self.critical:
+            raise RuntimeError("Startup threshold changed before override")
+        # Mark BEFORE issuing the RPC, even if its outcome is indeterminate.
+        self.attempted = True
+        print("SOFTWARE WARNING TEST: measured V=", sample["voltage"],
+              "baseline=", self.baseline, "temporary warning=", self.target,
+              "unchanged critical=", self.critical, flush=True)
+        self.set_warning(self.target)
+
+    def active(self):
+        s = self.current()
+        return bool(s and s["override"] and s["level"] == 1 and s["message"] == "Battery Controller: Low battery"
+                    and s["mode"] == "4" and s["external"] == "False"
+                    and s["critical"] == self.critical and s["baseline"] == self.baseline
+                    and s["requested"] == self.target and s["effective"] == self.target
+                    and self.baseline < s["voltage"] <= self.target)
+
+    def restore(self):
+        if not self.attempted:
+            return True
+        try:
+            self.set_warning(self.baseline)
+            if any(abs(a-b) > .005 for a,b in zip(self.parameters(), (self.baseline, self.critical))):
+                raise RuntimeError("Parameter readback mismatch after restore")
+            deadline = time.monotonic() + 6
+            while time.monotonic() < deadline:
+                self.executor.spin_once(timeout_sec=.2)
+                s = self.current()
+                if (s and not s["override"] and s["requested"] == self.baseline
+                        and s["effective"] == self.baseline and s["critical"] == self.critical):
+                    print("Original warning restored and effective diagnostic confirmed: PASS", flush=True)
+                    return True
+            raise RuntimeError("Restored parameter not confirmed in live diagnostics")
+        except Exception as exc:
+            print("Original warning restoration: FAIL", type(exc).__name__, flush=True)
+            print("Restore manually and verify: ros2 param set", BATTERY_NODE, WARN_PARAM, self.baseline, flush=True)
+            return False
+
 
 
 def valid_id(value):
@@ -107,6 +263,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--seconds", type=int, default=900, help="Maximum observed normal use, not a discharge target")
     parser.add_argument("--db", default=DEFAULT_DB)
+    parser.add_argument("--raise-warning", action="store_true",
+                        help="Explicit bounded software diagnostic override; restore on exit")
     args = parser.parse_args()
     if not 60 <= args.seconds <= 1800:
         parser.error("--seconds must be 60..1800")
@@ -115,7 +273,13 @@ def main():
     from qbo_msgs.msg import SocialEvent
     from qbo_social.dialogue_ros import read_event
 
-    rclpy.init(args=[])
+    # Keep the context alive on ordinary Ctrl+C so the finally block can
+    # restore even when the probe is interrupted. Force-kill remains a limit.
+    if args.raise_warning:
+        from rclpy.signals import SignalHandlerOptions
+        rclpy.init(args=[], signal_handler_options=SignalHandlerOptions.NO)
+    else:
+        rclpy.init(args=[])
     node = rclpy.create_node("qbo_recharge_d6_5_probe")
     executor = SingleThreadedExecutor()
     executor.add_node(node)
@@ -125,6 +289,7 @@ def main():
     trace = None
     last_progress = -1e10
     watching = False
+    override = WarningOverride(node, executor) if args.raise_warning else None
 
     def subscribe(topic, name, source, kind):
         def callback(msg):
@@ -164,6 +329,14 @@ def main():
         issue = safety_issue(d)
         if issue:
             raise RuntimeError(issue)
+        if override is not None and override.attempted:
+            sample = override.current()
+            if sample is None:
+                raise RuntimeError("Warning threshold diagnostics lost")
+            if sample["critical"] != override.critical or sample["baseline"] != override.baseline:
+                raise RuntimeError("Startup threshold changed during test")
+            if sample["voltage"] <= override.baseline and sample["external"] == "False":
+                raise RuntimeError("Natural weak battery reached: stop software override test and reconnect if appropriate")
         m = s.get("memory", {})
         if (m.get("state") != "RUNNING" or m.get("run_id") != run_id or m.get("dropped") != 0
                 or m.get("error") is not None):
@@ -193,7 +366,7 @@ def main():
                     return hit
         raise Incomplete(label + ": observation ended before evidence")
 
-    print("===== QBO D6.5 — REAL/PASSIVE, NATURAL USE =====", flush=True)
+    print("===== QBO D6.5 — " + ("REAL CHAIN / PROVOKED SOFTWARE WARNING" if override else "REAL/PASSIVE, NATURAL USE") + " =====", flush=True)
     print("UTC:", datetime.now(timezone.utc).isoformat(), flush=True)
     print("No new profile, synthetic event, action or transcript subscription. Keep the charger handy.", flush=True)
     code, cause = 1, None
@@ -207,16 +380,34 @@ def main():
         run_id = initial["memory"]["run_id"]
         watching = True
         check("Initial charge declaration, idle and healthy memory", True)
+        if override is not None:
+            wait(lambda d,s: override.current() if declared_supply(d) and override.current()
+                 and override.current()["effective"] == override.current()["baseline"]
+                 and override.current()["requested"] == override.current()["baseline"]
+                 and not override.current()["override"] else None,
+                 time.monotonic()+8, "Controller warning threshold contract and unmodified baseline")
+            check("Controller reports unmodified warning and critical thresholds", True)
         deadline = time.monotonic()+args.seconds
         print("Tu peux passer sur batterie pour une utilisation normale, sous surveillance. "
               "Ne prolonge pas l'essai pour atteindre un seuil.", flush=True)
-        wait(lambda d,s: d if d["observed"].get("source") == "BATTERY" else None,
-             deadline, "Battery operation")
-        check("Real battery operation observed", True)
-
-        wait(lambda d,s: d if speech_kind(d) == "RECHARGE" else None,
-             deadline, "Natural low-battery decision")
-        print("Batterie faible réelle. Garde le chargeur à portée. Ne poursuis que si l'état le permet.", flush=True)
+        if override is not None:
+            wait(lambda d,s: d if d["mode"] == "NORMAL" and not d["confirmation_pending"]
+                 and d["observed"].get("source") == "BATTERY" and override.current()
+                 and override.current()["external"] == "False" and override.current()["mode"] == "4" else None,
+                 min(deadline,time.monotonic()+60), "Qualified normal battery operation")
+            check("Real normal battery operation; no low alert before override", True)
+            override.arm()
+            wait(lambda d,s: d if speech_kind(d) == "RECHARGE" and override.active() else None,
+                 min(deadline,time.monotonic()+15), "Software WARN with real voltage and unchanged critical")
+            check("Raised warning effective in live QBoard3 diagnostic and SBE", True)
+            print("AVERTISSEMENT LOGICIEL PROVOQUÉ; batterie non déclarée faible au seuil de démarrage.", flush=True)
+        else:
+            wait(lambda d,s: d if d["observed"].get("source") == "BATTERY" else None,
+                 deadline, "Battery operation")
+            check("Real battery operation observed", True)
+            wait(lambda d,s: d if speech_kind(d) == "RECHARGE" else None,
+                 deadline, "Natural low-battery decision")
+            print("Batterie faible réelle. Garde le chargeur à portée. Ne poursuis que si l'état le permet.", flush=True)
         question = wait(lambda d,s: s if speech_kind(d) == "RECHARGE"
                         and s.get("question_kind") == "RECHARGE_REQUEST"
                         and s.get("phase") == "WAITING" and s.get("speech_confirmed") is True
@@ -296,10 +487,15 @@ def main():
     except Exception as exc:
         cause = str(exc) if isinstance(exc, RuntimeError) else type(exc).__name__
     finally:
+        if override is not None and not override.restore():
+            cause, code = "Warning threshold restoration not confirmed", 1
         print("===== RESULT =====")
         print("PASS" if code == 0 else "INCOMPLETE" if code == 2 else "FAIL")
         if cause:
             print("First cause:", cause)
+        if override is not None:
+            print("Software-warning test only: no natural low battery qualification. "
+                  "Keep this trace with the episode/exchange IDs to distinguish it from natural episodes.")
         print("If still on low battery, reconnect the usual charger if appropriate; do not extend the test. "
               "Confirm audible playback yourself. No current, residual runtime or physical inhibition inferred. "
               "Deadline expiry and critical escalation are simulation-only. Never prolong low battery for this probe.", flush=True)

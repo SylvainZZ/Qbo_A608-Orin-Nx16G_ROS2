@@ -487,3 +487,59 @@ attendre cinq minutes. Interrompre en cas d'anomalie. Le probe
 s'arrête sur criticité, données incohérentes, perte de supervision ou
 timeout. INCOMPLETE si observation interrompue ou seuil non rencontré.
 Le délai complet et l'alerte critique restent des tests simulés.
+
+### D6.5 — avertissement logiciel provoqué (autorisée explicitement)
+
+Le seuil WARN de battery_ctrl devient dynamique entre sa valeur
+de démarrage et sa borne logicielle ; seuil ERROR fixe. Déployer
+uniquement qbo_arduqbo, sans reconstruire AIML ni qbo_social.
+Les sources du probe sont lancées directement. Qbo immobilisé
+et normalement sur chargeur. Après compilation réussie, redémarrer
+pour retrouver les admissions des quatre profils.
+
+```bash
+cd ~/qbo_ws
+sudo systemctl stop qbo_social_energy.service qbo_bringup.service
+colcon build --packages-select qbo_arduqbo
+ctest --test-dir build/qbo_arduqbo -R test_battery_warning_policy --output-on-failure
+# Après succès seulement :
+sudo reboot
+```
+
+Après démarrage et disponibilité réelle des quatre profils :
+
+```bash
+ros2 param get /qbo_arduqbo/battery_ctrl warn_battery_level
+ros2 param get /qbo_arduqbo/battery_ctrl error_battery_level
+
+cd ~/qbo_ws
+source install/setup.bash
+umask 077
+set -o pipefail
+mkdir -p ~/.local/share/qbo/energy/qualification
+python3 ~/qbo_ws/src/qbo_social/scripts/probe_recharge_d6_5.py --raise-warning --seconds 180 \
+  | tee ~/.local/share/qbo/energy/qualification/recharge_warning_$(date +%Y%m%d_%H%M%S).log
+```
+
+Le probe attend charge déclarée, puis demande de passer sur batterie
+NORMAL. Il relève uniquement WARN au-dessus de la tension mesurée
+dans la borne logicielle, observe un vrai diagnostic WARN, demande/
+réponse/rebranchement et restaure le seuil de démarrage ; vérifie
+l'effet dans le diagnostic et le paramètre critique inchangé.
+Ne pas effectuer d'autre écriture paramètre simultanée. Le relèvement
+n'est jamais enregistré dans YAML. Sur interruption brutale ou
+restauration non confirmée, vérifier et restaurer le seuil initial
+(12,2 V pour la configuration actuelle) :
+
+```bash
+ros2 param set /qbo_arduqbo/battery_ctrl warn_battery_level 12.2
+ros2 param get /qbo_arduqbo/battery_ctrl warn_battery_level
+ros2 param get /qbo_arduqbo/battery_ctrl error_battery_level
+```
+
+Vérifier Warning Threshold Requested V et Warning Threshold V égaux à
+la baseline, Override=False dans Battery Status. Ne pas modifier ERROR.
+Le log local identifie le caractère provoqué, les seuils et les IDs de
+l'échange ; ne pas le publier sur Git ni classer cet épisode comme
+une batterie faible naturelle. Aucun délai complet/état critique
+n'est provoqué.
