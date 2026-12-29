@@ -28,7 +28,8 @@ A3 = {
                  "tracked_profiles": "MINIMAL", "error_profiles": "none",
                  "available_profiles": "MINIMAL, VISION, VOICE_OUTPUT",
                  "disabled_profiles": "NAVIGATION", "minimal_bootstrap_state": "DISARMED",
-                 "minimal_bootstrap_id": "none"},
+                 "minimal_bootstrap_id": "none", "voice_bootstrap_state": "DISARMED",
+                 "voice_bootstrap_id": "none"},
     "controllers": {"_Controller " + name: "Disabled" if name in ("Audio", "Sensors") else "Enabled"
                     for name in ("Battery", "Base", "IMU", "LCD", "Nose", "Mouth", "Audio", "Sensors")},
 }

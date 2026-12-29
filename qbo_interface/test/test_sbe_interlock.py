@@ -37,6 +37,16 @@ class InterlockTest(unittest.TestCase):
         self.setup_graph(True)
         self.assertIsNone(self.check())
 
+    def test_exact_energy_speech_graph_and_missing_client(self):
+        self.setup_graph(True)
+        self.graph["qbo_social_behavior_engine"][0].add("/qbo_social/energy_announcement_intent")
+        self.graph[EXECUTOR][0].add("/qbo_social/energy_announcement_result")
+        self.graph[EXECUTOR][1].update({"/qbo_social/energy_decision", "/qbo_social/energy_announcement_intent"})
+        self.graph[EXECUTOR][2].add("/qbo_driver/say_to_TTS")
+        self.assertIsNone(self.check())
+        self.graph[EXECUTOR][2].remove("/qbo_driver/say_to_TTS")
+        self.assertIsNotNone(self.check())
+
     def test_generic_intent_forbidden(self):
         self.setup_graph(True)
         self.graph[EXECUTOR][1].add("/qbo_social/intent")

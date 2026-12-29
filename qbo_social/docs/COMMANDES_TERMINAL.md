@@ -1,6 +1,6 @@
 # Qbo – SBE énergétique : commandes terminal
 
-Référence d'exploitation D4. Les essais physiques sont réservés à un
+Référence d'exploitation D5 (D4 historique). Les essais physiques sont réservés à un
 opérateur présent, Qbo immobile, roues dégagées/inhibition. NAVIGATION
 et recharge automatique restent désactivées. Exécuter les commandes
 dans un terminal du robot. Les commandes de lecture ne modifient pas
@@ -44,9 +44,11 @@ ros2 topic echo /qbo_social/energy_behavior --once
 ros2 topic echo /diagnostics
 ros2 topic echo /qbo_social/energy_proposal
 ros2 topic echo /qbo_social/bootstrap_result
+ros2 topic echo /qbo_social/energy_announcement_intent
+ros2 topic echo /qbo_social/energy_announcement_result
 ```
 
-Ctrl+C arrête uniquement l'observateur. Les deux derniers topics
+Ctrl+C arrête uniquement l'observateur. Les topics de proposition, bootstrap et annonce
 n'émettent que lors d'une intention/transition : l'attente de messages
 n'est pas nécessairement un défaut. NORMAL = fonctionnement batterie,
 CHARGING = charge déclarée, EXTERNAL_POWER = charge complète déclarée,
@@ -63,11 +65,12 @@ ros2 run qbo_social energy_runtime_check --seconds 60
 ros2 run qbo_social energy_runtime_check --seconds 60 --expect-minimal
 ros2 run qbo_social energy_runtime_check --seconds 60 --expect-charging
 ros2 run qbo_social energy_runtime_check --seconds 60 --expect-operating --wait-ready 210
+ros2 run qbo_social energy_runtime_check --seconds 60 --expect-operating --expect-voice --wait-ready 300
 ```
 
 --expect-minimal = batterie NORMAL ; --expect-charging = CHARGING
 déclaré ; --expect-operating = NORMAL, CHARGING ou EXTERNAL_POWER.
-Tous les modes d'attente nominale exigent MINIMAL seul. Un FAIL si le
+Sans --expect-voice, les attentes nominales exigent MINIMAL seul. Avec --expect-voice, elles exigent exactement MINIMAL et VOICE_OUTPUT. Un FAIL si le
 mode physique attendu diffère est un échec du scénario, pas forcément
 un défaut de décision SBE. --wait-ready ne crée aucun profil.
 
@@ -182,5 +185,37 @@ colcon build --packages-select qbo_bringup qbo_social
 source install/setup.bash
 ```
 
-Pour la suite, les annonces de recharge seront contrôlées par le SBE ;
-à ce stade D4 ne fait ni annonce vocale, ni commande électrique.
+## 10. D5 — annonces vocales
+
+Voir [audit_sbe_energy_phase_d5.md](audit_sbe_energy_phase_d5.md).
+Après activation du drop-in D5 et nouveau boot, VOICE_OUTPUT démarre
+après MINIMAL. Aucun autre profil automatique. L'arrêt manuel voix
+n'est pas annulé par le SBE ; arrêter VOICE_OUTPUT avant MINIMAL.
+
+Lecture :
+
+```bash
+ros2 param get /qbo_tts_pico block_on_call
+ros2 topic echo /qbo_social/energy_announcement_result
+journalctl -b -u qbo_social_energy.service --no-pager | grep -E 'Energy announcement|Bootstrap'
+```
+
+Essai audible explicite, Qbo immobile, MINIMAL et VOICE_OUTPUT actifs,
+mode nominal confirmé. Ce n'est pas un test de décharge réelle :
+
+```bash
+ros2 param set /qbo_social_behavior_engine energy_announcement_test_enabled true
+ros2 run qbo_social energy_announcement_check
+ros2 param set /qbo_social_behavior_engine energy_announcement_test_enabled false
+```
+
+Toujours remettre le paramètre à false, même après FAIL. La phrase
+est fixe et annonce clairement un essai. TTS_CONFIRMED est le retour
+de Pico, pas une preuve d'audibilité ; l'opérateur confirme l'écoute.
+Aucune commande réelle de charge, navigation ou arrêt électrique.
+Pour suspendre le bootstrap voix au prochain boot, retirer uniquement
+`/etc/systemd/system/qbo_bringup.service.d/20-energy-voice-output.conf`,
+faire `sudo systemctl daemon-reload` et conserver D4 si souhaité.
+Un STOP manuel de VOICE_OUTPUT depuis le web laisse le SBE et les
+diagnostics actifs ; l'alerte vocale devient indisponible jusqu'à
+réactivation manuelle.

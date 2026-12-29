@@ -93,6 +93,7 @@ class EnergyModePolicy:
             "battery_soc_pct": None, "robot_total_power_w": None,
             "remaining_runtime_min": None,
             "minimal_bootstrap": {"state": "UNKNOWN", "arm_id": None, "ready": False},
+            "voice_bootstrap": {"state": "UNKNOWN", "arm_id": None, "ready": False},
         }
         missing, conflicts, critical, warning = [], [], [], []
         if self.snapshot is None:
@@ -201,6 +202,17 @@ class EnergyModePolicy:
             token = arm_id if isinstance(arm_id, str) and re.fullmatch(r"[a-f0-9]{32}", arm_id) else None
             result["minimal_bootstrap"] = {"state": state, "arm_id": token,
                                            "ready": bool(state == "ARMED" and token and idle)}
+        voice_state = field(profiles, "voice_bootstrap_state")
+        voice_id = field(profiles, "voice_bootstrap_id")
+        if voice_state in ("DISARMED", "ARMED", "CONSUMED", "CANCELED", "EXPIRED"):
+            voice_ready = (profiles["diagnostic_level"] == 0 and active == ["MINIMAL"] and count == 1
+                           and errors == [] and field(profiles, "tracked_profiles") == ["MINIMAL"]
+                           and "VOICE_OUTPUT" in (field(profiles, "available_profiles") or [])
+                           and "VOICE_OUTPUT" not in (field(profiles, "disabled_profiles") or [])
+                           and "NAVIGATION" in (field(profiles, "disabled_profiles") or []))
+            token = voice_id if isinstance(voice_id, str) and re.fullmatch(r"[a-f0-9]{32}", voice_id) else None
+            result["voice_bootstrap"] = {"state": voice_state, "arm_id": token,
+                                         "ready": bool(voice_state == "ARMED" and token and voice_ready)}
         if active is None or count is None or errors is None:
             missing.append("PROFILE_CONTEXT_UNAVAILABLE")
         elif count != len(active):

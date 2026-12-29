@@ -1,5 +1,5 @@
 [Unit]
-Description=Qbo Social Behavior Engine (energy observation and authorized MINIMAL bootstrap)
+Description=Qbo Social Behavior Engine (energy observation, authorized profiles and restricted announcements)
 # Ordering only; neither start nor stop Bringup or the web interface.
 After=qbo_bringup.service
 StartLimitIntervalSec=60

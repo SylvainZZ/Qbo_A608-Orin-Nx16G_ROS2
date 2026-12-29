@@ -32,6 +32,16 @@ class BringupClient:
         request.target_nodes = []
         return self.service.call_async(request)
 
+    def request_voice_bootstrap(self, arm_id):
+        """One restricted dependent-profile request; admission belongs to manager."""
+        if not self.service.service_is_ready():
+            return None
+        request = ManageProfile.Request()
+        request.profile_name = "VOICE_OUTPUT"
+        request.action = "BOOTSTRAP_PROFILE:" + arm_id
+        request.target_nodes = []
+        return self.service.call_async(request)
+
     def start_profile(self, profile_name: str, callback=None):
         """
         Démarre un profil de nœuds.

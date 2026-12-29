@@ -36,6 +36,7 @@ setup(
             'action_executor = qbo_social.action_executor:main',
             'system_mode_manager = qbo_social.system_mode_manager:main',
             'energy_runtime_check = qbo_social.energy_runtime_check:main',
+            'energy_announcement_check = qbo_social.energy_announcement_check:main',
             'sbe_follower_client_example = qbo_social.sbe_follower_client_example:main',
             'debug_behavior_state = qbo_social.debug_behavior_state:main',
             'time_event_publisher = qbo_social.utils.time_event_publisher:main',

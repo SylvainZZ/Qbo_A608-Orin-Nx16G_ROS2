@@ -137,3 +137,21 @@ Ne pas inventer SOC ou durée restante, ne pas décharger volontairement
 la batterie, ne pas déclencher charge automatique ni déplacement.
 D4 ne prétend pas que Qbo parle déjà ou garantit la prévention de la
 coupure : la demande n'est encore qu'une proposition énergétique.
+
+## Résultat Qbo — démarrage réel D4 (PASS)
+
+29 décembre 2026, reboot contrôlé sur batterie, opérateur présent.
+Journal local (CET) : 13:50:41 ARMED_THIS_BOOT, 13:50:52 un seul
+bootstrap consommé origin=BOOT, 13:50:53 lancement MINIMAL confirmé.
+L'opérateur constate MINIMAL dans le web, sans commande manuelle.
+Contrôle passif 12:52:11 UTC : 122/122 décisions et 122/122
+comportements NORMAL en 60 s ; aucune proposition, aucun bootstrap
+supplémentaire, aucun intent générique ; historique daily ouvert,
+17 échantillons dont 14 VDD_IN valides, 6,8/7,9286/11,5 W
+(min/moyenne d'échantillons/max), profils vide puis MINIMAL, aucune
+donnée inventée ni perte d'écriture. RESULT PASS.
+La non-relance après STOP a été qualifiée D3 ; le cas de redémarrage
+des services dans le même boot D4 est couvert par tests isolés, à
+confirmer en réel séparément. D4 a qualifié le boot Linux sur Qbo.
+D5 est autorisée : l'opérateur choisit VOICE_OUTPUT toujours disponible
+après MINIMAL, puis souhaite réintégrer écoute et AIML progressivement.

@@ -3,9 +3,11 @@
 import json
 import re
 import time
+import uuid
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from qbo_social.energy_behavior import EnergyBehavior
+from qbo_social.energy_speech import speech_kind, voice_ready, test_ready, INTENT, TEST_INTENT
 from rclpy.node import Node
 
 from qbo_msgs.msg import SocialEvent, WorldState, BehaviorIntent, DecisionTrace
@@ -30,6 +32,16 @@ class SocialBehaviorEngine(Node):
             self.pub_trace = self.create_publisher(DecisionTrace, '/qbo_social/decision_trace', 10)
             self.bootstrap_pub = self.create_publisher(BehaviorIntent, '/qbo_social/bootstrap_intent', 10)
             self._bootstrap_sent = None
+            self._voice_bootstrap_sent = None
+            self.declare_parameter('energy_announcements_enabled', False)
+            self.announcements_enabled = self.get_parameter('energy_announcements_enabled').value
+            if self.announcements_enabled:
+                from std_srvs.srv import Trigger
+                self.declare_parameter('energy_announcement_test_enabled', False)
+                self.announcement_pub = self.create_publisher(BehaviorIntent, '/qbo_social/energy_announcement_intent', 10)
+                self.announcement_test = self.create_service(Trigger, '/qbo_social/test_energy_announcement', self._test_announcement)
+                self._announcement_pending = None
+                self._last_test_s = None
             self._last_energy_trace = None
             self._energy_published_s = None
             self.energy_timer = self.create_timer(0.5, self._energy_watchdog)
@@ -122,6 +134,8 @@ class SocialBehaviorEngine(Node):
             if self.energy_behavior.accept(data, stamp, time.monotonic(), self.get_clock().now().nanoseconds):
                 self._publish_energy_behavior()
                 self._consider_minimal_bootstrap(data)
+                if self.announcements_enabled:
+                    self._consider_voice_bootstrap(data)
         except (ValueError, TypeError, OverflowError):
             return
 
@@ -148,6 +162,80 @@ class SocialBehaviorEngine(Node):
         self.bootstrap_pub.publish(msg)
         self.get_logger().info('Bootstrap: one authorized MINIMAL request proposed; awaiting executor')
 
+    def _consider_voice_bootstrap(self, decision):
+        boot = decision.get('observed', {}).get('voice_bootstrap')
+        if not isinstance(boot, dict) or boot.get('ready') is not True or boot.get('state') != 'ARMED':
+            return
+        arm_id = boot.get('arm_id')
+        if not isinstance(arm_id, str) or not re.fullmatch(r'[a-f0-9]{32}', arm_id) or self._voice_bootstrap_sent == arm_id:
+            return
+        if not self._unique_executor('/qbo_social/bootstrap_intent'):
+            return
+        msg = BehaviorIntent()
+        stamp = self.get_clock().now().to_msg()
+        msg.header.stamp = msg.stamp = stamp
+        msg.header.frame_id = 'qbo_social'
+        msg.intent_type = 'BOOTSTRAP_PROFILE'
+        msg.priority = 1.0
+        msg.reason = 'AUTHORIZED_VOICE_BOOTSTRAP'
+        msg.payload_json = json.dumps({'profile': 'VOICE_OUTPUT', 'arm_id': arm_id})
+        self._voice_bootstrap_sent = arm_id
+        self.bootstrap_pub.publish(msg)
+        self.get_logger().info('Bootstrap: one authorized VOICE_OUTPUT request proposed')
+
+    def _unique_executor(self, topic):
+        subscribers = self.get_subscriptions_info_by_topic(topic)
+        return sum((s.node_name, s.node_namespace) == ('qbo_social_action_executor', '/') for s in subscribers) == 1
+
+    def _emit_announcement(self, kind, decision_stamp, test=False):
+        msg = BehaviorIntent()
+        stamp = self.get_clock().now().to_msg()
+        msg.header.stamp = msg.stamp = stamp
+        msg.header.frame_id = 'qbo_social'
+        msg.intent_type = TEST_INTENT if test else INTENT
+        msg.priority = 1.0 if kind.endswith('CRITICAL') else 0.8
+        msg.reason = kind
+        announcement_id = uuid.uuid4().hex
+        msg.payload_json = json.dumps({'announcement_id': announcement_id, 'kind': kind,
+                                       'decision_stamp_ns': decision_stamp})
+        self.announcement_pub.publish(msg)
+        self.get_logger().info(f'Energy announcement proposed: {kind} id={announcement_id}')
+        return announcement_id
+
+    def _test_announcement(self, request, response):
+        now = time.monotonic()
+        fresh = (self.energy_behavior.row is not None and
+                 self.energy_behavior.transit + now - self.energy_behavior.received < 3.0)
+        # Do not consume a real episode through the test callback. A test is
+        # only admitted in a fresh, stable, nominal mode with the voice ready.
+        if (not self.get_parameter('energy_announcement_test_enabled').value
+                or not fresh or not test_ready(self.energy_behavior.row)
+                or not self._unique_executor('/qbo_social/energy_announcement_intent')
+                or (self._last_test_s is not None and now - self._last_test_s < 120.0)):
+            response.success = False
+            response.message = 'Test disabled, not nominal, voice/executor unavailable or cooldown'
+            return response
+        self._last_test_s = now
+        response.success = True
+        response.message = self._emit_announcement('TEST', self.energy_behavior.stamp, test=True)
+        return response
+
+    def _consider_energy_announcement(self, status, proposal):
+        row = self.energy_behavior.row
+        kind = speech_kind(row) if status['decision_fresh'] else None
+        if kind is None:
+            self._announcement_pending = None
+            return
+        if proposal is not None:
+            self._announcement_pending = kind
+        if self._announcement_pending != kind:
+            self._announcement_pending = None
+            return
+        if not voice_ready(row) or not self._unique_executor('/qbo_social/energy_announcement_intent'):
+            return
+        self._announcement_pending = None
+        self._emit_announcement(kind, self.energy_behavior.stamp)
+
     def _energy_watchdog(self):
         if self._energy_published_s is None or time.monotonic() - self._energy_published_s >= 0.9:
             self._publish_energy_behavior()
@@ -158,6 +246,10 @@ class SocialBehaviorEngine(Node):
         if proposal is not None:
             self._publish_intent(intent_type=proposal['intent_type'], priority=proposal['priority'],
                                  reason=proposal['reason'], payload=json.dumps(proposal, ensure_ascii=False))
+        if self.announcements_enabled:
+            self._consider_energy_announcement(status, proposal)
+            status["announcement_pending"] = self._announcement_pending
+            status["voice_profile_running"] = bool(status["decision_fresh"] and voice_ready(self.energy_behavior.row))
         event = SocialEvent()
         stamp = self.get_clock().now().to_msg()
         event.header.stamp = stamp
@@ -175,7 +267,7 @@ class SocialBehaviorEngine(Node):
                                 reason='OBSERVATION_ONLY:' + ':'.join(signature),
                                 relevance=proposal['priority'] if proposal else 0.0,
                                 suppressed=status['disposition'] == 'COOLDOWN', speech_allowed=False)
-            self.get_logger().info(f'Energy behavior: {signature}; speech and actions inhibited')
+            self.get_logger().info(f'Energy behavior: {signature}; energy proposal remains observation-only')
             self._last_energy_trace = signature
 
     def _on_world(self, msg: WorldState):

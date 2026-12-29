@@ -22,6 +22,9 @@ PUBLISHERS = {
 }
 
 
+SPEECH_PUBLISHERS = {"/qbo_social/energy_announcement_intent": "qbo_social_behavior_engine",
+                     "/qbo_social/energy_announcement_result": "qbo_social_action_executor"}
+
 NOMINAL_SOURCES = {
     "NORMAL": "BATTERY",
     "CHARGING": "EXTERNAL_CHARGE_DECLARED",
@@ -29,13 +32,13 @@ NOMINAL_SOURCES = {
 }
 
 
-def nominal_decision(row, modes):
+def nominal_decision(row, modes, profiles=("MINIMAL",)):
     observed = row.get("observed", {})
     mode = row.get("mode")
     return (mode in modes and row.get("candidate_mode") == mode
             and row.get("confirmation_pending") is False
             and observed.get("source") == NOMINAL_SOURCES.get(mode)
-            and observed.get("active_profiles") == ["MINIMAL"]
+            and set(observed.get("active_profiles") or []) == set(profiles)
             and not any(row.get(key) for key in ("missing", "contradictions", "critical", "warnings")))
 
 
@@ -53,6 +56,7 @@ def main():
     expectation.add_argument("--expect-charging", action="store_true", help="Qualify CHARGING declared/MINIMAL")
     expectation.add_argument("--expect-operating", action="store_true",
                              help="Qualify NORMAL, CHARGING or EXTERNAL_POWER with MINIMAL only")
+    parser.add_argument("--expect-voice", action="store_true", help="Qualify exactly MINIMAL and VOICE_OUTPUT plus restricted speech graph")
     parser.add_argument("--wait-ready", type=int, default=60, help="Startup/nominal wait in seconds (10..300)")
     parser.add_argument("--db", default=DEFAULT_DB)
     parser.add_argument("--arm-minimal", action="store_true",
@@ -64,8 +68,13 @@ def main():
         parser.error("--wait-ready must be 10..300")
     modes = ({"NORMAL"} if args.expect_minimal else {"CHARGING"} if args.expect_charging
              else set(NOMINAL_SOURCES) if args.expect_operating else set())
+    if args.arm_minimal and args.expect_voice:
+        parser.error("Operator MINIMAL arm is D3 only; D5 voice is boot-authorized separately")
     if args.arm_minimal and (args.preflight or not modes):
         parser.error("--arm-minimal requires a nominal expectation and cannot be used with --preflight")
+    if args.expect_voice and not modes:
+        parser.error("--expect-voice requires a nominal expectation")
+    expected_profiles = ("MINIMAL", "VOICE_OUTPUT") if args.expect_voice else ("MINIMAL",)
     if args.preflight and modes:
         parser.error("--preflight cannot be used with a nominal expectation")
     import rclpy
@@ -81,6 +90,7 @@ def main():
     proposals = []
     trace_count = 0
     boot_intents, boot_results = [], []
+    utterances, speech_results = [], []
 
     def check(label, condition):
         print(f"{label}: {'PASS' if condition else 'FAIL'}", flush=True)
@@ -102,12 +112,20 @@ def main():
     def expected_graph():
         try:
             counts = Counter(node.get_node_names())
+            speech = any(publishers(topic) for topic in SPEECH_PUBLISHERS)
+            if args.expect_voice and not speech:
+                return False
+            expected = {**PUBLISHERS, **(SPEECH_PUBLISHERS if speech else {})}
+            subs = {"/qbo_social/bootstrap_intent"}
+            clients = {"/qbo_bringup/manage_profile"}
+            if speech:
+                subs |= {"/qbo_social/energy_decision", "/qbo_social/energy_announcement_intent"}
+                clients.add("/qbo_driver/say_to_TTS")
             return (all(counts[name] == 1 for name in NODES) and no_executable()
-                    and all(publishers(topic) == [name] for topic, name in PUBLISHERS.items())
+                    and all(publishers(topic) == [name] for topic, name in expected.items())
                     and {topic for topic, _ in node.get_subscriber_names_and_types_by_node(EXECUTOR, "/")}
-                        - {"/parameter_events", "/rosout"} == {"/qbo_social/bootstrap_intent"}
-                    and {topic for topic, _ in node.get_client_names_and_types_by_node(EXECUTOR, "/")}
-                        == {"/qbo_bringup/manage_profile"}
+                        - {"/parameter_events", "/rosout"} == subs
+                    and {topic for topic, _ in node.get_client_names_and_types_by_node(EXECUTOR, "/")} == clients
                     and sum(info.node_name == "qbo_social_event_adapter"
                             for info in node.get_subscriptions_info_by_topic("/diagnostics")) == 1)
         except Exception:
@@ -128,7 +146,7 @@ def main():
 
     def nominal_ready():
         return (bool(data["decision"] and data["behavior"])
-                and nominal_decision(data["decision"][-1][1], modes)
+                and nominal_decision(data["decision"][-1][1], modes, expected_profiles)
                 and nominal_behavior(data["behavior"][-1][1], modes)
                 and data["decision"][-1][1].get("mode") == data["behavior"][-1][1].get("mode"))
 
@@ -146,23 +164,33 @@ def main():
     def on_bootstrap_intent(msg):
         try:
             row = json.loads(msg.payload_json)
-            if msg.intent_type != "BOOTSTRAP_MINIMAL" or row.get("profile") != "MINIMAL":
+            if (msg.intent_type, row.get("profile")) not in (("BOOTSTRAP_MINIMAL", "MINIMAL"), ("BOOTSTRAP_PROFILE", "VOICE_OUTPUT")):
                 failures.append("Unexpected bootstrap intent")
             boot_intents.append(row)
         except (ValueError, TypeError, AttributeError):
             failures.append("Malformed bootstrap intent")
 
     def on_bootstrap_result(msg):
-        if msg.source != "action_executor" or msg.event_type != "MINIMAL_BOOTSTRAP_RESULT":
+        if msg.source != "action_executor" or msg.event_type not in ("MINIMAL_BOOTSTRAP_RESULT", "PROFILE_BOOTSTRAP_RESULT"):
             return
         try:
             row = json.loads(msg.payload_json)
-            if row.get("profile") != "MINIMAL":
+            if row.get("profile") not in ("MINIMAL", "VOICE_OUTPUT"):
                 failures.append("Unexpected bootstrap result")
             boot_results.append(row)
-            print("MINIMAL bootstrap result:", row.get("result"), row.get("message"), flush=True)
+            print("Bootstrap result:", row.get("profile"), row.get("result"), row.get("message"), flush=True)
         except (ValueError, TypeError, AttributeError):
             failures.append("Malformed bootstrap result")
+
+    def on_utterance(msg):
+        utterances.append(msg.intent_type)
+
+    def on_speech_result(msg):
+        if msg.source == "action_executor" and msg.event_type == "ENERGY_ANNOUNCEMENT_RESULT":
+            try:
+                speech_results.append(json.loads(msg.payload_json))
+            except (TypeError, ValueError):
+                failures.append("Malformed announcement result")
 
     def on_trace(msg):
         nonlocal trace_count
@@ -177,7 +205,7 @@ def main():
             spin(3.0)
             check("No existing SBE nodes", not (NODES | {EXECUTOR}).intersection(node.get_node_names()))
             check("No executable intent publishers", no_executable())
-            check("No existing energy publishers", all(node.count_publishers(t) == 0 for t in PUBLISHERS))
+            check("No existing energy publishers", all(node.count_publishers(t) == 0 for t in set(PUBLISHERS) | set(SPEECH_PUBLISHERS)))
         else:
             subscriptions = [
                 node.create_subscription(SocialEvent, "/qbo_social/energy_state",
@@ -190,6 +218,8 @@ def main():
                 node.create_subscription(DecisionTrace, "/qbo_social/decision_trace", on_trace, 10),
                 node.create_subscription(BehaviorIntent, "/qbo_social/bootstrap_intent", on_bootstrap_intent, 10),
                 node.create_subscription(SocialEvent, "/qbo_social/bootstrap_result", on_bootstrap_result, 10),
+                node.create_subscription(BehaviorIntent, "/qbo_social/energy_announcement_intent", on_utterance, 10),
+                node.create_subscription(SocialEvent, "/qbo_social/energy_announcement_result", on_speech_result, 10),
             ]
             deadline = time.monotonic() + args.wait_ready
             while time.monotonic() < deadline and not failures:
@@ -247,7 +277,8 @@ def main():
                 # A passive observer can attach while the boot authorization is
                 # being consumed; observations before the nominal window are
                 # not actions issued by the checker. Never allow a second request.
-                if not check("At most one bootstrap request before nominal window", len(boot_intents) <= 1):
+                if not check("At most one bootstrap request per profile before nominal window",
+                             all(n <= 1 for n in Counter(r.get("profile") for r in boot_intents).values())):
                     return 1
                 if any(r.get("result") in ("REFUSED", "REFUSED_OR_FAILED", "INDETERMINATE")
                        for r in boot_results):
@@ -258,6 +289,8 @@ def main():
             for rows in data.values():
                 rows.clear()
             proposals.clear()
+            utterances.clear()
+            speech_results.clear()
             trace_count = 0
             started = time.monotonic()
             print("Observation window:", args.seconds, "s; no SBE nodes created by this check.", flush=True)
@@ -290,10 +323,15 @@ def main():
             if modes:
                 check("Qualified nominal >= 95% of decisions and behaviors", all(
                     bool(rows) and sum(predicate(r, modes) for r in rows) >= 0.95 * len(rows)
-                    for rows, predicate in ((decisions, nominal_decision), (behaviors, nominal_behavior))))
+                    for rows, predicate in ((decisions, lambda r, m: nominal_decision(r, m, expected_profiles)), (behaviors, nominal_behavior))))
                 check("No warning proposal during nominal window", not proposals)
-                check("MINIMAL only in nominal decisions", bool(decisions) and all(
-                    r.get("observed", {}).get("active_profiles") == ["MINIMAL"]
+                check("No unexpected speech during nominal window", not utterances and not speech_results)
+                if args.expect_voice:
+                    check("Unique Pico TTS node and advertised service",
+                          node.get_node_names().count("qbo_tts_pico") == 1
+                          and any(name == "/qbo_driver/say_to_TTS" for name, _ in node.get_service_names_and_types()))
+                check("Expected profiles in nominal decisions", bool(decisions) and all(
+                    set(r.get("observed", {}).get("active_profiles") or []) == set(expected_profiles)
                     for r in decisions if r.get("mode") in modes))
             if args.arm_minimal:
                 check("No repeated autonomous request", len(boot_intents) == 1)

@@ -37,9 +37,26 @@ class SocialActionExecutor(Node):
             self.bootstrap_sub = self.create_subscription(BehaviorIntent, '/qbo_social/bootstrap_intent',
                                                           self._on_bootstrap, 10)
             self.bootstrap_timer = self.create_timer(0.25, self._poll_bootstrap)
-            self._bootstrap_pending = None
-            self._bootstrap_attempted = None
-            self.get_logger().info('Action Executor: restricted MINIMAL bootstrap only')
+            self._bootstrap_pending = {}
+            self._bootstrap_attempted = {}
+            self.declare_parameter('energy_announcements_enabled', False)
+            if self.get_parameter('energy_announcements_enabled').value:
+                from qbo_social.clients.tts_client import TTSClient
+                from qbo_social.energy_speech import SpeechLedger
+                self.tts_client = TTSClient(self, wait=False)
+                self._speech_ledger = SpeechLedger()
+                self._speech_decision = None
+                self._speech_stamp = 0
+                self._speech_received = 0.0
+                self._speech_transit = 0.0
+                self._speech_next = None
+                self._speech_inflight = None
+                self.speech_pub = self.create_publisher(SocialEvent, '/qbo_social/energy_announcement_result', 10)
+                self.speech_sub = self.create_subscription(BehaviorIntent, '/qbo_social/energy_announcement_intent', self._on_speech, 10)
+                self.speech_decision_sub = self.create_subscription(SocialEvent, '/qbo_social/energy_decision', self._on_speech_decision, 10)
+                self.speech_timer = self.create_timer(0.25, self._poll_speech)
+                self.get_logger().info('Action Executor: restricted energy announcements enabled')
+            self.get_logger().info('Action Executor: restricted authorized profile bootstrap')
             return
 
         # Import des clients
@@ -92,72 +109,194 @@ class SocialActionExecutor(Node):
     # ENREGISTREMENT DES HANDLERS
     # =============================
     def _on_bootstrap(self, intent):
-        if intent.intent_type != 'BOOTSTRAP_MINIMAL' or self._bootstrap_pending is not None:
+        if intent.intent_type not in ('BOOTSTRAP_MINIMAL', 'BOOTSTRAP_PROFILE'):
             return
         try:
             row = json.loads(intent.payload_json)
             arm_id = row.get('arm_id')
+            profile = row.get('profile')
+            expected = 'MINIMAL' if intent.intent_type == 'BOOTSTRAP_MINIMAL' else 'VOICE_OUTPUT'
             stamp = intent.stamp.sec * 1_000_000_000 + intent.stamp.nanosec
             age = (self.get_clock().now().nanoseconds - stamp) / 1e9
             if (not isinstance(row, dict) or set(row) != {'profile', 'arm_id'}
-                    or row['profile'] != 'MINIMAL' or not isinstance(arm_id, str)
-                    or not re.fullmatch(r'[a-f0-9]{32}', arm_id) or self._bootstrap_attempted == arm_id
+                    or profile != expected or profile in self._bootstrap_pending or not isinstance(arm_id, str)
+                    or not re.fullmatch(r'[a-f0-9]{32}', arm_id) or self._bootstrap_attempted.get(profile) == arm_id
                     or stamp <= 0 or not -2.0 <= age < 3.0):
                 return
         except (ValueError, TypeError, AttributeError, OverflowError):
             return
-        self._bootstrap_attempted = arm_id
+        self._bootstrap_attempted[profile] = arm_id
         try:
             nodes = self.get_node_names_and_namespaces()
             managers = [(name, namespace) for name, namespace in nodes if name == 'qbo_bringup_manager']
             if managers != [('qbo_bringup_manager', '/')]:
-                self._bootstrap_result(arm_id, 'REFUSED', 'Unique Bringup Manager not confirmed')
+                self._bootstrap_result(profile, arm_id, 'REFUSED', 'Unique Bringup Manager not confirmed')
                 return
-            future = self.bringup_client.request_minimal_bootstrap(arm_id)
+            future = (self.bringup_client.request_minimal_bootstrap(arm_id) if profile == 'MINIMAL'
+                      else self.bringup_client.request_voice_bootstrap(arm_id))
             if future is None:
-                self._bootstrap_result(arm_id, 'REFUSED', 'ManageProfile service unavailable')
+                self._bootstrap_result(profile, arm_id, 'REFUSED', 'ManageProfile service unavailable')
                 return
-            self._bootstrap_pending = (arm_id, future, time.monotonic() + 20.0)
-            self._bootstrap_result(arm_id, 'REQUESTED', 'Request sent; waiting for manager response')
+            self._bootstrap_pending[profile] = (arm_id, future, time.monotonic() + 20.0)
+            self._bootstrap_result(profile, arm_id, 'REQUESTED', 'Request sent; waiting for manager response')
         except Exception as exc:
-            self._bootstrap_result(arm_id, 'INDETERMINATE', type(exc).__name__)
+            self._bootstrap_result(profile, arm_id, 'INDETERMINATE', type(exc).__name__)
 
     def _poll_bootstrap(self):
-        if self._bootstrap_pending is None:
-            return
-        arm_id, future, deadline = self._bootstrap_pending
-        if not future.done() and time.monotonic() < deadline:
-            return
-        self._bootstrap_pending = None
-        if not future.done():
+        for profile, (arm_id, future, deadline) in list(self._bootstrap_pending.items()):
+            if not future.done() and time.monotonic() < deadline:
+                continue
+            del self._bootstrap_pending[profile]
+            if not future.done():
+                try:
+                    self.bringup_client.service.remove_pending_request(future)
+                except Exception:
+                    pass
+                self._bootstrap_result(profile, arm_id, 'INDETERMINATE', 'Response timeout; no retry, check STATUS')
+                continue
             try:
-                self.bringup_client.service.remove_pending_request(future)
-            except Exception:
-                pass
-            self._bootstrap_result(arm_id, 'INDETERMINATE', 'Response timeout; no retry, check STATUS')
-            return
-        try:
-            response = future.result()
-            if response.success and response.profile_state == 2:
-                self._bootstrap_result(arm_id, 'LAUNCH_CONFIRMED', response.message)
-            else:
-                self._bootstrap_result(arm_id, 'REFUSED_OR_FAILED', response.message)
-        except Exception as exc:
-            self._bootstrap_result(arm_id, 'INDETERMINATE', type(exc).__name__)
+                response = future.result()
+                if response.success and response.profile_state == 2:
+                    self._bootstrap_result(profile, arm_id, 'LAUNCH_CONFIRMED', response.message)
+                else:
+                    self._bootstrap_result(profile, arm_id, 'REFUSED_OR_FAILED', response.message)
+            except Exception as exc:
+                self._bootstrap_result(profile, arm_id, 'INDETERMINATE', type(exc).__name__)
 
-    def _bootstrap_result(self, arm_id, status, message):
+    def _bootstrap_result(self, profile, arm_id, status, message):
         event = SocialEvent()
         stamp = self.get_clock().now().to_msg()
         event.header.stamp = event.stamp = stamp
         event.header.frame_id = 'qbo_social'
         event.source = 'action_executor'
-        event.event_type = 'MINIMAL_BOOTSTRAP_RESULT'
+        event.event_type = 'MINIMAL_BOOTSTRAP_RESULT' if profile == 'MINIMAL' else 'PROFILE_BOOTSTRAP_RESULT'
         event.payload_json = json.dumps({
-            'profile': 'MINIMAL', 'arm_id': arm_id, 'result': status, 'message': message,
+            'profile': profile, 'arm_id': arm_id, 'result': status, 'message': message,
             'launch_confirmed': status == 'LAUNCH_CONFIRMED', 'hardware_ready': None,
         })
         self.bootstrap_pub.publish(event)
-        self.get_logger().info(f'Bootstrap MINIMAL: {status}: {message}')
+        self.get_logger().info(f'Bootstrap {profile}: {status}: {message}')
+
+    def _on_speech_decision(self, event):
+        from qbo_social.energy_behavior import valid_decision
+        if event.source != 'system_mode_manager' or event.event_type != 'ENERGY_DECISION_UPDATED':
+            return
+        try:
+            row = json.loads(event.payload_json)
+            stamp = event.stamp.sec * 1_000_000_000 + event.stamp.nanosec
+            transit = (self.get_clock().now().nanoseconds - stamp) / 1e9
+            if stamp <= self._speech_stamp or stamp <= 0 or not -2.0 <= transit < 3.0 or not valid_decision(row):
+                return
+            self._speech_decision, self._speech_stamp = row, stamp
+            self._speech_received, self._speech_transit = time.monotonic(), max(0.0, transit)
+        except (ValueError, TypeError, AttributeError, OverflowError):
+            return
+
+    def _on_speech(self, intent):
+        from qbo_social.energy_speech import PHRASES, INTENT, TEST_INTENT
+        try:
+            row = json.loads(intent.payload_json)
+            if not isinstance(row, dict) or set(row) != {'announcement_id', 'kind', 'decision_stamp_ns'}:
+                return
+            kind, ident, decision_stamp = row['kind'], row['announcement_id'], row['decision_stamp_ns']
+            if (not isinstance(kind, str) or kind not in PHRASES
+                    or intent.intent_type != (TEST_INTENT if kind == 'TEST' else INTENT)
+                    or not isinstance(ident, str) or not re.fullmatch(r'[a-f0-9]{32}', ident)
+                    or type(decision_stamp) is not int or decision_stamp <= 0):
+                return
+            stamp = intent.stamp.sec * 1_000_000_000 + intent.stamp.nanosec
+            age = (self.get_clock().now().nanoseconds - stamp) / 1e9
+            if stamp <= 0 or not -2.0 <= age < 3.0 or decision_stamp > stamp:
+                return
+            try:
+                pubs = self.get_publishers_info_by_topic('/qbo_social/energy_announcement_intent')
+            except Exception:
+                return
+            if [(p.node_name, p.node_namespace) for p in pubs] != [('qbo_social_behavior_engine', '/')]:
+                return
+            if self._speech_inflight is not None and self._speech_inflight[0] == ident:
+                return
+            if self._speech_next is not None:
+                old_id, old_kind, _, _ = self._speech_next
+                if ident == old_id:
+                    return
+                if kind == 'TEST' or (old_kind.endswith('CRITICAL') and not kind.endswith('CRITICAL')):
+                    self._speech_result(ident, kind, 'SUPPRESSED', 'Higher priority announcement waiting')
+                    return
+                self._speech_result(old_id, old_kind, 'CANCELED', 'Superseded by newer announcement')
+            self._speech_next = (ident, kind, decision_stamp, time.monotonic() + (130.0 if self._speech_inflight else 30.0))
+        except (ValueError, TypeError, AttributeError, OverflowError):
+            return
+
+    def _poll_speech(self):
+        from qbo_social.energy_speech import PHRASES, speech_kind, voice_ready, test_ready
+        now = time.monotonic()
+        if self._speech_inflight is not None:
+            ident, kind, future, deadline = self._speech_inflight
+            if not future.done() and now < deadline:
+                return
+            self._speech_inflight = None
+            if not future.done():
+                try:
+                    self.tts_client.service.remove_pending_request(future)
+                except Exception:
+                    pass
+                self._speech_result(ident, kind, 'INDETERMINATE', 'TTS timeout; no retry')
+            else:
+                try:
+                    self._speech_result(ident, kind, 'TTS_CONFIRMED' if future.result().success else 'TTS_FAILED',
+                                        'TTS service response; physical audibility not inferred')
+                except Exception as exc:
+                    self._speech_result(ident, kind, 'INDETERMINATE', type(exc).__name__)
+        if self._speech_next is None:
+            return
+        ident, kind, decision_stamp, deadline = self._speech_next
+        if now >= deadline:
+            self._speech_next = None
+            self._speech_result(ident, kind, 'EXPIRED', 'TTS or qualified decision not available; no retry')
+            return
+        if (self._speech_stamp < decision_stamp or self._speech_decision is None
+                or self._speech_transit + now - self._speech_received >= 3.0):
+            return
+        row = self._speech_decision
+        if (not voice_ready(row) or (kind == 'TEST' and not test_ready(row))
+                or (kind != 'TEST' and speech_kind(row) != kind)):
+            self._speech_next = None
+            self._speech_result(ident, kind, 'CANCELED', 'Current qualified decision or voice profile changed')
+            return
+        try:
+            nodes = self.get_node_names_and_namespaces()
+            if ([(n, ns) for n, ns in nodes if n == 'qbo_tts_pico'] != [('qbo_tts_pico', '/')]
+                    or not self.tts_client.service.service_is_ready()):
+                return
+        except Exception:
+            return
+        self._speech_next = None
+        try:
+            if not self._speech_ledger.claim(kind):
+                self._speech_result(ident, kind, 'SUPPRESSED', 'Persistent attempt cooldown; no retry')
+                return
+            future = self.tts_client.request_speech(PHRASES[kind])
+            if future is None:
+                self._speech_result(ident, kind, 'REFUSED', 'TTS unavailable after claim')
+                return
+            self._speech_inflight = (ident, kind, future, now + 125.0)
+            self._speech_result(ident, kind, 'REQUESTED', 'Fixed phrase sent to Pico TTS')
+        except Exception as exc:
+            self._speech_result(ident, kind, 'INDETERMINATE', type(exc).__name__)
+
+    def _speech_result(self, ident, kind, result, detail):
+        event = SocialEvent()
+        stamp = self.get_clock().now().to_msg()
+        event.header.stamp = event.stamp = stamp
+        event.header.frame_id = 'qbo_social'
+        event.source = 'action_executor'
+        event.event_type = 'ENERGY_ANNOUNCEMENT_RESULT'
+        event.payload_json = json.dumps({'announcement_id': ident, 'kind': kind,
+                                         'result': result, 'detail': detail,
+                                         'audible_confirmed': None})
+        self.speech_pub.publish(event)
+        self.get_logger().info(f'Energy announcement {kind} {ident}: {result}: {detail}')
 
     def _register_handlers(self):
         """

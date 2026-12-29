@@ -160,6 +160,16 @@ class QboBringupManager(Node):
         if self.boot_bootstrap_policy == 'CLAIM_UNAVAILABLE':
             self.get_logger().warn('Automatic bootstrap inhibited: persistent boot claim unavailable')
 
+        # Dependent boot profiles use the same one-shot admission as MINIMAL.
+        # Only VOICE_OUTPUT has been explicitly qualified for D5; adding
+        # another entry requires separate behavioral and hardware validation.
+        self.profile_bootstrap_gates = {"VOICE_OUTPUT": BootstrapGate()}
+        if (self.boot_bootstrap_policy == "ARMED_THIS_BOOT"
+                and os.environ.get("QBO_VOICE_OUTPUT_ON_BOOT") == "1"
+                and launch_path_for("VOICE_OUTPUT", self.launch_dir) is not None):
+            self.profile_bootstrap_gates["VOICE_OUTPUT"].arm(True, origin="BOOT", ttl_s=300)
+            self.get_logger().info("VOICE_OUTPUT boot admission: ARMED_THIS_BOOT (after MINIMAL)")
+
         # ===== Service ROS 2 =====
         self.srv = self.create_service(
             ManageProfile,
@@ -227,6 +237,19 @@ class QboBringupManager(Node):
         # The single-threaded manager serializes this with bootstrap admission.
         if action in ("START", "STOP", "RESTART"):
             self.bootstrap_gate.cancel()
+            for gate in self.profile_bootstrap_gates.values():
+                gate.cancel()
+
+        if action.startswith("BOOTSTRAP_PROFILE:"):
+            gate = self.profile_bootstrap_gates.get(profile)
+            if gate is None or request.target_nodes:
+                return self._refuse_operation(profile, response, "Dependent bootstrap not authorized for this profile")
+            ready = (set(self.active_profiles) == {"MINIMAL"}
+                     and self.active_profiles["MINIMAL"].get_state() == STATE_RUNNING)
+            if not gate.consume(action.partition(":")[2].lower(), ready):
+                return self._refuse_operation(profile, response, "Dependent bootstrap not authorized or MINIMAL not ready")
+            self.get_logger().info(f"{profile} bootstrap authorization consumed; one start attempt (origin={gate.origin})")
+            return self._handle_start(profile, response)
 
         if action in ("ARM_MINIMAL_BOOTSTRAP", "DISARM_MINIMAL_BOOTSTRAP") or action.startswith("BOOTSTRAP_MINIMAL:"):
             if profile != "MINIMAL" or request.target_nodes:
@@ -241,6 +264,8 @@ class QboBringupManager(Node):
                 return response
             if action == "DISARM_MINIMAL_BOOTSTRAP":
                 self.bootstrap_gate.cancel()
+                for gate in self.profile_bootstrap_gates.values():
+                    gate.cancel()
                 response.success = True
                 response.message = "MINIMAL bootstrap disarmed"
                 response.profile_state = (self.active_profiles[profile].get_state()
@@ -559,6 +584,10 @@ class QboBringupManager(Node):
         manager_status.values.append(KeyValue(key="minimal_bootstrap_id", value=bootstrap_id))
         manager_status.values.append(KeyValue(key="minimal_bootstrap_origin", value=self.bootstrap_gate.origin))
         manager_status.values.append(KeyValue(key="minimal_bootstrap_boot_policy", value=self.boot_bootstrap_policy))
+
+        voice_state, voice_id = self.profile_bootstrap_gates["VOICE_OUTPUT"].snapshot()
+        manager_status.values.append(KeyValue(key="voice_bootstrap_state", value=voice_state))
+        manager_status.values.append(KeyValue(key="voice_bootstrap_id", value=voice_id))
 
         msg.status.append(manager_status)
 

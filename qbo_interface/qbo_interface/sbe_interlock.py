@@ -17,8 +17,11 @@ CORE = {
 }
 EXECUTOR = "qbo_social_action_executor"
 MANAGE = "/qbo_bringup/manage_profile"
+TTS = "/qbo_driver/say_to_TTS"
+ANNOUNCEMENT = "/qbo_social/energy_announcement_intent"
+ANNOUNCEMENT_RESULT = "/qbo_social/energy_announcement_result"
 PROTECTED = {"/qbo_social/world_state", "/qbo_social/intent", "/qbo_social/intent_raw",
-             "/qbo_social/bootstrap_intent", "/qbo_social/bootstrap_result"} | set().union(
+             "/qbo_social/bootstrap_intent", "/qbo_social/bootstrap_result", ANNOUNCEMENT, ANNOUNCEMENT_RESULT} | set().union(
                  *(pubs for pubs, _ in CORE.values()))
 
 
@@ -45,13 +48,19 @@ def sbe_interlock(nodes, endpoints, publishers, subscribers, clients):
     if names != Counter((name, ROOT) for name in allowed):
         return "SBE incomplet, en transition ou non qualifié ; pilotage interdit."
 
+    speech = bootstrap and bool(endpoints(ANNOUNCEMENT) or endpoints(ANNOUNCEMENT_RESULT))
+    if speech:
+        be_pubs, be_subs = allowed["qbo_social_behavior_engine"]
+        allowed["qbo_social_behavior_engine"] = (be_pubs | {ANNOUNCEMENT}, be_subs)
+        pubs, subs = allowed[EXECUTOR]
+        allowed[EXECUTOR] = (pubs | {ANNOUNCEMENT_RESULT}, subs | {ANNOUNCEMENT, "/qbo_social/energy_decision"})
     expected = {}
     for name, (pubs, subs) in allowed.items():
         if ({topic for topic, _ in publishers(name, ROOT)} - BUILTIN != pubs
                 or {topic for topic, _ in subscribers(name, ROOT)} - BUILTIN != subs):
             return "Endpoints SBE non conformes ; pilotage interdit."
         service_clients = {topic for topic, _ in clients(name, ROOT)}
-        if service_clients != ({MANAGE} if name == EXECUTOR else set()):
+        if service_clients != (({MANAGE, TTS} if speech else {MANAGE}) if name == EXECUTOR else set()):
             return "Client de pilotage SBE non qualifié ; pilotage interdit."
         for topic in pubs:
             expected[topic] = [(name, ROOT)]

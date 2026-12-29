@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def modules():
-    names = ("rclpy", "rclpy.node", "rclpy.executors", "qbo_msgs", "qbo_msgs.msg", "qbo_msgs.srv", "std_msgs", "std_msgs.msg",
+    names = ("rclpy", "rclpy.node", "rclpy.executors", "qbo_msgs", "qbo_msgs.msg", "qbo_msgs.srv", "std_msgs", "std_msgs.msg", "std_srvs", "std_srvs.srv",
              "launch", "launch.actions", "launch.event_handlers", "launch.events",
              "launch_ros", "launch_ros.actions")
     return {name: ModuleType(name) for name in names}
@@ -80,6 +80,20 @@ class FakeNode:
         return SimpleNamespace(now=lambda: SimpleNamespace(
             to_msg=lambda: SimpleNamespace(sec=100, nanosec=0), nanoseconds=100_000_000_000))
 
+class FakeVoiceNode(FakeNode):
+    def __init__(self, name, parameter_overrides=None):
+        super().__init__(name, parameter_overrides)
+        self.parameters["energy_announcements_enabled"] = True
+
+    def create_service(self, typ, topic, cb):
+        return cb
+
+    def get_publishers_info_by_topic(self, topic):
+        return [SimpleNamespace(node_name="qbo_social_behavior_engine", node_namespace="/")]
+
+    def get_node_names_and_namespaces(self):
+        return [("qbo_bringup_manager", "/"), ("qbo_tts_pico", "/")]
+
 
 class RuntimeContractTest(unittest.TestCase):
     def test_launch_only_five_restricted_nodes_and_shutdown_handlers(self):
@@ -110,6 +124,8 @@ class RuntimeContractTest(unittest.TestCase):
         self.assertIs(options["system_mode_manager"]["energy_decision_only"], True)
         self.assertIs(options["behavior_engine"]["energy_behavior_only"], True)
         self.assertIs(options["action_executor"]["energy_bootstrap_only"], True)
+        self.assertIs(options["action_executor"]["energy_announcements_enabled"], True)
+        self.assertIs(options["behavior_engine"]["energy_announcements_enabled"], True)
         self.assertEqual(len(description) - len(nodes), 5)
 
     def test_real_behavior_engine_energy_wiring_and_proposal(self):
@@ -199,6 +215,142 @@ class RuntimeContractTest(unittest.TestCase):
             self.assertEqual([r["result"] for r in results], ["REQUESTED", "LAUNCH_CONFIRMED"])
             self.assertIsNone(results[-1]["hardware_ready"])
 
+    def test_real_low_to_fixed_speech_and_confirmation(self):
+        import json
+        from test_energy_policy import Replay, LOW
+        fake = modules()
+        fake["rclpy.node"].Node = FakeVoiceNode
+        fake["rclpy.executors"].ExternalShutdownException = RuntimeError
+        for name in ("SocialEvent", "WorldState", "BehaviorIntent", "DecisionTrace"):
+            setattr(fake["qbo_msgs.msg"], name, FakeMessage)
+        fake["qbo_msgs.srv"].ManageProfile = SimpleNamespace(Request=SimpleNamespace)
+        fake["qbo_msgs.srv"].Text2Speach = SimpleNamespace(Request=SimpleNamespace)
+        fake["std_msgs.msg"].Header = SimpleNamespace
+        fake["std_srvs.srv"].Trigger = SimpleNamespace
+        with patch.dict(sys.modules, fake):
+            be = load("test_behavior_speech_source", ROOT / "qbo_social/behavior_engine.py")
+            ex_mod = load("test_executor_speech_source", ROOT / "qbo_social/action_executor.py")
+            engine, executor = be.SocialBehaviorEngine(), ex_mod.SocialActionExecutor()
+            executor._speech_ledger = SimpleNamespace(claim=lambda kind: True)
+            self.assertEqual(set(executor.clients), {"/qbo_bringup/manage_profile", "/qbo_driver/say_to_TTS"})
+            self.assertEqual(set(executor.subs), {"/qbo_social/bootstrap_intent",
+                            "/qbo_social/energy_decision", "/qbo_social/energy_announcement_intent"})
+            event = FakeMessage()
+            event.source, event.event_type = "system_mode_manager", "ENERGY_DECISION_UPDATED"
+            event.stamp = SimpleNamespace(sec=100, nanosec=0)
+            event.payload_json = json.dumps(Replay().send(0, **LOW, profile={
+                "active_profiles_count": "2", "active_profiles": "MINIMAL, VOICE_OUTPUT",
+                "tracked_profiles": "MINIMAL, VOICE_OUTPUT"}))
+            with patch.object(be.time, "monotonic", return_value=0.):
+                engine._on_energy_decision(event)
+                executor._on_speech_decision(event)
+                intents = engine.pubs["/qbo_social/energy_announcement_intent"]
+                self.assertEqual(len(intents), 1)
+                executor._on_speech(intents[0])
+                executor._poll_speech()
+                executor._poll_speech()
+                engine._publish_energy_behavior()
+            self.assertEqual(len(engine.pubs["/qbo_social/energy_announcement_intent"]), 1)
+            self.assertEqual(len(executor.calls), 1)
+            self.assertIn("chargeur", executor.calls[0].sentence)
+            results = [json.loads(e.payload_json) for e in executor.pubs["/qbo_social/energy_announcement_result"]]
+            self.assertEqual([r["result"] for r in results], ["REQUESTED", "TTS_CONFIRMED"])
+            self.assertIsNone(results[-1]["audible_confirmed"])
+
+    def test_voice_bootstrap_wiring_is_restricted_and_once(self):
+        import json
+        from test_energy_policy import Replay
+        fake = modules()
+        fake["rclpy.node"].Node = FakeVoiceNode
+        fake["rclpy.executors"].ExternalShutdownException = RuntimeError
+        for name in ("SocialEvent", "WorldState", "BehaviorIntent", "DecisionTrace"):
+            setattr(fake["qbo_msgs.msg"], name, FakeMessage)
+        fake["qbo_msgs.srv"].ManageProfile = SimpleNamespace(Request=SimpleNamespace)
+        fake["qbo_msgs.srv"].Text2Speach = SimpleNamespace(Request=SimpleNamespace)
+        fake["std_msgs.msg"].Header = SimpleNamespace
+        fake["std_srvs.srv"].Trigger = SimpleNamespace
+        with patch.dict(sys.modules, fake):
+            be = load("test_behavior_voice_bootstrap", ROOT / "qbo_social/behavior_engine.py")
+            ex_mod = load("test_executor_voice_bootstrap", ROOT / "qbo_social/action_executor.py")
+            engine, executor = be.SocialBehaviorEngine(), ex_mod.SocialActionExecutor()
+            event = FakeMessage()
+            event.source, event.event_type = "system_mode_manager", "ENERGY_DECISION_UPDATED"
+            event.stamp = SimpleNamespace(sec=100, nanosec=0)
+            event.payload_json = json.dumps(Replay().send(0, profile={
+                "voice_bootstrap_state": "ARMED", "voice_bootstrap_id": "b"*32}))
+            with patch.object(be.time, "monotonic", return_value=0.):
+                engine._on_energy_decision(event)
+                engine._consider_voice_bootstrap(json.loads(event.payload_json))
+                boot = engine.pubs["/qbo_social/bootstrap_intent"]
+                self.assertEqual(len(boot), 1)
+                self.assertEqual(boot[0].intent_type, "BOOTSTRAP_PROFILE")
+                executor._on_bootstrap(boot[0])
+                executor._poll_bootstrap()
+                executor._on_bootstrap(boot[0])
+            self.assertEqual(len(executor.calls), 1)
+            self.assertEqual(executor.calls[0].profile_name, "VOICE_OUTPUT")
+            self.assertEqual(executor.calls[0].action, "BOOTSTRAP_PROFILE:" + "b"*32)
+
+    def test_pending_recharge_canceled_when_charge_declared_before_dispatch(self):
+        import json
+        from test_energy_policy import Replay, LOW, CHARGE_CC
+        fake = modules()
+        fake["rclpy.node"].Node = FakeVoiceNode
+        fake["rclpy.executors"].ExternalShutdownException = RuntimeError
+        for name in ("SocialEvent", "WorldState", "BehaviorIntent", "DecisionTrace"):
+            setattr(fake["qbo_msgs.msg"], name, FakeMessage)
+        fake["qbo_msgs.srv"].ManageProfile = SimpleNamespace(Request=SimpleNamespace)
+        fake["qbo_msgs.srv"].Text2Speach = SimpleNamespace(Request=SimpleNamespace)
+        fake["std_msgs.msg"].Header = SimpleNamespace
+        fake["std_srvs.srv"].Trigger = SimpleNamespace
+        with patch.dict(sys.modules, fake):
+            be = load("test_behavior_canceled_speech", ROOT / "qbo_social/behavior_engine.py")
+            ex_mod = load("test_executor_canceled_speech", ROOT / "qbo_social/action_executor.py")
+            engine, executor = be.SocialBehaviorEngine(), ex_mod.SocialActionExecutor()
+            executor._speech_ledger = SimpleNamespace(claim=lambda kind: True)
+            event = FakeMessage()
+            event.source, event.event_type = "system_mode_manager", "ENERGY_DECISION_UPDATED"
+            event.stamp = SimpleNamespace(sec=100, nanosec=0)
+            r = Replay()
+            profile = {"active_profiles_count": "2", "active_profiles": "MINIMAL, VOICE_OUTPUT",
+                       "tracked_profiles": "MINIMAL, VOICE_OUTPUT"}
+            event.payload_json = json.dumps(r.send(0, **LOW, profile=profile))
+            with patch.object(be.time, "monotonic", return_value=0.):
+                engine._on_energy_decision(event)
+                executor._on_speech_decision(event)
+                executor._on_speech(engine.pubs["/qbo_social/energy_announcement_intent"][0])
+            event.stamp = SimpleNamespace(sec=101, nanosec=0)
+            event.payload_json = json.dumps(r.send(1, battery={**CHARGE_CC, "Voltage":"12.10"},
+                battery_level=1, message="Battery Controller: Low battery", profile=profile))
+            with patch.object(be.time, "monotonic", return_value=1.):
+                executor._on_speech_decision(event)
+                executor._poll_speech()
+            self.assertEqual(executor.calls, [])
+            results = executor.pubs["/qbo_social/energy_announcement_result"]
+            self.assertEqual(json.loads(results[-1].payload_json)["result"], "CANCELED")
+
+    def test_explicit_test_service_cannot_consume_real_alert(self):
+        import json
+        from test_energy_policy import Replay, LOW
+        fake = modules()
+        fake["rclpy.node"].Node = FakeVoiceNode
+        fake["rclpy.executors"].ExternalShutdownException = RuntimeError
+        for name in ("SocialEvent", "WorldState", "BehaviorIntent", "DecisionTrace"):
+            setattr(fake["qbo_msgs.msg"], name, FakeMessage)
+        fake["std_srvs.srv"].Trigger = SimpleNamespace
+        with patch.dict(sys.modules, fake):
+            be = load("test_behavior_test_service", ROOT / "qbo_social/behavior_engine.py")
+            engine = be.SocialBehaviorEngine()
+            row = Replay().stable(profile={"active_profiles_count":"2", "active_profiles":"MINIMAL, VOICE_OUTPUT",
+                                           "tracked_profiles":"MINIMAL, VOICE_OUTPUT"})
+            self.assertTrue(engine.energy_behavior.accept(row, 100_000_000_000, 0., 100_000_000_000))
+            with patch.object(be.time, "monotonic", return_value=0.):
+                self.assertFalse(engine._test_announcement(None, SimpleNamespace()).success)
+                engine.parameters["energy_announcement_test_enabled"] = True
+                self.assertTrue(engine._test_announcement(None, SimpleNamespace()).success)
+                self.assertFalse(engine._test_announcement(None, SimpleNamespace()).success)
+            self.assertEqual(len(engine.pubs["/qbo_social/energy_announcement_intent"]), 1)
+            self.assertEqual(engine.pubs["/qbo_social/energy_announcement_intent"][0].intent_type, "ENERGY_ANNOUNCE_TEST")
 
 if __name__ == "__main__":
     unittest.main()

@@ -74,6 +74,14 @@ class ModeTest(unittest.TestCase):
         row = r.send(1, profile={**p, "tracked_profiles": "MINIMAL"})
         self.assertFalse(row["observed"]["minimal_bootstrap"]["ready"])
 
+    def test_dependent_voice_bootstrap_only_after_minimal(self):
+        p = {"voice_bootstrap_state": "ARMED", "voice_bootstrap_id": "b"*32}
+        row = Replay().send(0, profile=p)
+        self.assertTrue(row["observed"]["voice_bootstrap"]["ready"])
+        row = Replay().send(0, profile={**p, "active_profiles_count": "0",
+            "active_profiles": "none", "tracked_profiles": "none"})
+        self.assertFalse(row["observed"]["voice_bootstrap"]["ready"])
+
     def test_bootstrap_disarmed_or_unqualified_never_ready(self):
         row = Replay().send(0)
         self.assertFalse(row["observed"]["minimal_bootstrap"]["ready"])

@@ -1,4 +1,4 @@
-"""Production entry point: energy SBE plus authorized MINIMAL bootstrap.
+"""Production entry point: energy SBE plus authorized profile bootstrap and restricted announcements.
 
 Qbo Bringup Manager and interface remain independent. This launch does not
 start any profile without a one-shot authorization from Bringup.
@@ -17,8 +17,8 @@ NODES = (
                                               "energy_history_enabled": True,
                                               "energy_history_session_kind": "daily"}),
     ("system_mode_manager", "qbo_system_mode_manager", {"energy_decision_only": True}),
-    ("behavior_engine", "qbo_social_behavior_engine", {"energy_behavior_only": True}),
-    ("action_executor", "qbo_social_action_executor", {"energy_bootstrap_only": True}),
+    ("behavior_engine", "qbo_social_behavior_engine", {"energy_behavior_only": True, "energy_announcements_enabled": True}),
+    ("action_executor", "qbo_social_action_executor", {"energy_bootstrap_only": True, "energy_announcements_enabled": True}),
 )
 
 

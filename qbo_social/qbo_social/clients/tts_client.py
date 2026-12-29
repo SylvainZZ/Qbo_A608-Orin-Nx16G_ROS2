@@ -10,7 +10,7 @@ from qbo_msgs.srv import Text2Speach
 class TTSClient:
     """Encapsule les appels au service TTS Pico."""
 
-    def __init__(self, node):
+    def __init__(self, node, *, wait=True):
         self.node = node
         self.logger = node.get_logger()
 
@@ -21,10 +21,20 @@ class TTSClient:
         )
 
         # Attendre que le service soit disponible (non-bloquant)
+        if not wait:
+            return
         if not self.service.wait_for_service(timeout_sec=3.0):
             self.logger.warn("Service TTS '/qbo_driver/say_to_TTS' non disponible")
         else:
             self.logger.info("TTS client connecté au service Pico")
+
+    def request_speech(self, text):
+        """Return the actual future, not just the fact that a request was queued."""
+        if not self.service.service_is_ready():
+            return None
+        request = Text2Speach.Request()
+        request.sentence = text
+        return self.service.call_async(request)
 
     def speak(self, text: str, language: str = "fr", callback=None):
         """

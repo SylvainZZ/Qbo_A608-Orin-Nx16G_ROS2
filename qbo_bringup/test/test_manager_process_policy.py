@@ -31,6 +31,7 @@ class ManagerHarness:
         self.active_profiles = {}
         self._failed_dependency_stops = set()
         self.bootstrap_gate = BootstrapGate()
+        self.profile_bootstrap_gates = {'VOICE_OUTPUT': BootstrapGate()}
         self.boot_bootstrap_policy = 'DISABLED_THIS_BOOT'
         self.get_logger = Mock(return_value=Mock())
 
@@ -44,6 +45,41 @@ class ManagerPolicyTests(unittest.TestCase):
         for filename in ('profile_minimal.launch.py', 'profile_vision.launch.py'):
             (Path(temp.name) / filename).touch()
         self.response = ManageProfile.Response
+
+    def test_voice_bootstrap_waits_for_minimal_and_cannot_repeat(self):
+        gate = self.manager.profile_bootstrap_gates['VOICE_OUTPUT']
+        gate.arm(True, origin='BOOT', ttl_s=300)
+        token = gate.snapshot()[1]
+        with patch('qbo_bringup.qbo_bringup_manager.ProfileProcess') as factory:
+            self.assertFalse(self.request('VOICE_OUTPUT', 'BOOTSTRAP_PROFILE:' + token).success)
+            factory.assert_not_called()
+        # A request without its prerequisite cancels admission.
+        self.assertEqual(gate.snapshot()[0], 'CANCELED')
+
+    def test_voice_bootstrap_after_minimal_and_manual_stop_revokes(self):
+        self.add_profile('MINIMAL')
+        gate = self.manager.profile_bootstrap_gates['VOICE_OUTPUT']
+        gate.arm(True, origin='BOOT', ttl_s=300)
+        token = gate.snapshot()[1]
+        (Path(self.manager.launch_dir) / 'voice_output.launch.py').touch()
+        with patch('qbo_bringup.qbo_bringup_manager.ProfileProcess') as factory:
+            factory.return_value.start.return_value = True
+            factory.return_value.get_state.return_value = STATE_RUNNING
+            factory.return_value.stop.return_value = True
+            self.assertTrue(self.request('VOICE_OUTPUT', 'BOOTSTRAP_PROFILE:' + token).success)
+            self.assertTrue(self.request('VOICE_OUTPUT', 'STOP').success)
+            self.assertFalse(self.request('VOICE_OUTPUT', 'BOOTSTRAP_PROFILE:' + token).success)
+            factory.assert_called_once()
+
+    def test_voice_gate_cancelled_by_manual_mutation_and_other_profile_denied(self):
+        self.add_profile('MINIMAL')
+        gate = self.manager.profile_bootstrap_gates['VOICE_OUTPUT']
+        gate.arm(True, origin='BOOT', ttl_s=300)
+        token = gate.snapshot()[1]
+        self.assertFalse(self.request('VISION', 'BOOTSTRAP_PROFILE:' + token).success)
+        self.request('VOICE_OUTPUT', 'STOP')
+        self.assertFalse(self.request('VOICE_OUTPUT', 'BOOTSTRAP_PROFILE:' + token).success)
+        self.assertEqual(gate.snapshot()[0], 'CANCELED')
 
     def test_boot_origin_uses_same_manual_priority(self):
         self.assertTrue(self.manager.bootstrap_gate.arm(True, origin='BOOT', ttl_s=180))
