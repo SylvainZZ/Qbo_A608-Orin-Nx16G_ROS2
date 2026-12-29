@@ -1,6 +1,6 @@
 """Single-use, expiring authorization for the MINIMAL bootstrap.
 
-Owned by the Bringup Manager (one ROS executor). Never armed at restart.
+Owned by the Bringup Manager (one ROS executor). Boot arming is admitted separately.
 """
 import time
 import uuid
@@ -10,18 +10,20 @@ class BootstrapGate:
     def __init__(self, clock=time.monotonic, ttl_s=120.0):
         self.clock, self.ttl_s = clock, ttl_s
         self.state, self.arm_id, self.deadline = "DISARMED", "none", None
+        self.origin = "NONE"
 
     def snapshot(self):
         if self.state == "ARMED" and self.clock() >= self.deadline:
             self.state = "EXPIRED"
         return self.state, self.arm_id
 
-    def arm(self, idle):
+    def arm(self, idle, *, origin="OPERATOR", ttl_s=None):
         self.snapshot()
         if not idle or self.state == "ARMED":
             return False
         self.state, self.arm_id = "ARMED", uuid.uuid4().hex
-        self.deadline = self.clock() + self.ttl_s
+        self.origin = origin
+        self.deadline = self.clock() + (self.ttl_s if ttl_s is None else ttl_s)
         return True
 
     def cancel(self):

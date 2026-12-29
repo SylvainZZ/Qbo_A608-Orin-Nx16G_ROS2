@@ -1,0 +1,51 @@
+"""Runtime expectation checks, pure simulated decisions (not robot results)."""
+from pathlib import Path
+import sys
+import unittest
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from qbo_social.energy_runtime_check import NOMINAL_SOURCES, nominal_decision, nominal_behavior
+
+
+def decision(mode):
+    return {"mode": mode, "candidate_mode": mode, "confirmation_pending": False,
+            "observed": {"source": NOMINAL_SOURCES.get(mode), "active_profiles": ["MINIMAL"]},
+            "missing": [], "contradictions": [], "critical": [], "warnings": []}
+
+
+class RuntimeExpectationTest(unittest.TestCase):
+    def test_modes_and_sources(self):
+        for mode in NOMINAL_SOURCES:
+            with self.subTest(mode=mode):
+                self.assertTrue(nominal_decision(decision(mode), {mode}))
+                self.assertTrue(nominal_decision(decision(mode), set(NOMINAL_SOURCES)))
+                self.assertFalse(nominal_decision(decision(mode), set(NOMINAL_SOURCES) - {mode}))
+
+    def test_wrong_source_and_other_profiles_refused(self):
+        row = decision("CHARGING")
+        row["observed"]["source"] = "BATTERY"
+        self.assertFalse(nominal_decision(row, set(NOMINAL_SOURCES)))
+        row = decision("NORMAL")
+        row["observed"]["active_profiles"].append("VISION")
+        self.assertFalse(nominal_decision(row, set(NOMINAL_SOURCES)))
+
+    def test_confirmation_and_faults_not_nominal(self):
+        for key, value in (("confirmation_pending", True), ("missing", ["MISSING"]),
+                           ("warnings", ["WARN"]), ("critical", ["CRITICAL"]),
+                           ("contradictions", ["CONTRADICTION"])):
+            row = decision("NORMAL")
+            row[key] = value
+            self.assertFalse(nominal_decision(row, set(NOMINAL_SOURCES)))
+
+    def test_unknown_not_nominal(self):
+        self.assertFalse(nominal_decision(decision("INSUFFICIENT_INFORMATION"), set(NOMINAL_SOURCES)))
+
+    def test_behavior_fresh_and_stable(self):
+        for mode in NOMINAL_SOURCES:
+            row = {"mode": mode, "candidate_mode": mode, "decision_fresh": True}
+            self.assertTrue(nominal_behavior(row, set(NOMINAL_SOURCES)))
+            self.assertFalse(nominal_behavior({**row, "decision_fresh": False}, set(NOMINAL_SOURCES)))
+            self.assertFalse(nominal_behavior({**row, "candidate_mode": "NORMAL" if mode != "NORMAL" else "CHARGING"}, set(NOMINAL_SOURCES)))
+
+
+if __name__ == "__main__":
+    unittest.main()

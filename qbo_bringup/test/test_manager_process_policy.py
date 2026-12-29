@@ -31,6 +31,7 @@ class ManagerHarness:
         self.active_profiles = {}
         self._failed_dependency_stops = set()
         self.bootstrap_gate = BootstrapGate()
+        self.boot_bootstrap_policy = 'DISABLED_THIS_BOOT'
         self.get_logger = Mock(return_value=Mock())
 
 
@@ -43,6 +44,14 @@ class ManagerPolicyTests(unittest.TestCase):
         for filename in ('profile_minimal.launch.py', 'profile_vision.launch.py'):
             (Path(temp.name) / filename).touch()
         self.response = ManageProfile.Response
+
+    def test_boot_origin_uses_same_manual_priority(self):
+        self.assertTrue(self.manager.bootstrap_gate.arm(True, origin='BOOT', ttl_s=180))
+        token = self.manager.bootstrap_gate.snapshot()[1]
+        with patch('qbo_bringup.qbo_bringup_manager.ProfileProcess') as factory:
+            self.request('MINIMAL', 'STOP')
+            self.assertFalse(self.request('MINIMAL', 'BOOTSTRAP_MINIMAL:' + token).success)
+            factory.assert_not_called()
 
     def test_bootstrap_exactly_once_and_no_retry_on_failure(self):
         arm = self.request('MINIMAL', 'ARM_MINIMAL_BOOTSTRAP')

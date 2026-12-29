@@ -179,3 +179,28 @@ Pas de modification comportementale ni de fusion dans main à ce stade.
   demeure bloqué après actualisation des diagnostics, relever le motif
   web exact (ne pas contourner le verrou). Ensuite contrôle passif
   nominal sans --arm-minimal. Aucun changement de code dans ce relevé.
+
+## D3 — reprise manuelle et charge déclarée, validation complémentaire
+
+Le 29 décembre 2026 à 12:29 UTC, l'opérateur a démarré MINIMAL depuis
+l'interface, le SBE restant actif. Le contrôle `--expect-minimal`
+(attend NORMAL sur batterie) a donné FAIL avant sa fenêtre parce que
+Qbo était réellement branché au chargeur. Diagnostics cohérents :
+13,24 V, External Power=true, Power PC=true, Power Qboard=true,
+Charge Mode=1, Status=15, VDD_IN 6,9 W, TJ 56,2 °C, MINIMAL seul.
+Décision CHARGING, recommandation MONITOR_DECLARED_CHARGE, aucune
+contradiction, aucun courant batterie mesuré ; l'opérateur confirme
+le chargeur branché.
+
+À 12:33 UTC, le contrôle passif sans attente de mode a donné PASS
+sur 60 s : 121 décisions CHARGING et 121 comportements CHARGING,
+aucune proposition, aucun bootstrap ni intention générique, mémoire
+daily sans perte. 458 échantillons dont 153 puissances Jetson valides,
+min/moyenne d'échantillons/max 6,8/6,9654/10,0 W. La session était
+toujours ouverte. Aucun courant/SOC/autonomie inventé.
+
+La reprise manuelle après STOP est donc confirmée par l'opérateur
+(START MINIMAL depuis le web avec SBE actif), en complément du STOP
+et du refus de double démarrage précédents. D3 est validée sur ces
+scénarios réels. D4 peut être préparée ; aucune charge automatique
+ni annonce vocale n'a été exécutée.

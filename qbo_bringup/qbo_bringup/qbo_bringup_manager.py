@@ -39,6 +39,7 @@ from rclpy.node import Node
 from rclpy.executors import ExternalShutdownException
 from .manager_lock import ManagerLockError, manager_lock
 from .bootstrap_gate import BootstrapGate
+from .boot_claim import configure_bootstrap
 from .profile_process import (
     ProfileProcess, STATE_STOPPED, STATE_STARTING, STATE_RUNNING,
     STATE_STOPPING, STATE_ERROR,
@@ -148,6 +149,17 @@ class QboBringupManager(Node):
             self.get_logger().error(f"Failed to find qbo_bringup package: {e}")
             self.launch_dir = None
 
+        # Admission only: actual start must be requested by the SBE, through
+        # the same one-shot gate as D3. The manager lock is already held.
+        self.boot_bootstrap_policy = configure_bootstrap(
+            self.bootstrap_gate,
+            enabled=os.environ.get('QBO_MINIMAL_BOOTSTRAP_ON_BOOT') == '1',
+            idle=not self.active_profiles and launch_path_for('MINIMAL', self.launch_dir) is not None,
+        )
+        self.get_logger().info(f'MINIMAL boot admission: {self.boot_bootstrap_policy}')
+        if self.boot_bootstrap_policy == 'CLAIM_UNAVAILABLE':
+            self.get_logger().warn('Automatic bootstrap inhibited: persistent boot claim unavailable')
+
         # ===== Service ROS 2 =====
         self.srv = self.create_service(
             ManageProfile,
@@ -238,7 +250,7 @@ class QboBringupManager(Node):
             arm_id = action.partition(":")[2].lower()
             if not self.bootstrap_gate.consume(arm_id, not self.active_profiles):
                 return self._refuse_operation(profile, response, "Bootstrap not authorized, expired, consumed or manager not IDLE")
-            self.get_logger().info("MINIMAL bootstrap authorization consumed; one start attempt")
+            self.get_logger().info(f"MINIMAL bootstrap authorization consumed; one start attempt (origin={self.bootstrap_gate.origin})")
             return self._handle_start(profile, response)
 
         # Refuser une demande de démarrage avant tout Popen ou arrêt.
@@ -545,6 +557,8 @@ class QboBringupManager(Node):
         bootstrap_state, bootstrap_id = self.bootstrap_gate.snapshot()
         manager_status.values.append(KeyValue(key="minimal_bootstrap_state", value=bootstrap_state))
         manager_status.values.append(KeyValue(key="minimal_bootstrap_id", value=bootstrap_id))
+        manager_status.values.append(KeyValue(key="minimal_bootstrap_origin", value=self.bootstrap_gate.origin))
+        manager_status.values.append(KeyValue(key="minimal_bootstrap_boot_policy", value=self.boot_bootstrap_policy))
 
         msg.status.append(manager_status)
 

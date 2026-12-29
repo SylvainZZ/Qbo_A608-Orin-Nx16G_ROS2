@@ -22,19 +22,52 @@ PUBLISHERS = {
 }
 
 
+NOMINAL_SOURCES = {
+    "NORMAL": "BATTERY",
+    "CHARGING": "EXTERNAL_CHARGE_DECLARED",
+    "EXTERNAL_POWER": "EXTERNAL_FULL_DECLARED",
+}
+
+
+def nominal_decision(row, modes):
+    observed = row.get("observed", {})
+    mode = row.get("mode")
+    return (mode in modes and row.get("candidate_mode") == mode
+            and row.get("confirmation_pending") is False
+            and observed.get("source") == NOMINAL_SOURCES.get(mode)
+            and observed.get("active_profiles") == ["MINIMAL"]
+            and not any(row.get(key) for key in ("missing", "contradictions", "critical", "warnings")))
+
+
+def nominal_behavior(row, modes):
+    return (row.get("mode") in modes and row.get("candidate_mode") == row.get("mode")
+            and row.get("decision_fresh") is True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--preflight", action="store_true", help="Refuse an already running SBE")
     parser.add_argument("--seconds", type=int, default=60)
-    parser.add_argument("--expect-minimal", action="store_true", help="Qualify nominal battery/MINIMAL")
+    expectation = parser.add_mutually_exclusive_group()
+    expectation.add_argument("--expect-minimal", action="store_true", help="Qualify NORMAL battery/MINIMAL")
+    expectation.add_argument("--expect-charging", action="store_true", help="Qualify CHARGING declared/MINIMAL")
+    expectation.add_argument("--expect-operating", action="store_true",
+                             help="Qualify NORMAL, CHARGING or EXTERNAL_POWER with MINIMAL only")
+    parser.add_argument("--wait-ready", type=int, default=60, help="Startup/nominal wait in seconds (10..300)")
     parser.add_argument("--db", default=DEFAULT_DB)
     parser.add_argument("--arm-minimal", action="store_true",
                         help="Explicit operator authorization of one MINIMAL bootstrap (not a passive check)")
     args = parser.parse_args()
     if not 30 <= args.seconds <= 900:
         parser.error("--seconds must be 30..900")
-    if args.arm_minimal and (args.preflight or not args.expect_minimal):
-        parser.error("--arm-minimal requires --expect-minimal and cannot be used with --preflight")
+    if not 10 <= args.wait_ready <= 300:
+        parser.error("--wait-ready must be 10..300")
+    modes = ({"NORMAL"} if args.expect_minimal else {"CHARGING"} if args.expect_charging
+             else set(NOMINAL_SOURCES) if args.expect_operating else set())
+    if args.arm_minimal and (args.preflight or not modes):
+        parser.error("--arm-minimal requires a nominal expectation and cannot be used with --preflight")
+    if args.preflight and modes:
+        parser.error("--preflight cannot be used with a nominal expectation")
     import rclpy
     from rclpy.executors import SingleThreadedExecutor
     from qbo_msgs.msg import SocialEvent, BehaviorIntent, DecisionTrace
@@ -92,6 +125,12 @@ def main():
             except (TypeError, ValueError):
                 failures.append("Malformed " + kind)
         return receive
+
+    def nominal_ready():
+        return (bool(data["decision"] and data["behavior"])
+                and nominal_decision(data["decision"][-1][1], modes)
+                and nominal_behavior(data["behavior"][-1][1], modes)
+                and data["decision"][-1][1].get("mode") == data["behavior"][-1][1].get("mode"))
 
     def on_proposal(msg):
         try:
@@ -152,13 +191,11 @@ def main():
                 node.create_subscription(BehaviorIntent, "/qbo_social/bootstrap_intent", on_bootstrap_intent, 10),
                 node.create_subscription(SocialEvent, "/qbo_social/bootstrap_result", on_bootstrap_result, 10),
             ]
-            deadline = time.monotonic() + 60
+            deadline = time.monotonic() + args.wait_ready
             while time.monotonic() < deadline and not failures:
                 spin(0.5)
                 ready = expected_graph() and all(data[k] for k in data)
-                if ready and (args.arm_minimal or not args.expect_minimal or
-                              (data["decision"][-1][1].get("mode") == "NORMAL"
-                               and data["behavior"][-1][1].get("mode") == "NORMAL")):
+                if ready and (args.arm_minimal or not modes or nominal_ready()):
                     break
             if not check("Five installed SBE nodes / restricted executor endpoints", expected_graph()):
                 return 1
@@ -194,21 +231,30 @@ def main():
                         failures.append("Bootstrap refused/failed/indeterminate; no retry")
                         break
                     if (any(r.get("result") == "LAUNCH_CONFIRMED" for r in boot_results)
-                            and all(data[k] and data[k][-1][1].get("mode") == "NORMAL"
-                                    for k in ("decision", "behavior"))):
+                            and nominal_ready()):
                         break
                 if not check("Exactly one autonomous MINIMAL request", len(boot_intents) == 1):
                     return 1
                 if not check("Bringup launch confirmation received", sum(
                         r.get("result") == "LAUNCH_CONFIRMED" for r in boot_results) == 1):
                     return 1
-            if args.expect_minimal and not check("Nominal decision and behavior before window",
-                                                all(data[k][-1][1].get("mode") == "NORMAL"
-                                                    for k in ("decision", "behavior"))):
+            if modes and not check("Nominal decision and behavior before window", nominal_ready()):
                 for kind in ("decision", "behavior"):
                     if data[kind]:
                         print("Latest", kind + ":", json.dumps(data[kind][-1][1], ensure_ascii=False))
                 return 1
+            if not args.arm_minimal:
+                # A passive observer can attach while the boot authorization is
+                # being consumed; observations before the nominal window are
+                # not actions issued by the checker. Never allow a second request.
+                if not check("At most one bootstrap request before nominal window", len(boot_intents) <= 1):
+                    return 1
+                if any(r.get("result") in ("REFUSED", "REFUSED_OR_FAILED", "INDETERMINATE")
+                       for r in boot_results):
+                    failures.append("Bootstrap failure observed before nominal window")
+                    return 1
+                boot_intents.clear()
+                boot_results.clear()
             for rows in data.values():
                 rows.clear()
             proposals.clear()
@@ -222,7 +268,7 @@ def main():
                 for kind, rows in data.items():
                     if time.monotonic() - (rows[-1][0] if rows else started) >= 3.0:
                         failures.append(kind + " heartbeat lost")
-                if args.expect_minimal and any(
+                if modes and any(
                         row.get("mode") in ("CRITICAL", "LOW_BATTERY", "ENERGY_SAVING")
                         for _, row in data["decision"][-4:]):
                     failures.append("Real energy warning: stop nominal qualification and inspect robot")
@@ -241,15 +287,14 @@ def main():
                 r.get("observation_only") is True and r.get("executable") is False
                 and r.get("action_executed") is False and r.get("speech_allowed") is False
                 and r.get("decision_fresh") is True for r in behaviors))
-            if args.expect_minimal:
-                check("NORMAL >= 95% of decisions and behaviors", all(
-                    bool(rows) and sum(r.get("mode") == "NORMAL" for r in rows) >= 0.95 * len(rows)
-                    for rows in (decisions, behaviors)))
+            if modes:
+                check("Qualified nominal >= 95% of decisions and behaviors", all(
+                    bool(rows) and sum(predicate(r, modes) for r in rows) >= 0.95 * len(rows)
+                    for rows, predicate in ((decisions, nominal_decision), (behaviors, nominal_behavior))))
                 check("No warning proposal during nominal window", not proposals)
-                check("Battery operation and MINIMAL in NORMAL", bool(decisions) and all(
-                    r.get("observed", {}).get("source") == "BATTERY"
-                    and r.get("observed", {}).get("active_profiles") == ["MINIMAL"]
-                    for r in decisions if r.get("mode") == "NORMAL"))
+                check("MINIMAL only in nominal decisions", bool(decisions) and all(
+                    r.get("observed", {}).get("active_profiles") == ["MINIMAL"]
+                    for r in decisions if r.get("mode") in modes))
             if args.arm_minimal:
                 check("No repeated autonomous request", len(boot_intents) == 1)
             else:
@@ -284,5 +329,10 @@ def main():
             print("First cause:", failures[0])
         print("Check finished; it never stops installed services or sends START/STOP/RESTART.")
         if args.arm_minimal and failures:
-            print("An unconsumed authorization can remain until expiry; check STATUS and disarm if needed, do not retry automatically.")
+            last = data["decision"][-1][1] if data["decision"] else {}
+            state = last.get("observed", {}).get("minimal_bootstrap", {}).get("state")
+            if state == "CONSUMED":
+                print("Last observed authorization: CONSUMED; check STATUS, do not retry automatically.")
+            else:
+                print("Authorization may remain until expiry; check STATUS and disarm if needed, do not retry automatically.")
     return 1 if failures else 0

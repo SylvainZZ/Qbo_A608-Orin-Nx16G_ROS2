@@ -1,5 +1,5 @@
 [Unit]
-Description=Qbo ROS 2 Bringup Manager (IDLE at startup)
+Description=Qbo ROS 2 Bringup Manager (IDLE by default; optional one-shot boot admission)
 # Keep the user audio runtime ordered before the manager.
 # Do not order after jtop: some jetson_stats units start after multi-user.target,
 # which would create a boot cycle (this service is WantedBy multi-user.target).
