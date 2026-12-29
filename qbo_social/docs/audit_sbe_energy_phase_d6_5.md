@@ -1,0 +1,86 @@
+# D6.5 — demande de recharge suivie, rappels autonomes
+
+## Contrat et limites
+
+Le System Mode Manager demeure l'unique arbitre du mode énergétique.
+Le Behavior Engine, à travers DialogueBehavior et une petite politique
+pure RechargeFollowup, suit une demande uniquement si la décision
+actuelle est qualifiée LOW_BATTERY / REQUEST_RECHARGE / BATTERY.
+L'annonce fixe D5 et son Action Executor restent la seule chaîne TTS
+autorisée pour cette alerte. Pas de nouveau node, service, profil ou
+interface ROS ; aucune commande de mouvement, d'alimentation, HA,
+recharge automatique ou arrêt système.
+
+L'AIML V2 interprète une réponse à la question contextualisée.
+L'identifiant de l'échange est celui ouvert après TTS_CONFIRMED.
+Seul un résultat courant, corrélé, appliqué, et de classe ACCEPT,
+DEFER, REFUSE ou CLAIM_DONE peut modifier la prochaine échéance.
+La déclaration humaine n'est jamais une confirmation de branchement.
+ASK_REASON et CLARIFY n'ouvrent pas un nouveau délai.
+
+| Réponse | Délai de rappel si toujours faible |
+|---|---|
+| Aucune, ou ACCEPT/CLAIM_DONE | 120 s (depuis résultat TTS ou réponse) |
+| DEFER avec délai explicite | délai demandé, minimum 120 s, maximum 900 s |
+| DEFER non chiffré ou REFUSE | 300 s |
+| Échec, suppression, timeout TTS | 120 s après résultat/expiration, pas de retry immédiat |
+
+Ces choix prudents respectent aussi le ledger D5 persistant de 120 s.
+Un épisode autorise au plus quatre demandes (initiale + trois rappels,
+y compris tentatives non confirmées). Après cela, REMINDER_LIMIT
+reste visible ; l'alerte critique D5 reste indépendante et prioritaire,
+y compris pendant une attente ou une conversation. Un délai demandé
+n'est pas une garantie d'autonomie ou de silence en cas de criticité.
+
+Une source EXTERNAL_CHARGE_DECLARED ou EXTERNAL_FULL_DECLARED, sur
+décision cohérente et confirmée, clôture le suivi ; ce n'est pas une
+mesure du courant. Un retour NORMAL sur batterie cohérent clôture
+également. Données absentes, contradictoires, transition non confirmée
+ou criticité : suspension du rappel ordinaire ; aucune extrapolation.
+L'échéance utilise une horloge monotone, sans échéance UTC interprétée.
+Le profil VOICE_OUTPUT doit être actif ; TTS et fraîcheur sont contrôlés
+à nouveau par Action Executor lors de l'envoi. STOP manuel respecté.
+
+## Mémoire et supervision
+
+Le statut recharge_followup est publié sur les topics existants
+energy_behavior et dialogue_state : épisode, état, motif, classe
+humaine, délai demandé, temps restant, tentatives et corrélations.
+Les changements significatifs (pas le compte à rebours à chaque tick)
+alimentent un enregistrement RECHARGE_FOLLOWUP du journal SQLite
+privé, relié aux échanges RECHARGE_REQUEST. OPEN, FOLLOWUP_STATE et
+CLOSE sans nouveau schéma ni stockage de parole ambiante.
+Rapport terminal sans texte par défaut. Les traces restent 90 jours.
+
+Le journal est durable, mais ce premier ordonnanceur est en mémoire
+vive : après redémarrage du SBE, une nouvelle décision faible peut
+ouvrir un nouvel épisode. Les anciens délais ne sont pas rejoués ;
+le ledger D5 empêche une nouvelle tentative du même type avant
+120 s dans le même boot. La reprise d'un délai après redémarrage
+est une évolution distincte. Un échec SQLite ne bloque pas D5.
+
+## Qualification
+
+177 tests SBE locaux PASS, y compris accélération monotone sur délai
+300 s, absence de réponse, refus, branchement déclaré, normal,
+critique, perte/contradiction, confirmation TTS tardive,
+limite d'épisode, mémoire et câblage Behavior Engine / dialogue
+avec faux DDS. Ni batterie réelle, ni TTS physique ni ROS réel
+dans l'environnement de développement. Les 9 tests AIML existants
+restent inchangés.
+
+Sur Qbo, ne compiler que qbo_social (sans symlink). Ne pas arrêter
+Bringup ni les profils. Après redémarrage du SBE, checker nominal
+60 s avec --expect-recharge-followup, en silence. Fonctionnalité
+des profils et compteurs de mémoire désormais détaillés.
+Ce PASS qualifie l'absence de rappel injustifié en état nominal,
+pas la réaction réelle à un état faible.
+
+Au prochain avertissement faible naturel, sous surveillance et avec
+chargeur disponible, vérifier la demande audible et une réponse
+courte. On peut dire « dans cinq minutes » puis brancher immédiatement
+si nécessaire ; ne jamais attendre volontairement un seuil critique.
+Le rapport doit indiquer WAITING_REQUESTED_DELAY et une clôture
+EXTERNAL_SUPPLY_DECLARED quand le contrôleur le constate. Le rappel
+à échéance et l'escalade critique sont validés par rejeu isolé ;
+ne jamais provoquer une décharge pour les observer.

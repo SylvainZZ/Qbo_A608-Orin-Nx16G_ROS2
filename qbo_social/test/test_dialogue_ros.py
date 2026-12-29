@@ -20,6 +20,7 @@ class Bus:
         self.pubs, self.subs, self.services = {}, {}, {}
         self.queue = []
         self.calls = []
+        self.recharge_answer = ("ACCEPT", -1)
         self.history = []
 
     def node(self, name):
@@ -82,10 +83,13 @@ class Node:
         def call(req):
             self.bus.calls.append((topic, req))
             label = "READ_REQUEST" if req.question_kind == "USER_QUERY" else "ACCEPT"
+            delay = -1
+            if req.question_kind == "RECHARGE_REQUEST":
+                label, delay = self.bus.recharge_answer
             result = SimpleNamespace(version=1, success=True, exchange_id=req.exchange_id,
                                      turn_id=req.turn_id, reply_to=req.reply_to,
                                      reply_class=label, intent_id="energy.status" if label == "READ_REQUEST" else "",
-                                     reason="FAKE", response_text="", defer_seconds=-1)
+                                     reason="FAKE", response_text="", defer_seconds=delay)
             return SimpleNamespace(done=lambda: True, result=lambda: result)
         return SimpleNamespace(service_is_ready=lambda: True, call_async=call)
 
@@ -232,6 +236,70 @@ class RosWiringTest(unittest.TestCase):
         self.assertEqual(self.bus.calls[0][1].reply_to, "a"*32)
         self.assertEqual(self.bus.calls[0][1].question_kind, "RECHARGE_REQUEST")
 
+    def test_recharge_delay_actual_behavior_scheduler_and_critical_priority(self):
+        from types import MethodType
+        from qbo_social.energy_speech import speech_kind
+        from test_energy_policy import CHARGE_CC
+        import sys
+        # The real Behavior Engine admission method uses the real dialogue
+        # boundary and the same intent publisher. All endpoints are faked.
+        fake = sys.modules
+        fake["rclpy.node"].Node = object
+        fake["rclpy.executors"].ExternalShutdownException = RuntimeError
+        fake["qbo_msgs.msg"].WorldState = fake["qbo_msgs.msg"].DecisionTrace = FakeMessage
+        module = load("recharge_behavior_fake", ROOT/"qbo_social/behavior_engine.py")
+        engine = SimpleNamespace(dialogue=self.behavior, _announcement_pending=None,
+                    _unique_executor=lambda _: True, get_clock=self.bn.get_clock,
+                    get_logger=lambda: SimpleNamespace(info=lambda *_: None),
+                    announcement_pub=self.bn.create_publisher(None, "/qbo_social/energy_announcement_intent", 10))
+        engine._emit_announcement = MethodType(module.SocialBehaviorEngine._emit_announcement, engine)
+        engine._consider = MethodType(module.SocialBehaviorEngine._consider_energy_announcement, engine)
+        def consider(row=None, proposal=None):
+            if row is not None:
+                self.set_decision(row)
+            engine.energy_behavior = self.bn.energy_behavior
+            engine._consider({"decision_fresh": True}, proposal)
+            self.bus.pump()
+        def intents():
+            return [json.loads(msg.payload_json) for topic,msg in self.bus.history
+                    if topic == "/qbo_social/energy_announcement_intent"]
+        def confirm(ident):
+            self.m.publish_event(self.en, self.ann, "action_executor", "ENERGY_ANNOUNCEMENT_RESULT",
+                                 {"announcement_id": ident, "kind": "RECHARGE", "result": "TTS_CONFIRMED"})
+            self.bus.pump()
+        consider(decision(**LOW))
+        self.assertEqual(len(intents()), 1)
+        confirm(intents()[0]["announcement_id"])
+        self.advance(1)
+        self.bus.recharge_answer = ("DEFER", 300)
+        self.say("Dans cinq minutes")
+        self.poll()
+        self.poll()
+        self.assertEqual(self.behavior.recharge.state(self.bus.now)["requested_delay_s"], 300)
+        self.advance(299)
+        consider()
+        self.assertEqual(len(intents()), 1)
+        self.advance(1)
+        consider()
+        self.assertEqual(len(intents()), 2)
+        consider()
+        self.assertEqual(len(intents()), 2)
+        confirm(intents()[1]["announcement_id"])
+        self.advance(1)
+        self.say("Dans cinq minutes")
+        self.poll()
+        self.poll()
+        # A critical decision escalates while the second delay is running.
+        consider(decision(**EMPTY), {"intent_type": "ENERGY_OPERATOR_ATTENTION"})
+        self.assertEqual(intents()[-1]["kind"], "BATTERY_CRITICAL")
+        self.assertEqual(len(intents()), 3)
+        consider(decision(battery=CHARGE_CC))
+        self.advance(1000)
+        consider()
+        self.assertEqual(len(intents()), 3)
+        self.assertEqual(self.behavior.recharge.state(self.bus.now)["last_outcome"],
+                         "EXTERNAL_SUPPLY_DECLARED")
+
     def test_energy_executor_rejects_dialogue_during_d5(self):
         self.en._speech_next = ("a"*32, "RECHARGE", 1, 100)
         self.say("Qbo test")
@@ -324,7 +392,13 @@ class RosWiringTest(unittest.TestCase):
         w = self.behavior.memory
         self.assertTrue(w.close())
         self.assertEqual(w.status()["dropped"], 0)
-        self.assertEqual(len(recent_exchanges(self.db)), 1)
+        exchanges = recent_exchanges(self.db)
+        self.assertEqual({r["kind"] for r in exchanges}, {"RECHARGE_REQUEST", "RECHARGE_FOLLOWUP"})
+        followup = next(r for r in exchanges if r["kind"] == "RECHARGE_FOLLOWUP")
+        tracking = exchange_events(self.db, followup["exchange_id"])
+        self.assertTrue(any(r["result"] == "WAITING_FOR_CONNECTION" for r in tracking))
+        self.assertTrue(any(r["context"]["recharge_followup"]["episode_id"] == followup["exchange_id"]
+                            for r in tracking if r["event_type"] == "FOLLOWUP_STATE"))
         rows = exchange_events(self.db, exchange)
         self.assertEqual([r["event_type"] for r in rows].count("OPEN"), 1)
         speech = next(r for r in rows if r["event_type"] == "SPEECH_INTENT")

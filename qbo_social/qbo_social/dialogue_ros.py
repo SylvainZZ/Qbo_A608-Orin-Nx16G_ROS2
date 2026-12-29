@@ -17,6 +17,7 @@ from qbo_social.dialogue_session import (
 )
 from qbo_social.energy_speech import speech_kind, test_ready, PHRASES
 from qbo_social.dialogue_memory import DialogueMemoryWriter, DEFAULT_DB, energy_context
+from qbo_social.recharge_followup import RechargeFollowup
 
 STATE = "/qbo_social/dialogue_state"
 INPUT = "/qbo_social/dialogue_input"
@@ -139,6 +140,9 @@ class DialogueBehavior:
     def __init__(self, node):
         self.node = node
         self.session = DialogueSession()
+        self.recharge = RechargeFollowup()
+        self._recharge_record = None
+        self._recharge_signature = None
         self.state_pub = node.create_publisher(SocialEvent, STATE, 10)
         self.intent_pub = node.create_publisher(BehaviorIntent, INTENT, 10)
         self.input_sub = node.create_subscription(SocialEvent, INPUT, self.on_input, 10)
@@ -184,6 +188,8 @@ class DialogueBehavior:
         try:
             row = self.decision()
             context = energy_context(row, getattr(self.node.energy_behavior, "stamp", None))
+            if self.recharge.episode_id or kind == "RECHARGE_FOLLOWUP":
+                context["recharge_followup"] = self.recharge.state(time.monotonic())
             self.memory.submit(ident, kind, event_type, context=context, **fields)
         except Exception as exc:
             # Memory is observational: an error cannot inhibit D5 or dialogue.
@@ -214,6 +220,25 @@ class DialogueBehavior:
                 self.remember(s.exchange_id, s.kind, "WINDOW_OPEN", turn_id=s.turn_id or None)
             self._memory_session, self._memory_phase = s.exchange_id, s.phase
 
+    def sync_recharge(self, now):
+        state = self.recharge.state(now)
+        episode = state["episode_id"]
+        # Never write periodic countdowns: only changed state/reason/attempt/reply.
+        signature = tuple(state[k] for k in ("episode_id", "state", "reason",
+                          "attempts", "reply_class", "requested_delay_s",
+                          "pending_announcement_id", "reply_exchange_id"))
+        if self._recharge_record is not None and episode != self._recharge_record:
+            self.memory_close(self._recharge_record, state["last_outcome"] or "REPLACED")
+        if episode is not None and signature != self._recharge_signature:
+            self.memory_open(episode, "RECHARGE_FOLLOWUP")
+            self.remember(episode, "RECHARGE_FOLLOWUP", "FOLLOWUP_STATE", result=state["reason"])
+        self._recharge_record, self._recharge_signature = episode, signature
+        return state
+
+    def update_recharge(self, row, now):
+        self.recharge.observe(row, now)
+        return self.sync_recharge(now)
+
     def close(self):
         if self.memory is None:
             return
@@ -230,6 +255,7 @@ class DialogueBehavior:
     def tick(self):
         now = time.monotonic()
         row = self.decision()
+        recharge = self.update_recharge(row, now)
         if self.energy_pending and now >= self.energy_pending[2]:
             self.energy_pending = None
         if self.session.phase != "IDLE" and (not operational(row) or self.energy_pending):
@@ -246,6 +272,7 @@ class DialogueBehavior:
         state = self.session.state(now, ready(row) and self.energy_pending is None
                                    and unique(self.node, INTENT, EXECUTOR, subscriber=True))
         state["memory"] = self.memory_status()
+        state["recharge_followup"] = recharge
         publish_event(self.node, self.state_pub, "behavior_engine", "DIALOGUE_STATE", state)
 
     def dispatch(self, command, *, parent_turn=None):
@@ -352,6 +379,9 @@ class DialogueBehavior:
         elif action == "SPEAK":
             session.spoken(now)
         else:
+            if session.kind == "RECHARGE_REQUEST":
+                self.recharge.human_reply(ident, result, now)
+                self.sync_recharge(now)
             self.dispatch(session.interpreted(result, decision, now), parent_turn=turn_id)
             return
         self.tick()
@@ -360,7 +390,12 @@ class DialogueBehavior:
         # D5 independently issues its fixed warning even if dialogue is down.
         self.session.close("ENERGY_ANNOUNCEMENT")
         self.sync_memory()
-        deadline = time.monotonic() + 165.0
+        now = time.monotonic()
+        if kind == "RECHARGE":
+            self.recharge.observe(self.decision(), now)
+            self.recharge.announced(ident, now)
+            self.sync_recharge(now)
+        deadline = now + 165.0
         self.energy_pending = (ident, kind, deadline)
         if self.memory is not None and kind in PHRASES:
             exchange = uuid.uuid4().hex
@@ -405,8 +440,13 @@ class DialogueBehavior:
                 self.memory_close(alarm[0], "ANNOUNCEMENT_" + status)
         if current:
             self.energy_pending = None
+            now = time.monotonic()
             if opens:
-                self.session.start_recharge(ident, time.monotonic(), exchange_id=alarm[0] if alarm else None)
+                self.session.start_recharge(ident, now, exchange_id=alarm[0] if alarm else None)
+            if kind == "RECHARGE":
+                self.recharge.observe(decision, now)
+                self.recharge.terminal(ident, status, now, self.session.exchange_id if opens else None)
+                self.sync_recharge(now)
         self.tick()
 
     def on_test(self, request, response):

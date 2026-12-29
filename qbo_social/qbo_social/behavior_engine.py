@@ -275,6 +275,19 @@ class SocialBehaviorEngine(Node):
     def _consider_energy_announcement(self, status, proposal):
         row = self.energy_behavior.row
         kind = speech_kind(row) if status['decision_fresh'] else None
+        now = time.monotonic()
+        if self.dialogue is not None:
+            self.dialogue.update_recharge(row if status['decision_fresh'] else None, now)
+            if kind == 'RECHARGE':
+                # Same restricted D5 intent and executor. AIML may set a delay
+                # only for this episode; critical D5 below never consults it.
+                self._announcement_pending = None
+                if (self.dialogue.recharge.can_attempt(now)
+                        and self.dialogue.energy_pending is None
+                        and voice_ready(row)
+                        and self._unique_executor('/qbo_social/energy_announcement_intent')):
+                    self._emit_announcement(kind, self.energy_behavior.stamp)
+                return
         if kind is None:
             self._announcement_pending = None
             return
@@ -302,6 +315,8 @@ class SocialBehaviorEngine(Node):
             self._consider_energy_announcement(status, proposal)
             status["announcement_pending"] = self._announcement_pending
             status["voice_profile_running"] = bool(status["decision_fresh"] and voice_ready(self.energy_behavior.row))
+            if self.dialogue is not None:
+                status["recharge_followup"] = self.dialogue.recharge.state(now)
         event = SocialEvent()
         stamp = self.get_clock().now().to_msg()
         event.header.stamp = stamp

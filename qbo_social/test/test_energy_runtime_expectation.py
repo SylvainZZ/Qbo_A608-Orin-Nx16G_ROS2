@@ -3,7 +3,7 @@ from pathlib import Path
 import sys
 import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from qbo_social.energy_runtime_check import NOMINAL_SOURCES, nominal_decision, nominal_behavior, dialogue_ready
+from qbo_social.energy_runtime_check import NOMINAL_SOURCES, nominal_decision, nominal_behavior, dialogue_ready, followup_idle, readiness_counts
 
 
 def decision(mode):
@@ -46,6 +46,19 @@ class RuntimeExpectationTest(unittest.TestCase):
         row["observed"]["functional_readiness"]["CONVERSATION_ENGINE"] = True
         self.assertTrue(dialogue_ready(row))
 
+    def test_readiness_details_and_followup_idle(self):
+        row = decision("CHARGING")
+        row["observed"]["functional_readiness"] = {"VOICE_OUTPUT": True, "VOICE_INPUT": False}
+        counts = readiness_counts([row, decision("NORMAL")])
+        self.assertEqual(counts["VOICE_OUTPUT"], {"READY": 1, "UNKNOWN": 1})
+        self.assertEqual(counts["VOICE_INPUT"], {"NOT_READY": 1, "UNKNOWN": 1})
+        from qbo_social.recharge_followup import RechargeFollowup
+        state = RechargeFollowup().state(0)
+        self.assertTrue(followup_idle(state))
+        for bad in (None, {}, {**state, "state": "DUE"}, {**state, "episode_id": "x"},
+                    {**state, "pending_announcement_id": "x"}, {**state, "action_executed": True}):
+            self.assertFalse(followup_idle(bad))
+
     def test_confirmation_and_faults_not_nominal(self):
         for key, value in (("confirmation_pending", True), ("missing", ["MISSING"]),
                            ("warnings", ["WARN"]), ("critical", ["CRITICAL"]),
@@ -67,3 +80,4 @@ class RuntimeExpectationTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+

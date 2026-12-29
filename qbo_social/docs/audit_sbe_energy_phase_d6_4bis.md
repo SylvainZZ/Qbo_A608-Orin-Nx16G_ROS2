@@ -69,3 +69,15 @@ Ne pas abaisser le seuil global ni favoriser le nom au détriment
 de la confidentialité sans mesure. Les futures réponses sur
 l'énergie restent distinctes des demandes d'actions. Après cette
 qualification, suivi/rappel contextualisé des demandes de recharge.
+
+## Qualification réelle — 29 décembre 2026
+
+Contrat AIML sur ROS PASS. Les deux premiers essais globaux
+incluaient des paroles de l'opérateur pendant la fenêtre silencieuse :
+des échanges et des écritures ont légitimement été observés, et la
+couverture fonctionnelle des profils est passée sous le seuil de 95 %.
+Le diagnostic détaillé du profil concerné n'était pas disponible dans
+le checker précédent. Après nouvel essai silencieux, 122 décisions
+CHARGING, 121 comportements CHARGING, tous contrôles PASS, mémoire
+sans perte, les quatre profils fonctionnellement prêts. Aucune
+correction du seuil d'admission ni assouplissement du test nécessaire.

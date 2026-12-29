@@ -60,6 +60,21 @@ def nominal_behavior(row, modes):
             and row.get("decision_fresh") is True)
 
 
+def readiness_counts(decisions):
+    flags = [row.get("observed", {}).get("functional_readiness") for row in decisions]
+    return {name: dict(Counter("READY" if isinstance(f, dict) and f.get(name) is True else
+                               "NOT_READY" if isinstance(f, dict) and f.get(name) is False else "UNKNOWN"
+                               for f in flags))
+            for name in ("VOICE_OUTPUT", "VOICE_INPUT", "CONVERSATION_ENGINE")}
+
+
+def followup_idle(row):
+    return (isinstance(row, dict) and row.get("state") == "IDLE"
+            and row.get("episode_id") is None and row.get("qualified_low") is False
+            and row.get("action_executed") is False and row.get("charge_current_measured") is False
+            and row.get("pending_announcement_id") is None)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--preflight", action="store_true", help="Refuse an already running SBE")
@@ -76,6 +91,8 @@ def main():
                         help="Require the D6.3 restricted exchange endpoints")
     parser.add_argument("--expect-dialogue-memory", action="store_true",
                         help="Require a healthy private dialogue writer and no writes during quiet observation")
+    parser.add_argument("--expect-recharge-followup", action="store_true",
+                        help="Require idle recharge follow-up during a quiet nominal window")
     parser.add_argument("--wait-ready", type=int, default=60, help="Startup/nominal wait in seconds (10..300)")
     parser.add_argument("--db", default=DEFAULT_DB)
     parser.add_argument("--arm-minimal", action="store_true",
@@ -93,6 +110,8 @@ def main():
         parser.error("--arm-minimal requires a nominal expectation and cannot be used with --preflight")
     if args.expect_voice and not modes:
         parser.error("--expect-voice requires a nominal expectation")
+    if args.expect_recharge_followup and (not args.expect_dialogue_session or not args.expect_dialogue or args.preflight):
+        parser.error("--expect-recharge-followup requires --expect-dialogue-session and --expect-dialogue")
     if args.expect_dialogue_memory and (not args.expect_dialogue_session or not args.expect_dialogue or args.preflight):
         parser.error("--expect-dialogue-memory requires --expect-dialogue-session and --expect-dialogue")
     if args.expect_dialogue and not args.expect_voice:
@@ -114,6 +133,7 @@ def main():
     data = {"state": [], "decision": [], "behavior": []}
     dialogue_states = []
     dialogue_memories = []
+    recharge_states = []
     from qbo_social.dialogue_session_check import memory_ready
     proposals = []
     trace_count = 0
@@ -207,6 +227,8 @@ def main():
             if row.get("action_executed") is not False or row.get("audible_confirmed") is not None:
                 failures.append("Unsafe dialogue state")
             dialogue_states.append((time.monotonic(), row.get("phase")))
+            if args.expect_recharge_followup:
+                recharge_states.append(row.get("recharge_followup"))
             if args.expect_dialogue_memory:
                 dialogue_memories.append(row.get("memory", {}))
         except (ValueError, TypeError, AttributeError):
@@ -364,12 +386,15 @@ def main():
                 return 1
             dialogue_states.clear()
             dialogue_memories.clear()
+            recharge_states.clear()
             proposals.clear()
             utterances.clear()
             speech_results.clear()
             trace_count = 0
             started = time.monotonic()
             print("Observation window:", args.seconds, "s; no SBE nodes created by this check.", flush=True)
+            if args.expect_dialogue_session:
+                print("QUIET TEST: do not address Qbo or speak to it until RESULT.", flush=True)
             while time.monotonic() - started < args.seconds and not failures:
                 spin(1.0)
                 if not expected_graph():
@@ -392,9 +417,18 @@ def main():
             check("Live heartbeats across window", all(len(rows) >= args.seconds for rows in data.values()))
             check("No generic executable intents", no_executable())
             if args.expect_dialogue_session:
+                print("Dialogue phases:", dict(Counter(phase for _, phase in dialogue_states)))
                 check("Dialogue heartbeat and no unsolicited exchange in quiet window",
                       len(dialogue_states) >= args.seconds and all(phase == "IDLE" for _, phase in dialogue_states))
+            if args.expect_recharge_followup:
+                check("Recharge follow-up idle; no request in nominal window",
+                      len(recharge_states) >= args.seconds and all(followup_idle(r) for r in recharge_states))
             if args.expect_dialogue_memory:
+                if dialogue_memories:
+                    print("Dialogue memory counters: accepted", dialogue_baseline.get("accepted"),
+                          "->", dialogue_memories[-1].get("accepted"),
+                          "written", dialogue_baseline.get("written"), "->", dialogue_memories[-1].get("written"),
+                          "drops:", dialogue_memories[-1].get("dropped"))
                 check("Dialogue memory healthy and no new events in quiet window",
                       len(dialogue_memories) >= args.seconds and all(memory_ready({"memory": m})
                           and m["run_id"] == dialogue_baseline["run_id"]
@@ -417,6 +451,7 @@ def main():
                           node.get_node_names().count("qbo_tts_pico") == 1
                           and any(name == "/qbo_driver/say_to_TTS" for name, _ in node.get_service_names_and_types()))
                 if args.expect_dialogue:
+                    print("Functional readiness samples:", json.dumps(readiness_counts(decisions)))
                     check("Four profiles functionally ready >=95% of decisions", bool(decisions) and
                           sum(dialogue_ready(row) for row in decisions) >= 0.95 * len(decisions))
                 check("Expected profiles in nominal decisions", bool(decisions) and all(
@@ -463,3 +498,4 @@ def main():
             else:
                 print("Authorization may remain until expiry; check STATUS and disarm if needed, do not retry automatically.")
     return 1 if failures else 0
+

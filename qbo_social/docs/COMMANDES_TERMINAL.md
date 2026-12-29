@@ -430,3 +430,41 @@ Lecture locale d'un identifiant réel fourni par le rapport :
 `ros2 run qbo_social dialogue_history_report --exchange ID_REEL --show-text`.
 Le rapport distingue confiance ASR, texte reconnu, entrée AIML,
 intent/raison et demande TTS. Les anciennes lignes restent lisibles.
+
+### D6.5 — suivi des demandes de recharge
+
+Ne compiler que qbo_social, avec Qbo immobilisé et de préférence
+alimenté par son chargeur. Bringup et interface restent actifs.
+
+```bash
+cd ~/qbo_ws
+sudo systemctl stop qbo_social_energy.service
+colcon build --packages-select qbo_social
+# Après succès seulement :
+source install/setup.bash
+sudo systemctl start qbo_social_energy.service
+```
+
+Rejeu local isolé (aucune publication ROS) :
+
+```bash
+cd ~/qbo_ws/src
+PYTHONPATH=qbo_social python3 -m unittest discover -s qbo_social/test -p test_recharge_followup.py -v
+```
+
+Contrôle installé au calme (ne pas parler pendant la fenêtre) :
+
+```bash
+ros2 run qbo_social energy_runtime_check --seconds 60 --expect-operating --expect-voice --expect-dialogue --expect-dialogue-session --expect-dialogue-memory --expect-recharge-followup --wait-ready 180
+```
+
+Observation passive du suivi, sans paroles privées :
+
+```bash
+ros2 topic echo /qbo_social/dialogue_state --once
+ros2 run qbo_social dialogue_history_report --limit 10
+```
+
+Les délais de rappel sont en mémoire vive ; les épisodes et échanges
+restent sur disque. Un résultat nominal n'est pas une validation
+réelle batterie faible. Ne pas décharger intentionnellement Qbo.

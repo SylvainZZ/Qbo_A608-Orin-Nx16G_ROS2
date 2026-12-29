@@ -41,6 +41,12 @@ def main():
                           "energy session:", context.get("energy_history_session_id"))
                 else:
                     print("  Context: unavailable (not restored from disk)")
+                followup = context.get("recharge_followup")
+                if isinstance(followup, dict):
+                    print("  Recharge:", followup.get("episode_id"), followup.get("state"),
+                          followup.get("reason"), "attempts:", followup.get("attempts"),
+                          "requested_s:", followup.get("requested_delay_s"),
+                          "remaining_s:", followup.get("remaining_s"))
                 if row["confidence"] is not None:
                     print("  ASR confidence:", format(row["confidence"], ".3f"))
                 if row["event_type"] == "AIML_RESULT":
