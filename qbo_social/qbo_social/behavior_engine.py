@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 import json
+import re
 import time
 import rclpy
 from rclpy.executors import ExternalShutdownException
@@ -27,6 +28,8 @@ class SocialBehaviorEngine(Node):
             # This publisher is deliberately disconnected from the executable chain.
             self.pub_intent = self.create_publisher(BehaviorIntent, '/qbo_social/energy_proposal', 10)
             self.pub_trace = self.create_publisher(DecisionTrace, '/qbo_social/decision_trace', 10)
+            self.bootstrap_pub = self.create_publisher(BehaviorIntent, '/qbo_social/bootstrap_intent', 10)
+            self._bootstrap_sent = None
             self._last_energy_trace = None
             self._energy_published_s = None
             self.energy_timer = self.create_timer(0.5, self._energy_watchdog)
@@ -118,8 +121,32 @@ class SocialBehaviorEngine(Node):
             stamp = event.stamp.sec * 1_000_000_000 + event.stamp.nanosec
             if self.energy_behavior.accept(data, stamp, time.monotonic(), self.get_clock().now().nanoseconds):
                 self._publish_energy_behavior()
+                self._consider_minimal_bootstrap(data)
         except (ValueError, TypeError, OverflowError):
             return
+
+    def _consider_minimal_bootstrap(self, decision):
+        # Manager owns admission; an absent/unknown profile is not permission.
+        boot = decision.get('observed', {}).get('minimal_bootstrap')
+        if not isinstance(boot, dict) or boot.get('ready') is not True or boot.get('state') != 'ARMED':
+            return
+        arm_id = boot.get('arm_id')
+        if not isinstance(arm_id, str) or not re.fullmatch(r'[a-f0-9]{32}', arm_id) or self._bootstrap_sent == arm_id:
+            return
+        subscribers = self.get_subscriptions_info_by_topic('/qbo_social/bootstrap_intent')
+        if sum((s.node_name, s.node_namespace) == ('qbo_social_action_executor', '/') for s in subscribers) != 1:
+            return
+        msg = BehaviorIntent()
+        stamp = self.get_clock().now().to_msg()
+        msg.header.stamp = msg.stamp = stamp
+        msg.header.frame_id = 'qbo_social'
+        msg.intent_type = 'BOOTSTRAP_MINIMAL'
+        msg.priority = 1.0
+        msg.reason = 'AUTHORIZED_IDLE_BOOTSTRAP'
+        msg.payload_json = json.dumps({'profile': 'MINIMAL', 'arm_id': arm_id})
+        self._bootstrap_sent = arm_id  # no retry for the same authorization
+        self.bootstrap_pub.publish(msg)
+        self.get_logger().info('Bootstrap: one authorized MINIMAL request proposed; awaiting executor')
 
     def _energy_watchdog(self):
         if self._energy_published_s is None or time.monotonic() - self._energy_published_s >= 0.9:

@@ -62,6 +62,24 @@ class ModeTest(unittest.TestCase):
         for key in ("battery_current_a", "battery_soc_pct", "robot_total_power_w", "remaining_runtime_min"):
             self.assertIsNone(row["observed"][key])
 
+    def test_bootstrap_armed_idle_with_no_battery_data(self):
+        r = Replay()
+        p = {"active_profiles_count": "0", "active_profiles": "none",
+             "tracked_profiles": "none", "error_profiles": "none",
+             "minimal_bootstrap_state": "ARMED", "minimal_bootstrap_id": "a"*32}
+        row = r.send(0, profile=p, omit_groups=("battery", "jetson_power", "jetson_temperature", "controllers"))
+        self.assertMode(row, "INSUFFICIENT_INFORMATION")
+        self.assertEqual(row["observed"]["minimal_bootstrap"],
+                         {"state": "ARMED", "arm_id": "a"*32, "ready": True})
+        row = r.send(1, profile={**p, "tracked_profiles": "MINIMAL"})
+        self.assertFalse(row["observed"]["minimal_bootstrap"]["ready"])
+
+    def test_bootstrap_disarmed_or_unqualified_never_ready(self):
+        row = Replay().send(0)
+        self.assertFalse(row["observed"]["minimal_bootstrap"]["ready"])
+        row = Replay().send(0, profile={"minimal_bootstrap_state": "ARMED", "minimal_bootstrap_id": "bad"})
+        self.assertFalse(row["observed"]["minimal_bootstrap"]["ready"])
+
     def test_initial_unknown(self):
         self.assertMode(EnergyModePolicy().evaluate(0.), "INSUFFICIENT_INFORMATION")
 

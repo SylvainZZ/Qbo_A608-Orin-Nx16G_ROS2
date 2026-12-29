@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def modules():
-    names = ("rclpy", "rclpy.node", "rclpy.executors", "qbo_msgs", "qbo_msgs.msg",
+    names = ("rclpy", "rclpy.node", "rclpy.executors", "qbo_msgs", "qbo_msgs.msg", "qbo_msgs.srv", "std_msgs", "std_msgs.msg",
              "launch", "launch.actions", "launch.event_handlers", "launch.events",
              "launch_ros", "launch_ros.actions")
     return {name: ModuleType(name) for name in names}
@@ -37,9 +37,10 @@ class FakeMessage:
 class FakeNode:
     def __init__(self, name, parameter_overrides=None):
         self.name = name
-        self.parameters = {"energy_behavior_only": True}
+        self.parameters = {"energy_behavior_only": True, "energy_bootstrap_only": True}
         self.subs, self.pubs, self.timers = {}, {}, []
         self.logger = SimpleNamespace(info=lambda *a: None)
+        self.calls, self.clients = [], []
 
     def declare_parameter(self, name, value):
         self.parameters.setdefault(name, value)
@@ -59,6 +60,19 @@ class FakeNode:
         self.timers.append((period, cb))
         return cb
 
+    def get_subscriptions_info_by_topic(self, topic):
+        return [SimpleNamespace(node_name="qbo_social_action_executor", node_namespace="/")]
+
+    def get_node_names_and_namespaces(self):
+        return [("qbo_bringup_manager", "/")]
+
+    def create_client(self, typ, topic):
+        self.clients.append(topic)
+        def call(req):
+            self.calls.append(req)
+            return SimpleNamespace(done=lambda: True, result=lambda: SimpleNamespace(success=True, profile_state=2, message="running"))
+        return SimpleNamespace(service_is_ready=lambda: True, call_async=call)
+
     def get_logger(self):
         return self.logger
 
@@ -68,7 +82,7 @@ class FakeNode:
 
 
 class RuntimeContractTest(unittest.TestCase):
-    def test_launch_only_four_safe_nodes_and_shutdown_handlers(self):
+    def test_launch_only_five_restricted_nodes_and_shutdown_handlers(self):
         fake = modules()
         fake["launch"].LaunchDescription = list
         factory = lambda *args, **kwargs: SimpleNamespace(args=args, **kwargs)
@@ -86,16 +100,17 @@ class RuntimeContractTest(unittest.TestCase):
             self.assertEqual(len(gate.on_exit(SimpleNamespace(returncode=1), None)), 1)
             description = gate.on_exit(SimpleNamespace(returncode=0), None)
         nodes = [entry for entry in description if hasattr(entry, "executable")]
-        self.assertEqual(len(nodes), 4)
+        self.assertEqual(len(nodes), 5)
         self.assertEqual({n.executable for n in nodes},
-                         {"event_adapter", "world_model", "system_mode_manager", "behavior_engine"})
+                         {"event_adapter", "world_model", "system_mode_manager", "behavior_engine", "action_executor"})
         options = {n.executable: n.parameters[0] for n in nodes}
         self.assertIs(options["event_adapter"]["energy_observation_only"], True)
         self.assertIs(options["world_model"]["energy_history_enabled"], True)
         self.assertEqual(options["world_model"]["energy_history_session_kind"], "daily")
         self.assertIs(options["system_mode_manager"]["energy_decision_only"], True)
         self.assertIs(options["behavior_engine"]["energy_behavior_only"], True)
-        self.assertEqual(len(description) - len(nodes), 4)
+        self.assertIs(options["action_executor"]["energy_bootstrap_only"], True)
+        self.assertEqual(len(description) - len(nodes), 5)
 
     def test_real_behavior_engine_energy_wiring_and_proposal(self):
         import json
@@ -110,7 +125,7 @@ class RuntimeContractTest(unittest.TestCase):
             engine = mod.SocialBehaviorEngine()
             self.assertEqual(set(engine.subs), {"/qbo_social/energy_decision"})
             self.assertEqual(set(engine.pubs), {"/qbo_social/energy_behavior",
-                            "/qbo_social/energy_proposal", "/qbo_social/decision_trace"})
+                            "/qbo_social/energy_proposal", "/qbo_social/decision_trace", "/qbo_social/bootstrap_intent"})
             self.assertEqual(len(engine.timers), 1)
             event = FakeMessage()
             event.source, event.event_type = "system_mode_manager", "ENERGY_DECISION_UPDATED"
@@ -126,6 +141,63 @@ class RuntimeContractTest(unittest.TestCase):
             self.assertTrue(all(not trace.speech_allowed for trace in engine.pubs["/qbo_social/decision_trace"]))
             self.assertTrue(all(not json.loads(msg.payload_json)["action_executed"]
                                 for msg in engine.pubs["/qbo_social/energy_behavior"]))
+
+    def test_one_live_behavior_bootstrap_proposal_per_authorization(self):
+        import json
+        from test_energy_policy import Replay
+        fake = modules()
+        fake["rclpy.node"].Node = FakeNode
+        fake["rclpy.executors"].ExternalShutdownException = RuntimeError
+        for name in ("SocialEvent", "WorldState", "BehaviorIntent", "DecisionTrace"):
+            setattr(fake["qbo_msgs.msg"], name, FakeMessage)
+        with patch.dict(sys.modules, fake):
+            mod = load("test_behavior_bootstrap", ROOT / "qbo_social/behavior_engine.py")
+            engine = mod.SocialBehaviorEngine()
+            decision = Replay().send(0, profile={
+                "active_profiles_count": "0", "active_profiles": "none",
+                "tracked_profiles": "none", "error_profiles": "none",
+                "minimal_bootstrap_state": "ARMED", "minimal_bootstrap_id": "a"*32})
+            event = FakeMessage()
+            event.source, event.event_type = "system_mode_manager", "ENERGY_DECISION_UPDATED"
+            event.stamp = SimpleNamespace(sec=100, nanosec=0)
+            event.payload_json = json.dumps(decision)
+            with patch.object(mod.time, "monotonic", return_value=0.):
+                engine._on_energy_decision(event)
+                engine._publish_energy_behavior()
+                engine._publish_energy_behavior()
+            messages = engine.pubs["/qbo_social/bootstrap_intent"]
+            self.assertEqual(len(messages), 1)
+            self.assertEqual(json.loads(messages[0].payload_json), {"profile": "MINIMAL", "arm_id": "a"*32})
+
+    def test_real_executor_has_one_client_and_no_generic_actions(self):
+        import json
+        fake = modules()
+        fake["rclpy.node"].Node = FakeNode
+        fake["rclpy.executors"].ExternalShutdownException = RuntimeError
+        fake["qbo_msgs.msg"].BehaviorIntent = fake["qbo_msgs.msg"].SocialEvent = FakeMessage
+        fake["qbo_msgs.srv"].ManageProfile = SimpleNamespace(Request=SimpleNamespace)
+        fake["std_msgs.msg"].Header = SimpleNamespace
+        with patch.dict(sys.modules, fake):
+            mod = load("test_executor_bootstrap", ROOT / "qbo_social/action_executor.py")
+            ex = mod.SocialActionExecutor()
+            self.assertEqual(ex.clients, ["/qbo_bringup/manage_profile"])
+            self.assertEqual(set(ex.subs), {"/qbo_social/bootstrap_intent"})
+            self.assertEqual(set(ex.pubs), {"/qbo_social/bootstrap_result"})
+            intent = FakeMessage()
+            intent.intent_type = "BOOTSTRAP_MINIMAL"
+            intent.stamp = SimpleNamespace(sec=100, nanosec=0)
+            intent.payload_json = json.dumps({"profile": "NAVIGATION", "arm_id": "a"*32})
+            ex._on_bootstrap(intent)
+            self.assertEqual(ex.calls, [])
+            intent.payload_json = json.dumps({"profile": "MINIMAL", "arm_id": "a"*32})
+            ex._on_bootstrap(intent)
+            ex._poll_bootstrap()
+            ex._on_bootstrap(intent)
+            self.assertEqual(len(ex.calls), 1)
+            self.assertEqual(ex.calls[0].action, "BOOTSTRAP_MINIMAL:" + "a"*32)
+            results = [json.loads(e.payload_json) for e in ex.pubs["/qbo_social/bootstrap_result"]]
+            self.assertEqual([r["result"] for r in results], ["REQUESTED", "LAUNCH_CONFIRMED"])
+            self.assertIsNone(results[-1]["hardware_ready"])
 
 
 if __name__ == "__main__":

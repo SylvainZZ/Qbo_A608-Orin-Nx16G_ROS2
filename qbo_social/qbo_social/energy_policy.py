@@ -4,6 +4,7 @@ No ROS, actions, profile commands, hardware thresholds or history replay.
 """
 from copy import deepcopy
 import math
+import re
 
 from qbo_social.energy_observations import (
     GROUPS, STREAM_TIMEOUT_S, valid_observation_snapshot,
@@ -91,6 +92,7 @@ class EnergyModePolicy:
             "active_profiles": None, "battery_current_a": None,
             "battery_soc_pct": None, "robot_total_power_w": None,
             "remaining_runtime_min": None,
+            "minimal_bootstrap": {"state": "UNKNOWN", "arm_id": None, "ready": False},
         }
         missing, conflicts, critical, warning = [], [], [], []
         if self.snapshot is None:
@@ -188,6 +190,17 @@ class EnergyModePolicy:
         count = field(profiles, "active_profiles_count")
         errors = field(profiles, "error_profiles")
         result["active_profiles"] = active
+        state = field(profiles, "minimal_bootstrap_state")
+        arm_id = field(profiles, "minimal_bootstrap_id")
+        if state in ("DISARMED", "ARMED", "CONSUMED", "CANCELED", "EXPIRED"):
+            idle = (profiles["diagnostic_level"] == 0 and active == [] and count == 0
+                    and errors == [] and field(profiles, "tracked_profiles") == []
+                    and "MINIMAL" in (field(profiles, "available_profiles") or [])
+                    and "NAVIGATION" in (field(profiles, "disabled_profiles") or [])
+                    and "MINIMAL" not in (field(profiles, "disabled_profiles") or []))
+            token = arm_id if isinstance(arm_id, str) and re.fullmatch(r"[a-f0-9]{32}", arm_id) else None
+            result["minimal_bootstrap"] = {"state": state, "arm_id": token,
+                                           "ready": bool(state == "ARMED" and token and idle)}
         if active is None or count is None or errors is None:
             missing.append("PROFILE_CONTEXT_UNAVAILABLE")
         elif count != len(active):

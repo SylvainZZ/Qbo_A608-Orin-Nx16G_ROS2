@@ -12,6 +12,8 @@ des launch files modulaires. Expose un service ROS 2 pour :
 Architecture :
   Service: /qbo_bringup/manage_profile
   Request: { profile_name, action: START|STOP|RESTART|STATUS }
+  Restricted one-shot bootstrap: ARM_MINIMAL_BOOTSTRAP, DISARM_MINIMAL_BOOTSTRAP,
+  BOOTSTRAP_MINIMAL:<authorization_id> (MINIMAL only, IDLE only).
   Response: { success, message, active_nodes[], profile_state }
 
   Topic: /diagnostics (diagnostic_msgs/DiagnosticArray)
@@ -36,6 +38,7 @@ import rclpy
 from rclpy.node import Node
 from rclpy.executors import ExternalShutdownException
 from .manager_lock import ManagerLockError, manager_lock
+from .bootstrap_gate import BootstrapGate
 from .profile_process import (
     ProfileProcess, STATE_STOPPED, STATE_STARTING, STATE_RUNNING,
     STATE_STOPPING, STATE_ERROR,
@@ -135,6 +138,7 @@ class QboBringupManager(Node):
         # Tracked profiles include ERROR entries until cleanup succeeds.
         self.active_profiles: Dict[str, ProfileProcess] = {}
         self._failed_dependency_stops = set()
+        self.bootstrap_gate = BootstrapGate()
 
         # ===== Résolution des chemins des launch files =====
         try:
@@ -206,6 +210,36 @@ class QboBringupManager(Node):
             response.profile_state = STATE_ERROR
             self.get_logger().warn(response.message)
             return response
+
+        # A manual mutation always revokes an outstanding autonomous start.
+        # The single-threaded manager serializes this with bootstrap admission.
+        if action in ("START", "STOP", "RESTART"):
+            self.bootstrap_gate.cancel()
+
+        if action in ("ARM_MINIMAL_BOOTSTRAP", "DISARM_MINIMAL_BOOTSTRAP") or action.startswith("BOOTSTRAP_MINIMAL:"):
+            if profile != "MINIMAL" or request.target_nodes:
+                return self._refuse_operation(profile, response, "Bootstrap is restricted to the entire MINIMAL profile")
+            if action == "ARM_MINIMAL_BOOTSTRAP":
+                if not self.bootstrap_gate.arm(not self.active_profiles):
+                    return self._refuse_operation(profile, response, "Bootstrap requires IDLE and no existing authorization")
+                response.success = True
+                response.message = "MINIMAL bootstrap authorized once for 120 s; no launch requested yet"
+                response.profile_state = STATE_STOPPED
+                response.active_nodes = []
+                return response
+            if action == "DISARM_MINIMAL_BOOTSTRAP":
+                self.bootstrap_gate.cancel()
+                response.success = True
+                response.message = "MINIMAL bootstrap disarmed"
+                response.profile_state = (self.active_profiles[profile].get_state()
+                                          if profile in self.active_profiles else STATE_STOPPED)
+                response.active_nodes = list(self.active_profiles.keys())
+                return response
+            arm_id = action.partition(":")[2].lower()
+            if not self.bootstrap_gate.consume(arm_id, not self.active_profiles):
+                return self._refuse_operation(profile, response, "Bootstrap not authorized, expired, consumed or manager not IDLE")
+            self.get_logger().info("MINIMAL bootstrap authorization consumed; one start attempt")
+            return self._handle_start(profile, response)
 
         # Refuser une demande de démarrage avant tout Popen ou arrêt.
         if profile in DISABLED_PROFILES and action in ("START", "RESTART"):
@@ -507,6 +541,10 @@ class QboBringupManager(Node):
         manager_status.values.append(KeyValue(key="error_profiles", value=", ".join(errors) or "none"))
         manager_status.values.append(KeyValue(key="available_profiles", value=", ".join(AVAILABLE_PROFILES)))
         manager_status.values.append(KeyValue(key="disabled_profiles", value=", ".join(DISABLED_PROFILES)))
+
+        bootstrap_state, bootstrap_id = self.bootstrap_gate.snapshot()
+        manager_status.values.append(KeyValue(key="minimal_bootstrap_state", value=bootstrap_state))
+        manager_status.values.append(KeyValue(key="minimal_bootstrap_id", value=bootstrap_id))
 
         msg.status.append(manager_status)
 

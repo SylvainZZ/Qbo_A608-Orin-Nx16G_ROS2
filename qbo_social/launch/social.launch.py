@@ -1,7 +1,7 @@
-"""Production entry point: energy SBE, no legacy automatic actions.
+"""Production entry point: energy SBE plus authorized MINIMAL bootstrap.
 
 Qbo Bringup Manager and interface remain independent. This launch does not
-start, stop or restart any profile or hardware controller.
+start any profile without a one-shot authorization from Bringup.
 """
 from launch import LaunchDescription
 from launch.actions import EmitEvent, ExecuteProcess, RegisterEventHandler
@@ -18,6 +18,7 @@ NODES = (
                                               "energy_history_session_kind": "daily"}),
     ("system_mode_manager", "qbo_system_mode_manager", {"energy_decision_only": True}),
     ("behavior_engine", "qbo_social_behavior_engine", {"energy_behavior_only": True}),
+    ("action_executor", "qbo_social_action_executor", {"energy_bootstrap_only": True}),
 )
 
 

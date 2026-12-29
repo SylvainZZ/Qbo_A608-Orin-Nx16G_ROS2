@@ -97,6 +97,8 @@ GROUPS = {
         "error_profiles": Field("error_profiles", "profiles"),
         "available_profiles": Field("available_profiles", "profiles"),
         "disabled_profiles": Field("disabled_profiles", "profiles"),
+        "minimal_bootstrap_state": Field("minimal_bootstrap_state"),
+        "minimal_bootstrap_id": Field("minimal_bootstrap_id"),
     }),
     "controllers": Group("System", "Arduqbo Status", 3.0, {
         "_Controller " + name: boolean(name.lower() + "_enabled")

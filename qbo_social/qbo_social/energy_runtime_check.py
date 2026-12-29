@@ -1,4 +1,4 @@
-"""Read-only qualification of the installed daily SBE, not a second SBE."""
+"""Qualification of the installed daily SBE; read-only unless --arm-minimal is explicitly used."""
 import argparse
 from collections import Counter
 from datetime import datetime, timezone
@@ -8,7 +8,7 @@ import time
 from qbo_social.energy_history import DEFAULT_DB, session_summary
 
 NODES = {"qbo_social_event_adapter", "qbo_social_world_model",
-         "qbo_system_mode_manager", "qbo_social_behavior_engine"}
+         "qbo_system_mode_manager", "qbo_social_behavior_engine", "qbo_social_action_executor"}
 EXECUTOR = "qbo_social_action_executor"
 INTENTS = ("/qbo_social/intent_raw", "/qbo_social/intent")
 PUBLISHERS = {
@@ -17,6 +17,8 @@ PUBLISHERS = {
     "/qbo_social/energy_behavior": "qbo_social_behavior_engine",
     "/qbo_social/energy_proposal": "qbo_social_behavior_engine",
     "/qbo_social/decision_trace": "qbo_social_behavior_engine",
+    "/qbo_social/bootstrap_intent": "qbo_social_behavior_engine",
+    "/qbo_social/bootstrap_result": "qbo_social_action_executor",
 }
 
 
@@ -26,12 +28,17 @@ def main():
     parser.add_argument("--seconds", type=int, default=60)
     parser.add_argument("--expect-minimal", action="store_true", help="Qualify nominal battery/MINIMAL")
     parser.add_argument("--db", default=DEFAULT_DB)
+    parser.add_argument("--arm-minimal", action="store_true",
+                        help="Explicit operator authorization of one MINIMAL bootstrap (not a passive check)")
     args = parser.parse_args()
     if not 30 <= args.seconds <= 900:
         parser.error("--seconds must be 30..900")
+    if args.arm_minimal and (args.preflight or not args.expect_minimal):
+        parser.error("--arm-minimal requires --expect-minimal and cannot be used with --preflight")
     import rclpy
     from rclpy.executors import SingleThreadedExecutor
     from qbo_msgs.msg import SocialEvent, BehaviorIntent, DecisionTrace
+    from qbo_msgs.srv import ManageProfile
     rclpy.init(args=[])
     node = rclpy.create_node("qbo_energy_runtime_check")
     executor = SingleThreadedExecutor()
@@ -40,6 +47,7 @@ def main():
     data = {"state": [], "decision": [], "behavior": []}
     proposals = []
     trace_count = 0
+    boot_intents, boot_results = [], []
 
     def check(label, condition):
         print(f"{label}: {'PASS' if condition else 'FAIL'}", flush=True)
@@ -56,14 +64,21 @@ def main():
         return [p.node_name for p in node.get_publishers_info_by_topic(topic)]
 
     def no_executable():
-        return EXECUTOR not in node.get_node_names() and all(node.count_publishers(t) == 0 for t in INTENTS)
+        return all(node.count_publishers(t) == 0 for t in INTENTS)
 
     def expected_graph():
-        counts = Counter(node.get_node_names())
-        return (all(counts[name] == 1 for name in NODES) and no_executable()
-                and all(publishers(topic) == [name] for topic, name in PUBLISHERS.items())
-                and sum(info.node_name == "qbo_social_event_adapter"
-                        for info in node.get_subscriptions_info_by_topic("/diagnostics")) == 1)
+        try:
+            counts = Counter(node.get_node_names())
+            return (all(counts[name] == 1 for name in NODES) and no_executable()
+                    and all(publishers(topic) == [name] for topic, name in PUBLISHERS.items())
+                    and {topic for topic, _ in node.get_subscriber_names_and_types_by_node(EXECUTOR, "/")}
+                        - {"/parameter_events", "/rosout"} == {"/qbo_social/bootstrap_intent"}
+                    and {topic for topic, _ in node.get_client_names_and_types_by_node(EXECUTOR, "/")}
+                        == {"/qbo_bringup/manage_profile"}
+                    and sum(info.node_name == "qbo_social_event_adapter"
+                            for info in node.get_subscriptions_info_by_topic("/diagnostics")) == 1)
+        except Exception:
+            return False
 
     def callback(kind, source, event_type):
         def receive(msg):
@@ -89,13 +104,34 @@ def main():
         except (ValueError, TypeError, AttributeError):
             failures.append("Malformed proposal")
 
+    def on_bootstrap_intent(msg):
+        try:
+            row = json.loads(msg.payload_json)
+            if msg.intent_type != "BOOTSTRAP_MINIMAL" or row.get("profile") != "MINIMAL":
+                failures.append("Unexpected bootstrap intent")
+            boot_intents.append(row)
+        except (ValueError, TypeError, AttributeError):
+            failures.append("Malformed bootstrap intent")
+
+    def on_bootstrap_result(msg):
+        if msg.source != "action_executor" or msg.event_type != "MINIMAL_BOOTSTRAP_RESULT":
+            return
+        try:
+            row = json.loads(msg.payload_json)
+            if row.get("profile") != "MINIMAL":
+                failures.append("Unexpected bootstrap result")
+            boot_results.append(row)
+            print("MINIMAL bootstrap result:", row.get("result"), row.get("message"), flush=True)
+        except (ValueError, TypeError, AttributeError):
+            failures.append("Malformed bootstrap result")
+
     def on_trace(msg):
         nonlocal trace_count
         trace_count += 1
         if msg.speech_allowed or not msg.reason.startswith("OBSERVATION_ONLY:"):
             failures.append("Unexpected executable or legacy trace")
 
-    print("===== QBO SBE - INSTALLED RUNTIME CHECK (PASSIVE) =====")
+    print("===== QBO SBE - INSTALLED RUNTIME CHECK (" + ("AUTHORIZED BOOTSTRAP" if args.arm_minimal else "PASSIVE") + ") =====")
     print("UTC:", datetime.now(timezone.utc).isoformat(), flush=True)
     try:
         if args.preflight:
@@ -113,22 +149,65 @@ def main():
                                          callback("behavior", "behavior_engine", "ENERGY_BEHAVIOR_UPDATED"), 10),
                 node.create_subscription(BehaviorIntent, "/qbo_social/energy_proposal", on_proposal, 10),
                 node.create_subscription(DecisionTrace, "/qbo_social/decision_trace", on_trace, 10),
+                node.create_subscription(BehaviorIntent, "/qbo_social/bootstrap_intent", on_bootstrap_intent, 10),
+                node.create_subscription(SocialEvent, "/qbo_social/bootstrap_result", on_bootstrap_result, 10),
             ]
-            deadline = time.monotonic() + 20
+            deadline = time.monotonic() + 60
             while time.monotonic() < deadline and not failures:
                 spin(0.5)
                 ready = expected_graph() and all(data[k] for k in data)
-                if ready and (not args.expect_minimal or
+                if ready and (args.arm_minimal or not args.expect_minimal or
                               (data["decision"][-1][1].get("mode") == "NORMAL"
                                and data["behavior"][-1][1].get("mode") == "NORMAL")):
                     break
-            if not check("Four installed SBE nodes / expected topic endpoints", expected_graph()):
+            if not check("Five installed SBE nodes / restricted executor endpoints", expected_graph()):
                 return 1
             if not check("Live World Model, manager and behavior", all(data[k] for k in data)):
                 return 1
+            if args.arm_minimal:
+                # The operator explicitly arms, never calls START here. The
+                # native Bringup gate independently verifies IDLE and expiry.
+                client = node.create_client(ManageProfile, "/qbo_bringup/manage_profile")
+                if not check("Unique Bringup Manager ready", client.wait_for_service(timeout_sec=5.0)
+                             and node.get_node_names().count("qbo_bringup_manager") == 1):
+                    return 1
+                request = ManageProfile.Request()
+                request.profile_name = "MINIMAL"
+                request.action = "ARM_MINIMAL_BOOTSTRAP"
+                request.target_nodes = []
+                print("Explicit single-use authorization; no direct START issued by checker.", flush=True)
+                future = client.call_async(request)
+                deadline = time.monotonic() + 5.0
+                while not future.done() and time.monotonic() < deadline:
+                    spin(0.1)
+                if not check("Authorization response received (never retry)", future.done()):
+                    return 1
+                response = future.result()
+                print("Arm response:", response.message, flush=True)
+                if not check("Bringup accepted the one-shot authorization", response.success):
+                    return 1
+                print("Waiting up to 145 s for one launch and nominal stabilization (authorization expires after 120 s).", flush=True)
+                deadline = time.monotonic() + 145.0
+                while time.monotonic() < deadline and not failures:
+                    spin(0.5)
+                    if boot_results and boot_results[-1].get("result") in ("REFUSED", "REFUSED_OR_FAILED", "INDETERMINATE"):
+                        failures.append("Bootstrap refused/failed/indeterminate; no retry")
+                        break
+                    if (any(r.get("result") == "LAUNCH_CONFIRMED" for r in boot_results)
+                            and all(data[k] and data[k][-1][1].get("mode") == "NORMAL"
+                                    for k in ("decision", "behavior"))):
+                        break
+                if not check("Exactly one autonomous MINIMAL request", len(boot_intents) == 1):
+                    return 1
+                if not check("Bringup launch confirmation received", sum(
+                        r.get("result") == "LAUNCH_CONFIRMED" for r in boot_results) == 1):
+                    return 1
             if args.expect_minimal and not check("Nominal decision and behavior before window",
                                                 all(data[k][-1][1].get("mode") == "NORMAL"
                                                     for k in ("decision", "behavior"))):
+                for kind in ("decision", "behavior"):
+                    if data[kind]:
+                        print("Latest", kind + ":", json.dumps(data[kind][-1][1], ensure_ascii=False))
                 return 1
             for rows in data.values():
                 rows.clear()
@@ -154,7 +233,7 @@ def main():
             print("Behavior modes:", dict(Counter(r.get("mode") for r in behaviors)))
             print("Proposals:", [kind for kind, _ in proposals], "traces observed:", trace_count)
             check("Live heartbeats across window", all(len(rows) >= args.seconds for rows in data.values()))
-            check("No executable intents / action executor", no_executable())
+            check("No generic executable intents", no_executable())
             check("Decision contract remains passive", bool(decisions) and all(
                 r.get("observation_only") is True and r.get("intent_published") is False
                 and r.get("action_executed") is False for r in decisions))
@@ -171,6 +250,10 @@ def main():
                     r.get("observed", {}).get("source") == "BATTERY"
                     and r.get("observed", {}).get("active_profiles") == ["MINIMAL"]
                     for r in decisions if r.get("mode") == "NORMAL"))
+            if args.arm_minimal:
+                check("No repeated autonomous request", len(boot_intents) == 1)
+            else:
+                check("No bootstrap request during nominal check", not boot_intents)
             check("Daily history running, no drops, same session", bool(histories) and
                   all(r.get("state") == "RUNNING" and r.get("dropped") == 0
                       and r.get("error") is None for r in histories)
@@ -199,5 +282,7 @@ def main():
         print("FAIL" if failures else "PASS")
         if failures:
             print("First cause:", failures[0])
-        print("Check finished; it never stops the installed service or commands a profile.")
+        print("Check finished; it never stops installed services or sends START/STOP/RESTART.")
+        if args.arm_minimal and failures:
+            print("An unconsumed authorization can remain until expiry; check STATUS and disarm if needed, do not retry automatically.")
     return 1 if failures else 0

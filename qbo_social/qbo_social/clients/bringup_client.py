@@ -9,7 +9,7 @@ from qbo_msgs.srv import ManageProfile
 class BringupClient:
     """Encapsule les appels au service de bringup manager."""
 
-    def __init__(self, node):
+    def __init__(self, node, *, wait=True):
         self.node = node
         self.logger = node.get_logger()
 
@@ -19,7 +19,18 @@ class BringupClient:
         )
 
         self.logger.info("Waiting for bringup manager service...")
-        self.service.wait_for_service(timeout_sec=5.0)
+        if wait:
+            self.service.wait_for_service(timeout_sec=5.0)
+
+    def request_minimal_bootstrap(self, arm_id):
+        """One restricted request; manager consumes the explicit authorization."""
+        if not self.service.service_is_ready():
+            return None
+        request = ManageProfile.Request()
+        request.profile_name = "MINIMAL"
+        request.action = "BOOTSTRAP_MINIMAL:" + arm_id
+        request.target_nodes = []
+        return self.service.call_async(request)
 
     def start_profile(self, profile_name: str, callback=None):
         """

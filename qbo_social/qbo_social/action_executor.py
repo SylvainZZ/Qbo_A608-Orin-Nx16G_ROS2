@@ -7,34 +7,14 @@ Reçoit les intents, route vers les handlers appropriés, et publie les résulta
 import rclpy
 from rclpy.node import Node
 import json
+import re
+import time
+from rclpy.executors import ExternalShutdownException
 import sys
 import os
 
 from qbo_msgs.msg import BehaviorIntent, SocialEvent
 from std_msgs.msg import Header
-
-# Import des clients
-sys.path.append(os.path.join(os.path.dirname(__file__), 'clients'))
-from follower_client import FollowerClient
-from bringup_client import BringupClient
-from display_client import DisplayClient
-from tts_client import TTSClient
-from aiml_client import AimlClient, QueryAIMLAction
-
-# Import des actions
-sys.path.append(os.path.join(os.path.dirname(__file__), 'actions'))
-from tracking_actions import (
-    TrackFaceHeadOnlyAction, TrackFaceFullAction,
-    StopFaceTrackingAction, StartPersonSearchAction, StopPersonSearchAction
-)
-from display_actions import (
-    SetNoseColorAction, ShowSmileAction,
-    DisplayTextAction, ClearDisplayAction
-)
-from speech_actions import SayShortPhraseAction, SpeakTextAction, StopSpeakingAction
-from social_actions import GreetPersonAction, ExpressRecognitionAction, ExpressEmotionAction
-from profile_actions import StartProfileAction, StopProfileAction
-
 
 class SocialActionExecutor(Node):
     """
@@ -47,8 +27,29 @@ class SocialActionExecutor(Node):
     - Publier ACTION_DONE ou ACTION_FAILED
     """
 
-    def __init__(self):
-        super().__init__('qbo_social_action_executor')
+    def __init__(self, *, parameter_overrides=None):
+        super().__init__('qbo_social_action_executor', parameter_overrides=parameter_overrides)
+        self.declare_parameter('energy_bootstrap_only', False)
+        if self.get_parameter('energy_bootstrap_only').value:
+            from qbo_social.clients.bringup_client import BringupClient
+            self.bringup_client = BringupClient(self, wait=False)
+            self.bootstrap_pub = self.create_publisher(SocialEvent, '/qbo_social/bootstrap_result', 10)
+            self.bootstrap_sub = self.create_subscription(BehaviorIntent, '/qbo_social/bootstrap_intent',
+                                                          self._on_bootstrap, 10)
+            self.bootstrap_timer = self.create_timer(0.25, self._poll_bootstrap)
+            self._bootstrap_pending = None
+            self._bootstrap_attempted = None
+            self.get_logger().info('Action Executor: restricted MINIMAL bootstrap only')
+            return
+
+        # Import des clients
+        sys.path.append(os.path.join(os.path.dirname(__file__), 'clients'))
+        from follower_client import FollowerClient
+        from bringup_client import BringupClient
+        from display_client import DisplayClient
+        from tts_client import TTSClient
+        from aiml_client import AimlClient
+
 
         # =============================
         # 1. INITIALISER LES CLIENTS
@@ -90,11 +91,94 @@ class SocialActionExecutor(Node):
     # =============================
     # ENREGISTREMENT DES HANDLERS
     # =============================
+    def _on_bootstrap(self, intent):
+        if intent.intent_type != 'BOOTSTRAP_MINIMAL' or self._bootstrap_pending is not None:
+            return
+        try:
+            row = json.loads(intent.payload_json)
+            arm_id = row.get('arm_id')
+            stamp = intent.stamp.sec * 1_000_000_000 + intent.stamp.nanosec
+            age = (self.get_clock().now().nanoseconds - stamp) / 1e9
+            if (not isinstance(row, dict) or set(row) != {'profile', 'arm_id'}
+                    or row['profile'] != 'MINIMAL' or not isinstance(arm_id, str)
+                    or not re.fullmatch(r'[a-f0-9]{32}', arm_id) or self._bootstrap_attempted == arm_id
+                    or stamp <= 0 or not -2.0 <= age < 3.0):
+                return
+        except (ValueError, TypeError, AttributeError, OverflowError):
+            return
+        self._bootstrap_attempted = arm_id
+        try:
+            nodes = self.get_node_names_and_namespaces()
+            managers = [(name, namespace) for name, namespace in nodes if name == 'qbo_bringup_manager']
+            if managers != [('qbo_bringup_manager', '/')]:
+                self._bootstrap_result(arm_id, 'REFUSED', 'Unique Bringup Manager not confirmed')
+                return
+            future = self.bringup_client.request_minimal_bootstrap(arm_id)
+            if future is None:
+                self._bootstrap_result(arm_id, 'REFUSED', 'ManageProfile service unavailable')
+                return
+            self._bootstrap_pending = (arm_id, future, time.monotonic() + 20.0)
+            self._bootstrap_result(arm_id, 'REQUESTED', 'Request sent; waiting for manager response')
+        except Exception as exc:
+            self._bootstrap_result(arm_id, 'INDETERMINATE', type(exc).__name__)
+
+    def _poll_bootstrap(self):
+        if self._bootstrap_pending is None:
+            return
+        arm_id, future, deadline = self._bootstrap_pending
+        if not future.done() and time.monotonic() < deadline:
+            return
+        self._bootstrap_pending = None
+        if not future.done():
+            try:
+                self.bringup_client.service.remove_pending_request(future)
+            except Exception:
+                pass
+            self._bootstrap_result(arm_id, 'INDETERMINATE', 'Response timeout; no retry, check STATUS')
+            return
+        try:
+            response = future.result()
+            if response.success and response.profile_state == 2:
+                self._bootstrap_result(arm_id, 'LAUNCH_CONFIRMED', response.message)
+            else:
+                self._bootstrap_result(arm_id, 'REFUSED_OR_FAILED', response.message)
+        except Exception as exc:
+            self._bootstrap_result(arm_id, 'INDETERMINATE', type(exc).__name__)
+
+    def _bootstrap_result(self, arm_id, status, message):
+        event = SocialEvent()
+        stamp = self.get_clock().now().to_msg()
+        event.header.stamp = event.stamp = stamp
+        event.header.frame_id = 'qbo_social'
+        event.source = 'action_executor'
+        event.event_type = 'MINIMAL_BOOTSTRAP_RESULT'
+        event.payload_json = json.dumps({
+            'profile': 'MINIMAL', 'arm_id': arm_id, 'result': status, 'message': message,
+            'launch_confirmed': status == 'LAUNCH_CONFIRMED', 'hardware_ready': None,
+        })
+        self.bootstrap_pub.publish(event)
+        self.get_logger().info(f'Bootstrap MINIMAL: {status}: {message}')
+
     def _register_handlers(self):
         """
         Enregistre tous les handlers d'actions.
         Format : { "INTENT_TYPE": HandlerInstance }
         """
+
+        from aiml_client import QueryAIMLAction
+        # Import des actions
+        sys.path.append(os.path.join(os.path.dirname(__file__), 'actions'))
+        from tracking_actions import (
+            TrackFaceHeadOnlyAction, TrackFaceFullAction,
+            StopFaceTrackingAction, StartPersonSearchAction, StopPersonSearchAction
+        )
+        from display_actions import (
+            SetNoseColorAction, ShowSmileAction,
+            DisplayTextAction, ClearDisplayAction
+        )
+        from speech_actions import SayShortPhraseAction, SpeakTextAction, StopSpeakingAction
+        from social_actions import GreetPersonAction, ExpressRecognitionAction, ExpressEmotionAction
+        from profile_actions import StartProfileAction, StopProfileAction
 
         # Tracking actions
         tracking_handlers = [
@@ -240,10 +324,12 @@ def main(args=None):
     node = SocialActionExecutor()
     try:
         rclpy.spin(node)
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, ExternalShutdownException):
         pass
     finally:
         node.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
 
 
 if __name__ == '__main__':

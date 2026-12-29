@@ -30,6 +30,7 @@ from .command_marker import CommandMarker
 from .network import LanConfig, SESSION_SECONDS
 from .maintenance import MaintenanceAuthorization, read_key_digest
 from .profile_status import ProfileStatusBridge, SERVICE_NAME
+from .sbe_interlock import sbe_interlock
 from .web_server import DashboardWeb
 
 
@@ -128,13 +129,10 @@ class QboDashboardNode(Node):
             nodes = self.get_node_names_and_namespaces()
             if sum(name == 'qbo_bringup_manager' for name, _ in nodes) != 1:
                 return 'Un unique Bringup Manager doit être découvert.'
-            if any(name.startswith('qbo_social_') or name == 'qbo_system_mode_manager'
-                   or ns.startswith('/qbo_social') for name, ns in nodes):
-                return 'SBE détecté ; arrêter le SBE avant pilotage.'
-            for topic in ('world_state', 'events', 'intent', 'intent_raw', 'decision_trace'):
-                if self.get_publishers_info_by_topic('/qbo_social/' + topic):
-                    return 'Publication SBE détectée ; pilotage interdit.'
-            return None
+            return sbe_interlock(nodes, self.get_publishers_info_by_topic,
+                                 self.get_publisher_names_and_types_by_node,
+                                 self.get_subscriber_names_and_types_by_node,
+                                 self.get_client_names_and_types_by_node)
         except Exception:
             return 'Graphe ROS ou diagnostics non vérifiables.'
 

@@ -11,6 +11,7 @@ from qbo_bringup.qbo_bringup_manager import (
 )
 
 from qbo_bringup.manager_lock import ManagerLockError
+from qbo_bringup.bootstrap_gate import BootstrapGate
 
 
 class ManagerHarness:
@@ -29,6 +30,7 @@ class ManagerHarness:
     def __init__(self):
         self.active_profiles = {}
         self._failed_dependency_stops = set()
+        self.bootstrap_gate = BootstrapGate()
         self.get_logger = Mock(return_value=Mock())
 
 
@@ -41,6 +43,49 @@ class ManagerPolicyTests(unittest.TestCase):
         for filename in ('profile_minimal.launch.py', 'profile_vision.launch.py'):
             (Path(temp.name) / filename).touch()
         self.response = ManageProfile.Response
+
+    def test_bootstrap_exactly_once_and_no_retry_on_failure(self):
+        arm = self.request('MINIMAL', 'ARM_MINIMAL_BOOTSTRAP')
+        self.assertTrue(arm.success)
+        token = self.manager.bootstrap_gate.snapshot()[1]
+        with patch('qbo_bringup.qbo_bringup_manager.ProfileProcess') as factory:
+            factory.return_value.start.return_value = False
+            first = self.request('MINIMAL', 'BOOTSTRAP_MINIMAL:' + token)
+            self.assertFalse(first.success)
+            self.assertFalse(self.request('MINIMAL', 'BOOTSTRAP_MINIMAL:' + token).success)
+            factory.assert_called_once()
+
+    def test_bootstrap_rejected_without_arm_or_manual_stop_first(self):
+        with patch('qbo_bringup.qbo_bringup_manager.ProfileProcess') as factory:
+            self.assertFalse(self.request('MINIMAL', 'BOOTSTRAP_MINIMAL:' + 'a'*32).success)
+            self.assertTrue(self.request('MINIMAL', 'ARM_MINIMAL_BOOTSTRAP').success)
+            token = self.manager.bootstrap_gate.snapshot()[1]
+            self.request('MINIMAL', 'STOP')
+            self.assertFalse(self.request('MINIMAL', 'BOOTSTRAP_MINIMAL:' + token).success)
+            factory.assert_not_called()
+
+    def test_bootstrap_never_other_profile_and_manual_start_revokes(self):
+        self.assertFalse(self.request('VISION', 'ARM_MINIMAL_BOOTSTRAP').success)
+        self.assertTrue(self.request('MINIMAL', 'ARM_MINIMAL_BOOTSTRAP').success)
+        token = self.manager.bootstrap_gate.snapshot()[1]
+        self.assertFalse(self.request('VISION', 'BOOTSTRAP_MINIMAL:' + token).success)
+        with patch('qbo_bringup.qbo_bringup_manager.ProfileProcess') as factory:
+            factory.return_value.start.return_value = True
+            self.assertTrue(self.request('MINIMAL', 'START').success)
+            self.assertFalse(self.request('MINIMAL', 'BOOTSTRAP_MINIMAL:' + token).success)
+            factory.assert_called_once()
+
+    def test_bootstrap_success_and_manual_stop_no_restart(self):
+        self.assertTrue(self.request('MINIMAL', 'ARM_MINIMAL_BOOTSTRAP').success)
+        token = self.manager.bootstrap_gate.snapshot()[1]
+        with patch('qbo_bringup.qbo_bringup_manager.ProfileProcess') as factory:
+            proc = factory.return_value
+            proc.start.return_value = proc.stop.return_value = True
+            proc.get_state.return_value = STATE_RUNNING
+            self.assertTrue(self.request('MINIMAL', 'BOOTSTRAP_MINIMAL:' + token).success)
+            self.assertTrue(self.request('MINIMAL', 'STOP').success)
+            self.assertFalse(self.request('MINIMAL', 'BOOTSTRAP_MINIMAL:' + token).success)
+            factory.assert_called_once()
 
     def test_failed_spawn_kept_for_diagnostics(self):
         with patch('qbo_bringup.qbo_bringup_manager.ProfileProcess') as factory:
