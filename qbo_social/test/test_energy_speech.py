@@ -52,11 +52,19 @@ class SpeechTest(unittest.TestCase):
             self.assertFalse(make().claim("RECHARGE"))
             self.assertTrue(make().claim("BATTERY_CRITICAL"))
             self.assertFalse(make().claim("bad"))
+            now[0] = 59.99
+            self.assertFalse(make().claim("RECHARGE"))
+            self.assertFalse(make().claim("RECHARGE", interval=0))
+            now[0] = 60.
+            self.assertTrue(make().claim("RECHARGE"))
+            self.assertFalse(make().claim("BATTERY_CRITICAL"))
             now[0] = 120.
             self.assertTrue(make().claim("RECHARGE"))
+            self.assertTrue(make().claim("BATTERY_CRITICAL"))
             boot.write_text("00000000-0000-4000-8000-000000000002")
             self.assertTrue(make().claim("RECHARGE"))
 
 
 if __name__ == "__main__":
     unittest.main()
+

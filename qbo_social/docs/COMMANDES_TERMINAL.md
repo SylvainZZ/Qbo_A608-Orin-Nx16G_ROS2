@@ -488,11 +488,18 @@ s'arrête sur criticité, données incohérentes, perte de supervision ou
 timeout. INCOMPLETE si observation interrompue ou seuil non rencontré.
 Le délai complet et l'alerte critique restent des tests simulés.
 
+Pour tester une minute ou cinq minutes, choisir respectivement
+`--expect-delay-s 60` ou `--expect-delay-s 300`. Après un essai, attendre
+au moins 120 s sur chargeur avant le suivant ; ne pas contourner le
+ledger. Ne pas attendre la fin du délai réel sur batterie.
+
 ### D6.5 — avertissement logiciel provoqué (autorisée explicitement)
 
 Le seuil WARN de battery_ctrl devient dynamique entre sa valeur
 de démarrage et sa borne logicielle ; seuil ERROR fixe. Déployer
-uniquement qbo_arduqbo, sans reconstruire AIML ni qbo_social.
+qbo_arduqbo et, après modification du manifeste de provenance,
+qbo_driver ; voir la correction de provenance AIML D6.5. Le correctif
+suivant de cohérence des délais ne nécessite que qbo_social.
 Les sources du probe sont lancées directement. Qbo immobilisé
 et normalement sur chargeur. Après compilation réussie, redémarrer
 pour retrouver les admissions des quatre profils.
@@ -500,7 +507,7 @@ pour retrouver les admissions des quatre profils.
 ```bash
 cd ~/qbo_ws
 sudo systemctl stop qbo_social_energy.service qbo_bringup.service
-colcon build --packages-select qbo_arduqbo
+colcon build --packages-select qbo_arduqbo qbo_driver
 ctest --test-dir build/qbo_arduqbo -R test_battery_warning_policy --output-on-failure
 # Après succès seulement :
 sudo reboot
@@ -517,7 +524,7 @@ source install/setup.bash
 umask 077
 set -o pipefail
 mkdir -p ~/.local/share/qbo/energy/qualification
-python3 ~/qbo_ws/src/qbo_social/scripts/probe_recharge_d6_5.py --raise-warning --seconds 180 \
+python3 ~/qbo_ws/src/qbo_social/scripts/probe_recharge_d6_5.py --raise-warning --seconds 180 --expect-delay-s 300 \
   | tee ~/.local/share/qbo/energy/qualification/recharge_warning_$(date +%Y%m%d_%H%M%S).log
 ```
 

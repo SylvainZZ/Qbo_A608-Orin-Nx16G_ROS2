@@ -122,13 +122,23 @@ class SessionTest(unittest.TestCase):
         self.assertEqual(t["question_kind"], "RECHARGE_REQUEST")
         self.assertEqual(t["reply_to"], ident)
         r = self.s.interpreted(result("DEFER", delay=300), decision(**LOW), 3)
-        self.assertIn("300 secondes", r["text"])
+        self.assertIn("5 minutes", r["text"])
         self.s.spoken(4)
         state = self.s.state(4, True)
         self.assertFalse(state["action_executed"])
         self.assertIsNone(state["audible_confirmed"])
         self.assertEqual(state["outcome"], "COMPLETED")
         self.assertNotIn("text", state)
+
+    def test_spoken_delay_matches_scheduler(self):
+        for delay, expected in ((60, "1 minute"), (300, "5 minutes"), (90, "1 minute et 30 secondes")):
+            with self.subTest(delay=delay):
+                speech, reopen = contextual_answer("RECHARGE_REQUEST", result("DEFER", delay=delay), decision(**LOW))
+                self.assertIn(expected, speech)
+                self.assertFalse(reopen)
+        speech, _ = contextual_answer("RECHARGE_REQUEST", result("DEFER", delay=20), decision(**LOW))
+        self.assertIn("20 secondes", speech)
+        self.assertIn("minimum de rappel est de 1 minute", speech)
 
     def test_recharge_claim_distinguishes_measurement(self):
         claim = result("CLAIM_DONE")

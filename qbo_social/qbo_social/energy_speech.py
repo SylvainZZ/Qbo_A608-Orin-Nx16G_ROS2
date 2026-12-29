@@ -15,6 +15,8 @@ PHRASES = {
 INTENT = "ENERGY_ANNOUNCE"
 TEST_INTENT = "ENERGY_ANNOUNCE_TEST"
 NOMINAL = {"NORMAL", "CHARGING", "EXTERNAL_POWER"}
+RECHARGE_MIN_EXPLICIT_DELAY_S = 60
+DEFAULT_SPEECH_COOLDOWN_S = 120
 
 
 def speech_kind(row):
@@ -58,9 +60,12 @@ class SpeechLedger:
         self.path = Path(path) if path else Path.home() / ".local/state/qbo_social/energy_speech.sqlite3"
         self.boot_id_file, self.clock = Path(boot_id_file), clock
 
-    def claim(self, kind, interval=120.0):
+    def claim(self, kind, interval=None):
         if kind not in PHRASES:
             return False
+        minimum = (RECHARGE_MIN_EXPLICIT_DELAY_S if kind == "RECHARGE"
+                   else DEFAULT_SPEECH_COOLDOWN_S)
+        interval = minimum if interval is None else max(minimum, interval)
         boot = self.boot_id_file.read_text(encoding="ascii").strip()
         if str(uuid.UUID(boot)) != boot:
             raise ValueError("Invalid Linux boot ID")
@@ -79,3 +84,4 @@ class SpeechLedger:
             return True
         finally:
             db.close()
+

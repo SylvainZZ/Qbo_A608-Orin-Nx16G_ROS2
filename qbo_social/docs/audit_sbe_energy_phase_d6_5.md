@@ -21,11 +21,13 @@ ASK_REASON et CLARIFY n'ouvrent pas un nouveau délai.
 | Réponse | Délai de rappel si toujours faible |
 |---|---|
 | Aucune, ou ACCEPT/CLAIM_DONE | 120 s (depuis résultat TTS ou réponse) |
-| DEFER avec délai explicite | délai demandé, minimum 120 s, maximum 900 s |
+| DEFER avec délai explicite | délai demandé, minimum 60 s, maximum 900 s |
 | DEFER non chiffré ou REFUSE | 300 s |
 | Échec, suppression, timeout TTS | 120 s après résultat/expiration, pas de retry immédiat |
 
-Ces choix prudents respectent aussi le ledger D5 persistant de 120 s.
+Le ledger D5 persistant limite RECHARGE à une tentative par 60 s au
+minimum ; les autres annonces gardent 120 s. Les rappels sans délai
+explicite ou après échec gardent les temporisations du tableau.
 Un épisode autorise au plus quatre demandes (initiale + trois rappels,
 y compris tentatives non confirmées). Après cela, REMINDER_LIMIT
 reste visible ; l'alerte critique D5 reste indépendante et prioritaire,
@@ -55,8 +57,8 @@ Rapport terminal sans texte par défaut. Les traces restent 90 jours.
 Le journal est durable, mais ce premier ordonnanceur est en mémoire
 vive : après redémarrage du SBE, une nouvelle décision faible peut
 ouvrir un nouvel épisode. Les anciens délais ne sont pas rejoués ;
-le ledger D5 empêche une nouvelle tentative du même type avant
-120 s dans le même boot. La reprise d'un délai après redémarrage
+le ledger D5 empêche une nouvelle tentative RECHARGE avant 60 s
+et garde 120 s pour les autres annonces dans le même boot. La reprise d'un délai après redémarrage
 est une évolution distincte. Un échec SQLite ne bloque pas D5.
 
 ## Qualification
@@ -154,3 +156,41 @@ racine Git avant chaque livraison touchant un fichier source épinglé
 par AIML. Après installation de qbo_driver, vérifier la disponibilité
 réelle avec dialogue_contract_check avant de relancer le probe.
 La qualification de la recharge reste à faire sur Qbo.
+
+
+### D6.5 — délai vocal et échéance cohérente
+
+Le test réel a confirmé la demande de recharge, la déclaration de
+faible batterie provoquée et la restauration WARN ; le contrat AIML
+textuel 20/20 a réussi. Le premier délai demandé a été mal transcrit
+par Whisper ; le délai d'une minute a ensuite été correctement
+transcrit et interprété. L'accusé vocal annonçait le délai interprété,
+alors que la politique imposait un minimum de 120 s. Le probe
+attendait toujours 300 s. Les deux essais n'ont donc pas qualifié
+la chaîne de suivi complète.
+
+La politique partagée confirme désormais le délai en minutes/secondes
+et indique explicitement le minimum de 60 s lorsque la demande est
+plus courte. Le ledger persistant RECHARGE respecte cette borne ; tous
+les autres types conservent 120 s, et le comportement automatique
+sans délai chiffré, après refus ou échec, reste inchangé. L'état
+et la mémoire distinguent requested_delay_s, scheduled_delay_s et
+remaining_s (ancien historique lisible). Aucun changement du seuil
+critique, des protections matérielles, des profils ou des QA.
+
+Le probe accepte --expect-delay-s 60 ou 300 (ou 60..900 s), compare
+séparément la durée interprétée et la durée planifiée, puis vérifie la
+corrélation SQLite et l'annulation après alimentation externe déclarée.
+Une suppression d'annonce interrompt le test sans attendre son
+expiration. Garder le chargeur à portée, remettre en charge dès
+l'accusé entendu, attendre au moins 120 s sur chargeur avant un
+nouveau test. Ne jamais attendre l'échéance réelle pour qualifier.
+Le contrat textuel D6.1 comprend également les deux durées et leurs
+variantes. 184 tests SBE locaux PASS, y compris simulations des deux
+délais et du plancher de rappel. Requalification réelle en attente.
+
+La reconnaissance d'une quantité vocale ne doit jamais être corrigée
+en supposant le délai voulu. Préférer une phrase complète et vérifier
+les transcriptions privées via dialogue_history_report ; l'amélioration
+Whisper et une possibilité de rectification en dialogue restent à
+qualifier séparément.

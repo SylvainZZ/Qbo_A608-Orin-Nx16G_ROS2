@@ -408,6 +408,12 @@ class RosWiringTest(unittest.TestCase):
         self.assertTrue(all(r["action_executed"] == 0 and r["audible_confirmed"] is None for r in rows))
 
     def test_real_probe_metadata_from_mocked_defer_and_charge(self):
+        self._probe_metadata_for_delay(300, "Dans cinq minutes")
+
+    def test_real_probe_metadata_one_minute(self):
+        self._probe_metadata_for_delay(60, "Dans une minute")
+
+    def _probe_metadata_for_delay(self, delay, text):
         from qbo_social.dialogue_memory import exchange_events
         from test_energy_policy import CHARGE_CC
         probe = load("probe_recharge_d6_5_fake", ROOT/"scripts/probe_recharge_d6_5.py")
@@ -421,8 +427,8 @@ class RosWiringTest(unittest.TestCase):
             self.bus.pump()
         self.advance(1)
         exchange = self.behavior.session.exchange_id
-        self.bus.recharge_answer = ("DEFER", 300)
-        self.say("Dans cinq minutes")
+        self.bus.recharge_answer = ("DEFER", delay)
+        self.say(text)
         self.poll()
         self.poll()
         self.advance(5)
@@ -434,9 +440,11 @@ class RosWiringTest(unittest.TestCase):
         self.assertEqual(w.status()["dropped"], 0)
         rows = exchange_events(self.db, exchange)
         epi = exchange_events(self.db, episode)
-        self.assertTrue(probe.durable_exchange(rows, epi, w.run_id, "a"*32, exchange, episode),
+        self.assertTrue(probe.durable_exchange(rows, epi, w.run_id, "a"*32, exchange, episode, delay),
                         [(r["event_type"], r["result"]) for r in rows + epi])
-        self.assertFalse(probe.durable_exchange(rows, epi, w.run_id, "b"*32, exchange, episode))
+        self.assertFalse(probe.durable_exchange(rows, epi, w.run_id, "b"*32, exchange, episode, delay))
+        self.assertFalse(probe.durable_exchange(rows, epi, w.run_id, "a"*32, exchange, episode,
+                                                60 if delay == 300 else 300))
         self.assertIsNone(probe.safety_issue(decision(**LOW)))
         self.assertTrue(probe.safety_issue(decision(**EMPTY)))
 

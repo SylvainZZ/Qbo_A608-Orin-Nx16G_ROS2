@@ -21,6 +21,10 @@ def cases():
     for text, label, delay in (
         ("Oui, je m'en occupe.", "ACCEPT", -1),
         ("Oui, dans cinq minutes.", "DEFER", 300),
+        ("Dans cinq minutes.", "DEFER", 300),
+        ("Dans une minute.", "DEFER", 60),
+        ("Dans un minute.", "DEFER", 60),
+        ("Oui, dans 300 secondes.", "DEFER", 300),
         ("Non, pas maintenant.", "REFUSE", -1),
         ("C'est déjà branché.", "CLAIM_DONE", -1),
         ("Pourquoi ?", "ASK_REASON", -1),

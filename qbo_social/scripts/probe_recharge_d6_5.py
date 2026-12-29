@@ -205,7 +205,7 @@ def safety_issue(row):
     return None
 
 
-def durable_exchange(rows, episode_rows, run_id, announcement, exchange, episode):
+def durable_exchange(rows, episode_rows, run_id, announcement, exchange, episode, expected_delay=300):
     """Check links in read-only metadata; never select/display transcript text."""
     if not rows or not episode_rows or not all(
             r["run_id"] == run_id and r["action_executed"] == 0
@@ -230,7 +230,7 @@ def durable_exchange(rows, episode_rows, run_id, announcement, exchange, episode
     if not (h["has_text"] and a["has_text"] and h["reply_to"] == announcement
             and h["turn_id"] == a["turn_id"] == r["turn_id"]
             and h["event_id"] < a["event_id"] < r["event_id"]
-            and r["reply_class"] == "DEFER" and r["requested_delay_s"] == 300
+            and r["reply_class"] == "DEFER" and r["requested_delay_s"] == expected_delay
             and r["result"] == "CONFIRMED" and r["applied"] == 1
             and speech[0]["turn_id"] == announcement and speech[1]["reply_to"] == h["turn_id"]
             and all(p["has_text"] and p["turn_id"] == t["turn_id"] and p["event_id"] < t["event_id"]
@@ -246,7 +246,8 @@ def durable_exchange(rows, episode_rows, run_id, announcement, exchange, episode
     return any(s["result"] == "WAITING_REQUESTED_DELAY"
                and s["context"].get("recharge_followup", {}).get("episode_id") == episode
                and s["context"].get("recharge_followup", {}).get("last_reply_exchange_id") == exchange
-               and s["context"].get("recharge_followup", {}).get("requested_delay_s") == 300
+               and s["context"].get("recharge_followup", {}).get("requested_delay_s") == expected_delay
+               and s["context"].get("recharge_followup", {}).get("scheduled_delay_s") == expected_delay
                for s in schedules) and all(
         e["context"].get("decision_fresh") is True
         and e["context"].get("energy_history_session_id")
@@ -265,7 +266,11 @@ def main():
     parser.add_argument("--db", default=DEFAULT_DB)
     parser.add_argument("--raise-warning", action="store_true",
                         help="Explicit bounded software diagnostic override; restore on exit")
+    parser.add_argument("--expect-delay-s", type=int, default=300,
+                        help="Expected spoken delay (60..900 seconds); no deadline expiry test")
     args = parser.parse_args()
+    if not 60 <= args.expect_delay_s <= 900:
+        parser.error("--expect-delay-s must be 60..900")
     if not 60 <= args.seconds <= 1800:
         parser.error("--seconds must be 60..1800")
     import rclpy
@@ -342,11 +347,14 @@ def main():
                 or m.get("error") is not None):
             raise RuntimeError("Dialogue memory unavailable or run changed")
         f = s.get("recharge_followup", {})
+        if f.get("reason") == "WAITING_AFTER_SUPPRESSED" and f.get("episode_id"):
+            raise Incomplete("Recharge announcement suppressed by safety cooldown; reconnect charger, do not retry immediately")
         if (s.get("action_executed") is not False or f.get("action_executed") is not False
                 or f.get("charge_current_measured") is not False):
             raise RuntimeError("Invalid passive follow-up contract")
         sig = (d["mode"], d["observed"].get("source"), f.get("episode_id"), f.get("state"), f.get("reason"),
-               f.get("attempts"), s.get("phase"), s.get("last_class"))
+               f.get("attempts"), s.get("phase"), s.get("last_class"),
+               f.get("requested_delay_s"), f.get("scheduled_delay_s"))
         if sig != trace or now-last_progress >= 30:
             trace, last_progress = sig, now
             print(datetime.now(timezone.utc).isoformat(), "LIVE",
@@ -354,6 +362,8 @@ def main():
                               "battery_v": d["observed"].get("battery_voltage_v"),
                               "episode": f.get("episode_id"), "state": f.get("state"),
                               "reason": f.get("reason"), "attempts": f.get("attempts"),
+                              "requested_delay_s": f.get("requested_delay_s"),
+                              "scheduled_delay_s": f.get("scheduled_delay_s"),
                               "remaining_s": f.get("remaining_s"), "phase": s.get("phase"),
                               "reply_class": f.get("reply_class")}, ensure_ascii=False), flush=True)
 
@@ -369,6 +379,7 @@ def main():
     print("===== QBO D6.5 — " + ("REAL CHAIN / PROVOKED SOFTWARE WARNING" if override else "REAL/PASSIVE, NATURAL USE") + " =====", flush=True)
     print("UTC:", datetime.now(timezone.utc).isoformat(), flush=True)
     print("No new profile, synthetic event, action or transcript subscription. Keep the charger handy.", flush=True)
+    print("Expected requested and scheduled delay:", args.expect_delay_s, "s", flush=True)
     code, cause = 1, None
     try:
         initial = wait(lambda d,s: s if declared_supply(d) and not safety_issue(d)
@@ -425,8 +436,11 @@ def main():
               and [x.get("result") for x in announcements.get(ann, [])] == ["REQUESTED", "TTS_CONFIRMED"]
               and all(x.get("kind") == "RECHARGE" and x.get("audible_confirmed") is None
                       for x in announcements[ann]))
+        print("Episode:", episode, "Exchange:", exchange, "Announcement:", ann, flush=True)
+        duration = ("une minute" if args.expect_delay_s == 60 else "cinq minutes" if args.expect_delay_s == 300
+                    else str(args.expect_delay_s) + " secondes")
         print("Si tu as entendu la demande et que tout reste normal hors alerte batterie faible, "
-              "réponds maintenant, sans dire Qbo : « Dans cinq minutes. » "
+              "réponds maintenant, sans dire Qbo : « Oui, dans " + duration + ". » "
               "Sinon rebranche si approprié et arrête (Ctrl+C).", flush=True)
 
         def deferred(d,s):
@@ -436,16 +450,23 @@ def main():
             if f.get("episode_id") != episode or f.get("attempts") != 1:
                 raise RuntimeError("Episode changed or repeated before reply")
             if f.get("reason") == "WAITING_REQUESTED_DELAY":
-                if f.get("requested_delay_s") != 300 or f.get("last_reply_exchange_id") != exchange:
-                    raise RuntimeError("Different requested delay or exchange")
+                if f.get("last_reply_exchange_id") != exchange:
+                    raise RuntimeError("Different reply exchange")
+                if f.get("requested_delay_s") != args.expect_delay_s:
+                    raise RuntimeError(f"Different interpreted delay: expected {args.expect_delay_s} s, "
+                                       f"AIML={f.get('requested_delay_s')} s; inspect local dialogue history")
+                if f.get("scheduled_delay_s") != args.expect_delay_s:
+                    raise RuntimeError(f"Different scheduled delay: expected {args.expect_delay_s} s, "
+                                       f"SBE={f.get('scheduled_delay_s')} s")
                 return f
             return None
 
         deferred_state = wait(deferred, min(deadline,time.monotonic()+30), "Qualified DEFER")
         starting = deferred_state.get("remaining_s")
-        check("Correlated DEFER 300 s; schedule started", type(starting) is int and 295 <= starting <= 300)
+        check(f"Correlated DEFER {args.expect_delay_s} s; schedule started",
+              type(starting) is int and args.expect_delay_s - 5 <= starting <= args.expect_delay_s)
         print("Délai reconnu. Rebranche Qbo dès que possible après son accusé de réception "
-              "(immédiatement si nécessaire). Ne pas attendre les cinq minutes.", flush=True)
+              "(immédiatement si nécessaire). Ne pas attendre la fin du délai.", flush=True)
         # Observe early countdown and cancellation together; no requirement to
         # keep a low battery connected for a prescribed period.
         saw_decrease = False
@@ -473,7 +494,7 @@ def main():
                   for xs in announcements.values() for x in xs) == 1)
         rows = exchange_events(args.db, exchange)
         epi_rows = exchange_events(args.db, episode)
-        check("Durable correlated dialogue, delay and cancellation", durable_exchange(rows, epi_rows, run_id, ann, exchange, episode))
+        check("Durable correlated dialogue, delay and cancellation", durable_exchange(rows, epi_rows, run_id, ann, exchange, episode, args.expect_delay_s))
         print("Episode:", episode, "Exchange:", exchange, "events:", len(epi_rows), len(rows),
               "written:", final["memory"]["written"], flush=True)
         if not saw_decrease:

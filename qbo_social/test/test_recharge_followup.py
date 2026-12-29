@@ -40,13 +40,24 @@ class FollowupTest(unittest.TestCase):
         self.assertTrue(self.f.can_attempt(320))
         self.assertFalse(self.f.human_reply("x", reply("DEFER", 900), 21))
 
+    def test_one_minute_exact_from_response(self):
+        self.start()
+        self.assertTrue(self.f.human_reply("x", reply("DEFER", 60), 20))
+        self.assertEqual(self.f.state(20)["requested_delay_s"], 60)
+        self.assertEqual(self.f.state(20)["scheduled_delay_s"], 60)
+        self.assertEqual(self.f.state(20)["remaining_s"], 60)
+        self.assertFalse(self.f.can_attempt(79.99))
+        self.assertTrue(self.f.can_attempt(80))
+
     def test_reply_only_current_and_bounded(self):
         self.start()
         self.assertFalse(self.f.human_reply("old", reply("DEFER", 900), 20))
         self.assertFalse(self.f.human_reply("x", reply("DEFER", 901), 20))
         self.assertFalse(self.f.human_reply("x", reply("ASK_REASON"), 20))
         self.assertTrue(self.f.human_reply("x", reply("DEFER", 20), 20))
-        self.assertEqual(self.f.state(20)["remaining_s"], 120)
+        self.assertEqual(self.f.state(20)["remaining_s"], 60)
+        self.assertEqual(self.f.state(20)["requested_delay_s"], 20)
+        self.assertEqual(self.f.state(20)["scheduled_delay_s"], 60)
 
     def test_no_reply_accept_refuse_unspecified_claim(self):
         for label, wait in (("ACCEPT", 120), ("REFUSE", 300), ("DEFER", 300), ("CLAIM_DONE", 120)):

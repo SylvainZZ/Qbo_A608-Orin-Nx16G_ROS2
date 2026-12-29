@@ -225,7 +225,7 @@ class DialogueBehavior:
         episode = state["episode_id"]
         # Never write periodic countdowns: only changed state/reason/attempt/reply.
         signature = tuple(state[k] for k in ("episode_id", "state", "reason",
-                          "attempts", "reply_class", "requested_delay_s",
+                          "attempts", "reply_class", "requested_delay_s", "scheduled_delay_s",
                           "pending_announcement_id", "reply_exchange_id"))
         if self._recharge_record is not None and episode != self._recharge_record:
             self.memory_close(self._recharge_record, state["last_outcome"] or "REPLACED")

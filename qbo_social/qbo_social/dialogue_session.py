@@ -5,6 +5,7 @@ import uuid
 
 from qbo_social.clients.dialogue_client import Turn, CLASSES, ID
 from qbo_social.energy_behavior import valid_decision, finite
+from qbo_social.recharge_followup import reply_wait_s
 
 PROFILES = {"MINIMAL", "VOICE_OUTPUT", "VOICE_INPUT", "CONVERSATION_ENGINE"}
 WAKE = re.compile(r"^qbo(?=$|[\s,.:;!?])[,.:;!?\s]*", re.IGNORECASE)
@@ -112,6 +113,16 @@ def targeted_read(intent, row):
     return source + (" Sa tension est de " + voltage + " volts." if voltage else "")
 
 
+def spoken_duration(seconds):
+    minutes, rest = divmod(seconds, 60)
+    parts = []
+    if minutes:
+        parts.append(f"{minutes} minute" + ("s" if minutes > 1 else ""))
+    if rest:
+        parts.append(f"{rest} seconde" + ("s" if rest > 1 else ""))
+    return " et ".join(parts)
+
+
 def contextual_answer(kind, result, row):
     """The AIML class is a human statement, not an observed physical action."""
     label = result.reply_class
@@ -144,9 +155,16 @@ def contextual_answer(kind, result, row):
         return "J'ai compris. Je continue ma surveillance, car je risque de m'arrêter.", False
     if label == "DEFER":
         if result.defer_seconds > 0:
-            return ("J'ai compris ton délai de " + str(result.defer_seconds)
-                    + " secondes. Je continue à surveiller ma batterie."), False
-        return "J'ai compris, plus tard. Je continue à surveiller ma batterie.", False
+            requested = result.defer_seconds
+            scheduled = reply_wait_s(label, requested)
+            if scheduled != requested:
+                return ("J'ai compris " + spoken_duration(requested) + ". Mon délai minimum de rappel est de "
+                        + spoken_duration(scheduled) + ". Je continue à surveiller ma batterie."), False
+            return ("J'ai compris, " + spoken_duration(scheduled)
+                    + ". Je continue à surveiller ma batterie."), False
+        return ("J'ai compris, plus tard. Je continue à surveiller ma batterie. "
+                "Si elle reste faible, je pourrai te relancer dans "
+                + spoken_duration(reply_wait_s(label, -1)) + "."), False
     if label == "ASK_REASON":
         if operational(row) and row["observed"].get("source") in (
                 "EXTERNAL_CHARGE_DECLARED", "EXTERNAL_FULL_DECLARED"):

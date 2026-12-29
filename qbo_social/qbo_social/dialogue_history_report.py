@@ -46,6 +46,7 @@ def main():
                     print("  Recharge:", followup.get("episode_id"), followup.get("state"),
                           followup.get("reason"), "attempts:", followup.get("attempts"),
                           "requested_s:", followup.get("requested_delay_s"),
+                          "scheduled_s:", followup.get("scheduled_delay_s"),
                           "remaining_s:", followup.get("remaining_s"))
                 if row["confidence"] is not None:
                     print("  ASR confidence:", format(row["confidence"], ".3f"))
