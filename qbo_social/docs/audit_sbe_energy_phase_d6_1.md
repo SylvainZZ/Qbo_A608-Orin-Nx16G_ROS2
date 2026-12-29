@@ -82,3 +82,35 @@ libre de toutes les réponses françaises ; extension sur corpus distinct
 La stabilité énergétique à quatre profils est qualifiée au repos **en
 mode charge déclarée**, pas le démarrage automatique des deux profils
 supplémentaires sur batterie ni la conversation vocale.
+
+## Correction du refus de démarrage AIML V2
+
+Retour réel du probe corrigé : nœud AIML découvert, diagnostic niveau 2
+frais, Mode v2, Ready False, Dialogue contract version 0 ; service absent,
+0/12 cas puis interruption FAIL. L'interface web rapporte la présence
+du processus launch, pas la disponibilité fonctionnelle. Plusieurs
+autres nœuds étaient absents du relevé ROS CLI : cause non établie,
+à vérifier indépendamment (état des services et découverte).
+La revue du dépôt a trouvé un défaut D6.1 déterministe : aiml.py et
+listen_whisper.py sont des sources épinglées du registre diagnostic V2.
+Leurs empreintes et témoins de ligne n'avaient pas été requalifiés.
+La vérification au démarrage devait donc refuser le chargement du
+moteur. Le message exact du journal robot reste à confirmer.
+
+Correction : requalifier uniquement les deux empreintes et déplacer
+les cinq références statiques et dix-sept références dynamiques dont
+le texte source est inchangé. Le code de référence est le commit
+bbf22666650a82a6d7903ffebcd41b93aa36b78b.
+Tous les autres hashes ont été vérifiés inchangés. Aucun événement,
+règle, seuil, texte de réponse, autorisation, modèle ou pin sémantique
+n'est changé. Les vérifications UnifiedRouter (sources et témoins)
+et DialogDisambiguationRouter (688 passages, empreinte validée
+9e69f15bfc9b15b6efe0c6a0645b2ca1c1bff372f8879b4f8280c4a63ff458f7)
+passent localement sans charger le modèle. Test versionné
+qbo_driver/test/test_aiml_source_provenance.py à exécuter avant
+une prochaine modification d'une source auditée.
+
+Recompiler qbo_driver uniquement avec les composants concernés arrêtés,
+repartir sur un boot maîtrisé, requalifier les profils manuels et lancer
+le probe source corrigé. Ne pas modifier le Bringup pour masquer
+la distinction entre processus launch et disponibilité des fonctions.

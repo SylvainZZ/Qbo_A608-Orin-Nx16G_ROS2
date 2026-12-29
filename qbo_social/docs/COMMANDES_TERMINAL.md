@@ -263,3 +263,24 @@ deux profils disponibles, y compris les diagnostics de route et
 de confidentialité. Les conditions manquantes sont imprimées.
 Ctrl+C donne FAIL/code 130, jamais PASS. Le lancement direct du
 probe source n'installe aucune modification dans le SBE actif.
+
+### D6.1 — vérification préalable des sources AIML V2
+
+Avant une compilation après modification d'un fichier source audité
+par AIML, exécuter depuis le dépôt :
+
+```bash
+cd ~/qbo_ws/src
+python3 qbo_driver/test/test_aiml_source_provenance.py
+```
+
+Le test vérifie les empreintes, témoins et la banque sémantique sans
+modèle ni ROS. Un échec est un blocage à analyser, pas une invitation
+à désactiver le contrôle d'intégrité.
+
+Diagnostic du moteur réel lorsque le profil launch est RUNNING mais
+le service AIML absent :
+
+```bash
+journalctl -b -u qbo_bringup.service --no-pager | grep -E 'AIML V2 unavailable|AIML V2 ready|Source changed:|Source witness mismatch' | tail -n 15
+```

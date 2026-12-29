@@ -1,10 +1,10 @@
 {
   "schema_version": 1,
-  "source_commit": "06172bc5b5167cfd351aad7057a834b7b56f7f1d",
+  "source_commit": "bbf22666650a82a6d7903ffebcd41b93aa36b78b",
   "source_sha256": {
     "qbo_driver/qbo_driver/hardwareOrinA608.py": "d17b7ebedd7b779cddeeced3b0bacb48bd0bba3ba28dbcd51bb4cb847431afd0",
     "qbo_driver/qbo_driver/orin_metrics.py": "bf9a1d056050e8f2dd5fd2cc5ce382435eb51922e1f5ca7a1b58c695a53baa46",
-    "qbo_driver/qbo_driver/listen_whisper.py": "fbb507b830231fb284e34f40c91ce6acebf2290f1383e58fd0837820659985d6",
+    "qbo_driver/qbo_driver/listen_whisper.py": "3d1c9167e593d78410f3233f172f83b1a04a139239da589bf9b672673c47dcd1",
     "qbo_driver/qbo_driver/listen_audio_route.py": "4359c7bf2fc8fe3d3d42320b736c6a2506ba8c7d082d606eb5c04e6e151f7c1d",
     "qbo_driver/qbo_driver/listen_segmentation.py": "c16eb7461ab56b31d2f3456301a2d617b0b341e9252182314a730c0770a01edd",
     "qbo_driver/qbo_driver/tts_pico.py": "5de2e4ee59db1f72d25049917e329618406c3074d7b80e123733aff4b0a27b26",
@@ -921,7 +921,7 @@
           "evidence": [
             {
               "path": "qbo_driver/qbo_driver/listen_whisper.py",
-              "line": 433,
+              "line": 437,
               "literal": "f\"Audio capture: {exc}\""
             },
             {
@@ -943,7 +943,7 @@
           "evidence": [
             {
               "path": "qbo_driver/qbo_driver/listen_whisper.py",
-              "line": 433,
+              "line": 437,
               "literal": "f\"Audio capture: {exc}\""
             },
             {
@@ -965,7 +965,7 @@
           "evidence": [
             {
               "path": "qbo_driver/qbo_driver/listen_whisper.py",
-              "line": 433,
+              "line": 437,
               "literal": "f\"Audio capture: {exc}\""
             },
             {
@@ -987,7 +987,7 @@
           "evidence": [
             {
               "path": "qbo_driver/qbo_driver/listen_whisper.py",
-              "line": 433,
+              "line": 437,
               "literal": "f\"Audio capture: {exc}\""
             },
             {
@@ -1009,7 +1009,7 @@
           "evidence": [
             {
               "path": "qbo_driver/qbo_driver/listen_whisper.py",
-              "line": 433,
+              "line": 437,
               "literal": "f\"Audio capture: {exc}\""
             },
             {
@@ -1031,12 +1031,12 @@
           "evidence": [
             {
               "path": "qbo_driver/qbo_driver/listen_whisper.py",
-              "line": 433,
+              "line": 437,
               "literal": "f\"Audio capture: {exc}\""
             },
             {
               "path": "qbo_driver/qbo_driver/listen_whisper.py",
-              "line": 397,
+              "line": 401,
               "literal": "\"Audio input device unavailable\""
             }
           ]
@@ -1053,12 +1053,12 @@
           "evidence": [
             {
               "path": "qbo_driver/qbo_driver/listen_whisper.py",
-              "line": 433,
+              "line": 437,
               "literal": "f\"Audio capture: {exc}\""
             },
             {
               "path": "qbo_driver/qbo_driver/listen_whisper.py",
-              "line": 460,
+              "line": 464,
               "literal": "\"Audio stream inactive or frames stale\""
             }
           ]
@@ -1075,12 +1075,12 @@
           "evidence": [
             {
               "path": "qbo_driver/qbo_driver/listen_whisper.py",
-              "line": 433,
+              "line": 437,
               "literal": "f\"Audio capture: {exc}\""
             },
             {
               "path": "qbo_driver/qbo_driver/listen_whisper.py",
-              "line": 472,
+              "line": 476,
               "literal": "\"Audio stream inactive\""
             }
           ]
@@ -1097,7 +1097,7 @@
           "evidence": [
             {
               "path": "qbo_driver/qbo_driver/listen_whisper.py",
-              "line": 433,
+              "line": 437,
               "literal": "f\"Audio capture: {exc}\""
             },
             {
@@ -1119,7 +1119,7 @@
           "evidence": [
             {
               "path": "qbo_driver/qbo_driver/listen_whisper.py",
-              "line": 433,
+              "line": 437,
               "literal": "f\"Audio capture: {exc}\""
             },
             {
@@ -1141,7 +1141,7 @@
           "evidence": [
             {
               "path": "qbo_driver/qbo_driver/listen_whisper.py",
-              "line": 433,
+              "line": 437,
               "literal": "f\"Audio capture: {exc}\""
             },
             {
@@ -1168,7 +1168,7 @@
           "evidence": [
             {
               "path": "qbo_driver/qbo_driver/listen_whisper.py",
-              "line": 433,
+              "line": 437,
               "literal": "f\"Audio capture: {exc}\""
             },
             {
@@ -1195,7 +1195,7 @@
           "evidence": [
             {
               "path": "qbo_driver/qbo_driver/listen_whisper.py",
-              "line": 433,
+              "line": 437,
               "literal": "f\"Audio capture: {exc}\""
             },
             {
@@ -1222,7 +1222,7 @@
           "evidence": [
             {
               "path": "qbo_driver/qbo_driver/listen_whisper.py",
-              "line": 520,
+              "line": 524,
               "literal": "f\"Whisper error: {exc}\""
             }
           ]
