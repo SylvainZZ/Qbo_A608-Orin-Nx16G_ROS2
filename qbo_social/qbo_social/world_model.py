@@ -4,6 +4,7 @@ import json
 import time
 
 import rclpy
+from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 
 from qbo_msgs.msg import SocialEvent, WorldState
@@ -294,7 +295,9 @@ def main(args=None):
     node = SocialWorldModel()
     try:
         rclpy.spin(node)
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, ExternalShutdownException):
         pass
     finally:
         node.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()

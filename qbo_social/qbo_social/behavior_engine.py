@@ -1,14 +1,38 @@
 #!/usr/bin/env python3
 
+import json
+import time
 import rclpy
+from rclpy.executors import ExternalShutdownException
+from qbo_social.energy_behavior import EnergyBehavior
 from rclpy.node import Node
 
 from qbo_msgs.msg import SocialEvent, WorldState, BehaviorIntent, DecisionTrace
 
 
 class SocialBehaviorEngine(Node):
-    def __init__(self):
-        super().__init__('qbo_social_behavior_engine')
+    def __init__(self, *, parameter_overrides=None):
+        super().__init__('qbo_social_behavior_engine', parameter_overrides=parameter_overrides)
+        self.declare_parameter('energy_behavior_only', False)
+        self.energy_behavior_only = self.get_parameter('energy_behavior_only').value
+        if self.energy_behavior_only:
+            self.declare_parameter('energy_unknown_grace_s', 15.0)
+            self.declare_parameter('energy_proposal_cooldown_s', 120.0)
+            self.energy_behavior = EnergyBehavior(
+                self.get_parameter('energy_unknown_grace_s').value,
+                self.get_parameter('energy_proposal_cooldown_s').value)
+            self.energy_sub = self.create_subscription(
+                SocialEvent, '/qbo_social/energy_decision', self._on_energy_decision, 10)
+            self.energy_pub = self.create_publisher(SocialEvent, '/qbo_social/energy_behavior', 10)
+            # This publisher is deliberately disconnected from the executable chain.
+            self.pub_intent = self.create_publisher(BehaviorIntent, '/qbo_social/energy_proposal', 10)
+            self.pub_trace = self.create_publisher(DecisionTrace, '/qbo_social/decision_trace', 10)
+            self._last_energy_trace = None
+            self._energy_published_s = None
+            self.energy_timer = self.create_timer(0.5, self._energy_watchdog)
+            self.get_logger().info('Behavior Engine: energy proposals only, no executable intents')
+            return
+
 
         self.sub_event = self.create_subscription(
             SocialEvent,
@@ -85,6 +109,47 @@ class SocialBehaviorEngine(Node):
         self.get_logger().info(f"  - lost_context_memory_duration: {self.lost_context_memory_duration}s")
         self.get_logger().info(f"  - spatial_reassociation_threshold: {self.spatial_reassociation_threshold}m")
         self.get_logger().info(f"  - greet_cooldown: {self.greet_cooldown}s")
+
+    def _on_energy_decision(self, event):
+        if event.source != 'system_mode_manager' or event.event_type != 'ENERGY_DECISION_UPDATED':
+            return
+        try:
+            data = json.loads(event.payload_json)
+            stamp = event.stamp.sec * 1_000_000_000 + event.stamp.nanosec
+            if self.energy_behavior.accept(data, stamp, time.monotonic(), self.get_clock().now().nanoseconds):
+                self._publish_energy_behavior()
+        except (ValueError, TypeError, OverflowError):
+            return
+
+    def _energy_watchdog(self):
+        if self._energy_published_s is None or time.monotonic() - self._energy_published_s >= 0.9:
+            self._publish_energy_behavior()
+
+    def _publish_energy_behavior(self):
+        now = time.monotonic()
+        status, proposal = self.energy_behavior.evaluate(now)
+        if proposal is not None:
+            self._publish_intent(intent_type=proposal['intent_type'], priority=proposal['priority'],
+                                 reason=proposal['reason'], payload=json.dumps(proposal, ensure_ascii=False))
+        event = SocialEvent()
+        stamp = self.get_clock().now().to_msg()
+        event.header.stamp = stamp
+        event.header.frame_id = 'qbo_social'
+        event.stamp = stamp
+        event.source = 'behavior_engine'
+        event.event_type = 'ENERGY_BEHAVIOR_UPDATED'
+        event.payload_json = json.dumps(status, ensure_ascii=False, allow_nan=False)
+        self.energy_pub.publish(event)
+        self._energy_published_s = now
+        signature = (status['mode'], status['candidate_mode'], status['reason'], status['disposition'])
+        if signature != self._last_energy_trace or proposal is not None:
+            self._publish_trace(triggering_event='ENERGY_DECISION_UPDATED',
+                                chosen_intent=proposal['intent_type'] if proposal else '',
+                                reason='OBSERVATION_ONLY:' + ':'.join(signature),
+                                relevance=proposal['priority'] if proposal else 0.0,
+                                suppressed=status['disposition'] == 'COOLDOWN', speech_allowed=False)
+            self.get_logger().info(f'Energy behavior: {signature}; speech and actions inhibited')
+            self._last_energy_trace = signature
 
     def _on_world(self, msg: WorldState):
         self.world = msg
@@ -517,11 +582,12 @@ class SocialBehaviorEngine(Node):
         self.pub_intent.publish(msg)
 
         self.get_logger().info(
-            f"INTENT -> {intent_type} ({target_person_name}) reason={reason}"
+            f"{'PROPOSAL (NO ACTION)' if self.energy_behavior_only else 'INTENT'} -> "
+            f"{intent_type} ({target_person_name}) reason={reason}"
         )
 
     def _publish_trace(self, triggering_event: str, chosen_intent: str,
-                       reason: str, relevance: float, suppressed: bool):
+                       reason: str, relevance: float, suppressed: bool, speech_allowed: bool = True):
         msg = DecisionTrace()
         now = self.get_clock().now().to_msg()
 
@@ -531,7 +597,7 @@ class SocialBehaviorEngine(Node):
         msg.chosen_intent = chosen_intent
         msg.reason = reason
         msg.relevance_score = relevance
-        msg.speech_allowed = True
+        msg.speech_allowed = speech_allowed
         msg.suppressed_by_cooldown = suppressed
 
         self.pub_trace.publish(msg)
@@ -542,7 +608,9 @@ def main(args=None):
     node = SocialBehaviorEngine()
     try:
         rclpy.spin(node)
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, ExternalShutdownException):
         pass
     finally:
         node.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()

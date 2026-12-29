@@ -129,3 +129,18 @@ Le graphe ne prouve pas l'inhibition physique. Le probe ne peut pas
 confirmer un courant batterie, une protection matérielle ni la
 sécurité autonome d'une procédure de charge ; aucune activation de
 Behavior Engine ou Action Executor avant sa qualification distincte.
+
+## Résultat réel C1/D1 — 29 décembre 2026, 10:19 UTC
+
+Retour opérateur sur d69a8c7 : 80 tests unitaires PASS. Démarrage
+INSUFFICIENT_INFORMATION (World Model absent, observations absentes,
+contexte profils indisponible), candidat NORMAL à 10:19:28 UTC,
+NORMAL confirmé cinq secondes après. Fenêtre de 300 s : 600/600
+décisions NORMAL, batterie 12,7 V, VDD_IN Jetson 6,8–6,9 W,
+TJ 55,3–56,0 °C, MINIMAL seul. Aucune intention exécutable ni
+Action Executor. Writer fermé, 32/32 écritures, 31 mesures VDD_IN
+valides, aucune perte, moyenne d'échantillons 6,84 W. Aucun courant
+batterie/SOC/puissance totale/autonomie inventé. Qualification
+nominale réelle PASS. Les alertes critiques/faibles et contradictions
+restent qualifiées par simulation, pas une décharge ou surchauffe.
+La charge réelle n'a pas encore été qualifiée.

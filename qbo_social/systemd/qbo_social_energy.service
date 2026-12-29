@@ -1,0 +1,25 @@
+[Unit]
+Description=Qbo Social Behavior Engine (energy observation and proposals only)
+# Ordering only; neither start nor stop Bringup or the web interface.
+After=qbo_bringup.service
+StartLimitIntervalSec=60
+StartLimitBurst=3
+
+[Service]
+Type=simple
+User=qbo-v2
+WorkingDirectory=/home/qbo-v2/qbo_ws
+Environment=HOME=/home/qbo-v2
+Environment=ROS_DOMAIN_ID=0 ROS_LOCALHOST_ONLY=0 PYTHONUNBUFFERED=1
+ExecStartPre=/bin/bash -c 'source /opt/ros/humble/setup.bash && source /home/qbo-v2/qbo_usb_cam_ws/install/setup.bash && source /home/qbo-v2/qbo_ws/install/setup.bash && exec ros2 run qbo_social energy_runtime_check --preflight'
+ExecStart=/bin/bash -c 'source /opt/ros/humble/setup.bash && source /home/qbo-v2/qbo_usb_cam_ws/install/setup.bash && source /home/qbo-v2/qbo_ws/install/setup.bash && exec ros2 launch --noninteractive qbo_social social.launch.py'
+Restart=always
+RestartSec=10
+KillMode=mixed
+KillSignal=SIGINT
+TimeoutStopSec=30
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

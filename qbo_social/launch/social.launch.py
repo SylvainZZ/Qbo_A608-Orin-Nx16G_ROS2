@@ -1,64 +1,53 @@
-import os
-from ament_index_python.packages import get_package_share_directory
+"""Production entry point: energy SBE, no legacy automatic actions.
+
+Qbo Bringup Manager and interface remain independent. This launch does not
+start, stop or restart any profile or hardware controller.
+"""
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument
-from launch.substitutions import LaunchConfiguration
+from launch.actions import EmitEvent, ExecuteProcess, RegisterEventHandler
+from launch.event_handlers import OnProcessExit
+from launch.events import Shutdown
 from launch_ros.actions import Node
 
 
+# Explicit safe path: no arbitrary legacy parameter file passed to nodes.
+NODES = (
+    ("event_adapter", "qbo_social_event_adapter", {"energy_observation_only": True}),
+    ("world_model", "qbo_social_world_model", {"energy_observation_only": True,
+                                              "energy_history_enabled": True,
+                                              "energy_history_session_kind": "daily"}),
+    ("system_mode_manager", "qbo_system_mode_manager", {"energy_decision_only": True}),
+    ("behavior_engine", "qbo_social_behavior_engine", {"energy_behavior_only": True}),
+)
+
+
 def generate_launch_description():
-    # Chemin vers le package qbo_social
-    pkg_qbo_social = get_package_share_directory('qbo_social')
+    nodes = [
+        Node(package="qbo_social", executable=executable, name=name,
+             output="screen", parameters=[parameters],
+             sigterm_timeout="10.0", sigkill_timeout="5.0")
+        for executable, name, parameters in NODES
+    ]
+    # A failed component must not leave the rest of the SBE running unnoticed.
+    # The independent systemd service restarts the complete passive chain.
+    handlers = [
+        RegisterEventHandler(OnProcessExit(
+            target_action=node,
+            on_exit=[EmitEvent(event=Shutdown(reason="SBE energy component exited"))],
+        ))
+        for node in nodes
+    ]
+    # Manual entry point and systemd share a graph preflight. This is not a
+    # distributed lock; do not start concurrent launch commands.
+    preflight = ExecuteProcess(cmd=["ros2", "run", "qbo_social", "energy_runtime_check", "--preflight"],
+                               output="screen")
 
-    # Chemin par défaut vers le fichier de paramètres
-    default_params_file = os.path.join(pkg_qbo_social, 'config', 'qbo_social_params.yaml')
-
-    # Déclaration de l'argument pour permettre de surcharger le fichier de paramètres
-    params_file_arg = DeclareLaunchArgument(
-        'params_file',
-        default_value=default_params_file,
-        description='Path to the ROS2 parameters file for qbo_social nodes'
-    )
-
-    # Configuration du fichier de paramètres
-    params_file = LaunchConfiguration('params_file')
+    def after_preflight(event, context):
+        if event.returncode != 0:
+            return [EmitEvent(event=Shutdown(reason="Existing SBE or incompatible graph"))]
+        return [*handlers, *nodes]
 
     return LaunchDescription([
-        params_file_arg,
-
-        Node(
-            package='qbo_social',
-            executable='event_adapter',
-            name='qbo_social_event_adapter',
-            output='screen',
-            parameters=[params_file]
-        ),
-        Node(
-            package='qbo_social',
-            executable='world_model',
-            name='qbo_social_world_model',
-            output='screen',
-            parameters=[params_file]
-        ),
-        Node(
-            package='qbo_social',
-            executable='behavior_engine',
-            name='qbo_social_behavior_engine',
-            output='screen',
-            parameters=[params_file]
-        ),
-        Node(
-            package='qbo_social',
-            executable='action_executor',
-            name='qbo_social_action_executor',
-            output='screen',
-            parameters=[params_file]
-        ),
-        Node(
-            package='qbo_social',
-            executable='system_mode_manager',
-            name='qbo_system_mode_manager',
-            output='screen',
-            parameters=[params_file]
-        ),
+        RegisterEventHandler(OnProcessExit(target_action=preflight, on_exit=after_preflight)),
+        preflight,
     ])
