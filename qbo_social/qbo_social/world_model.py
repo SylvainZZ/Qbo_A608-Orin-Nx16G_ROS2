@@ -9,6 +9,7 @@ from rclpy.node import Node
 from qbo_msgs.msg import SocialEvent, WorldState
 from builtin_interfaces.msg import Time
 from qbo_social.energy_observations import EnergyWorldState
+from qbo_social.energy_history import EnergyHistoryWriter, DEFAULT_DB
 
 '''
 Le world_model doit :
@@ -29,9 +30,26 @@ Le world_model ne doit pas :
 class SocialWorldModel(Node):
     def __init__(self, *, parameter_overrides=None):
         super().__init__('qbo_social_world_model', parameter_overrides=parameter_overrides)
+        self.energy_history = None
+        self._history_error = None
         self.declare_parameter('energy_observation_only', False)
         if self.get_parameter('energy_observation_only').value:
             self.energy_state = EnergyWorldState()
+            self.declare_parameter('energy_history_enabled', False)
+            self.declare_parameter('energy_history_db', DEFAULT_DB)
+            self.declare_parameter('energy_history_interval_s', 10.0)
+            self.declare_parameter('energy_history_retention_days', 90)
+            self.declare_parameter('energy_history_session_kind', 'daily')
+            if self.get_parameter('energy_history_enabled').value:
+                try:
+                    self.energy_history = EnergyHistoryWriter(
+                        path=self.get_parameter('energy_history_db').value,
+                        interval_s=self.get_parameter('energy_history_interval_s').value,
+                        retention_days=self.get_parameter('energy_history_retention_days').value,
+                        kind=self.get_parameter('energy_history_session_kind').value)
+                except ValueError as exc:
+                    self._history_error = str(exc)
+                    self.get_logger().error(f'Energy history unavailable: {exc}')
             self.sub_event = self.create_subscription(
                 SocialEvent, '/qbo_social/events', self._on_energy_observations, 10)
             self.pub_energy = self.create_publisher(SocialEvent, '/qbo_social/energy_state', 10)
@@ -102,8 +120,31 @@ class SocialWorldModel(Node):
         msg.stamp = stamp
         msg.event_type = 'ENERGY_STATE_UPDATED'
         msg.source = 'world_model'
-        msg.payload_json = json.dumps(self.energy_state.snapshot(time.monotonic()), allow_nan=False)
+        snapshot = self.energy_state.snapshot(time.monotonic())
+        if self.energy_history is not None:
+            self.energy_history.submit(snapshot)
+            snapshot['history'] = self.energy_history.status()
+            error = snapshot['history']['error']
+            if error and self._history_error != error:
+                self._history_error = error
+                self.get_logger().error(f'Energy history unavailable: {error}')
+        elif self._history_error:
+            snapshot['history'] = {'state': 'FAILED', 'error': self._history_error}
+        else:
+            snapshot['history'] = {'state': 'DISABLED'}
+        msg.payload_json = json.dumps(snapshot, allow_nan=False)
         self.pub_energy.publish(msg)
+
+    def destroy_node(self):
+        # Clean session end and bounded drain; never stops hardware or profiles.
+        if self.energy_history is not None:
+            closed = self.energy_history.close(timeout=5.0)
+            status = self.energy_history.status()
+            if not closed:
+                self.get_logger().warning(f'Energy history incomplete: {status}')
+            else:
+                self.get_logger().info(f'Energy history closed: {status}')
+        return super().destroy_node()
 
     def _parse_payload(self, event: SocialEvent) -> dict:
         """Parse JSON payload from event, returns empty dict on error."""
