@@ -133,3 +133,24 @@ Aucune modification de la décision SBE ni de l'AIML. 181 tests
 SBE locaux PASS (dont trois contrôles des garde-fous du probe),
 22 vérifications C++ isolées PASS. Build ROS réel/restauration
 du paramètre et qualification sur Qbo en attente.
+
+### Correction de provenance AIML V2
+
+Sur Qbo, le probe s'est arrêté sur la condition initiale (INCOMPLETE)
+avant tout relèvement de seuil. Le diagnostic AIML indiquait
+`Source changed: qbo_arduqbo/src/controllers/battery_controller.cpp`.
+La modification C++ avait déplacé les cinq messages de diagnostic,
+sans modifier leur texte, leur sévérité ni leur identité. Le manifeste
+AIML diagnostics/intents.json est réqualifié sur cette révision :
+empreinte normalisée selon la fonction de provenance existante et
+cinq témoins de ligne actualisés. Aucune QA, réponse, protection ni
+empreinte du modèle ou de la banque sémantique n'est modifiée.
+
+Test de provenance complet PASS (tous témoins et banque de 688
+entrées, empreinte inchangée) et 9 tests dialogue_turn PASS hors ROS.
+Pour éviter une régression, exécuter
+`python3 qbo_driver/test/test_aiml_source_provenance.py` depuis la
+racine Git avant chaque livraison touchant un fichier source épinglé
+par AIML. Après installation de qbo_driver, vérifier la disponibilité
+réelle avec dialogue_contract_check avant de relancer le probe.
+La qualification de la recharge reste à faire sur Qbo.

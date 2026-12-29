@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
-  "source_commit": "bbf22666650a82a6d7903ffebcd41b93aa36b78b",
+  "source_commit": "dde8232c3389dd9dc5ce9209f4fa78b1a411df09",
   "source_sha256": {
     "qbo_arduqbo/src/controllers/base_controller.cpp": "ac622e5ff94cd01c9ed6e4dcb960f0678afbbaf98fc13ea82b265cb15cca4959",
-    "qbo_arduqbo/src/controllers/battery_controller.cpp": "e439af45c0ce385f132fd885904b91966f0df0ca590d2e3acfab4a77ccc2d534",
+    "qbo_arduqbo/src/controllers/battery_controller.cpp": "65327723920cbdb7295208fda94fef48f839aa84d48d7a134708fb635c623aa9",
     "qbo_arduqbo/src/controllers/dynamixel_controller.cpp": "b70c39cc857b7de0f46703be94d23eb704b09ba51502d5b83dff404e7c845912",
     "qbo_arduqbo/src/controllers/imu_controller.cpp": "d2d353e7dd23b663c54f931cd7440e91df3991786b9b06bf78a41f23d51a7d26",
     "qbo_arduqbo/src/controllers/lcd_controller.cpp": "966ec0b1c88c13ef764964051390ca17ae3c9f6122a06ed9a62a434d3f368e20",
@@ -181,7 +181,7 @@
         ],
         "code": "qbo_arduqbo/src/controllers/battery_controller.cpp",
         "lines": [
-          59
+          91
         ]
       },
       "event": {
@@ -203,7 +203,7 @@
         ],
         "code": "qbo_arduqbo/src/controllers/battery_controller.cpp",
         "lines": [
-          114
+          169
         ]
       },
       "event": {
@@ -225,7 +225,7 @@
         ],
         "code": "qbo_arduqbo/src/controllers/battery_controller.cpp",
         "lines": [
-          116
+          172
         ]
       },
       "event": {
@@ -247,7 +247,7 @@
         ],
         "code": "qbo_arduqbo/src/controllers/battery_controller.cpp",
         "lines": [
-          118
+          175
         ]
       },
       "event": {
@@ -270,7 +270,7 @@
         ],
         "code": "qbo_arduqbo/src/controllers/battery_controller.cpp",
         "lines": [
-          120
+          178
         ]
       },
       "event": {
