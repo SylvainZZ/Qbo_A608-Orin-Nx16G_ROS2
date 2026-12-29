@@ -10,7 +10,8 @@ from dataclasses import dataclass, field
 from .reference import load_mapping, entity_id, require
 
 _MODES = frozenset({"unverified", "step_by_step", "dedicated_open"})
-_STATE_PAIRS = ({"closed", "not_closed"}, {"open", "not_open"}, {"open", "closed"})
+_STATE_PAIRS = ({"closed", "not_closed"}, {"open", "not_open"}, {"open", "closed"},
+                {"indication_open", "indication_closed"})
 _FIELDS = {"command_entity_id", "area", "command_mode", "feedback_entity_id",
            "feedback_states", "feedback_device_class"}
 

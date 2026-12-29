@@ -1458,6 +1458,115 @@ class RunnerTests(unittest.TestCase):
                 self.assertEqual(exc.exception.code, 2)
                 init.assert_not_called()
 
+    def _opening_migration_fixture(self):
+        import shutil
+        from probe_b3_private_migration import _RESOURCES
+        from migrate_opening_bindings import parse_bindings
+        fixture = self._opening_fixture(use_binding=False)
+        root = fixture.root
+        for relative in _RESOURCES:
+            destination = root / relative
+            destination.parent.mkdir(exist_ok=True, parents=True)
+            shutil.copyfile(fixture.paths[relative], destination)
+        tests = root / "tests" / "opening.yaml"
+        tests.parent.mkdir()
+        cases = [
+            {"text": "Quel est l'état ouvrant fictif", "expected": {
+                "intent_type": "query", "entity_id": "binary_sensor.closed_example"}},
+            {"text": "Ouvre ouvrant fictif", "expected": {
+                "intent_type": "control", "action": "turn_on", "entity_id": "switch.example",
+                "risk_level": 2, "confirmation_required": True, "warning": "Confirmer l'opération fictive ?"}},
+            {"text": "Ouvre autre ouvrant pièce bêta", "expected": {
+                "intent_type": "control", "action": "turn_on", "entity_id": "switch.other_example",
+                "risk_level": 2, "confirmation_required": True, "warning": "Confirmer l'opération fictive ?"}},
+            {"text": "Quel est l'état spot", "expected": {"intent_type": "query", "entity_id": "light.example_a"}},
+        ]
+        tests.write_text("# original comment\n" + yaml.safe_dump({"tests": cases}, allow_unicode=True, sort_keys=False))
+        choices = parse_bindings(["O01=F001,raw_on_closed", "O02=binary_sensor.other_contact,contact_on_closed"])
+        return root, tests, choices
+
+    def test_opening_migration_raw_and_endstop_contracts_with_no_ha(self):
+        from migrate_opening_bindings import prepare, run
+        root, tests, choices = self._opening_migration_fixture()
+        original = {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
+        lines = []
+        with patch("migrate_opening_bindings.test_paths", return_value=[tests]), \
+                patch.object(runner.rclpy, "init", create=True) as init:
+            p = prepare(root, choices)
+            run(root, choices, emit=lines.append)
+            init.assert_not_called()
+        data = yaml.safe_load(p.candidate["knowledge/home_objects.yaml"])
+        self.assertEqual(len(data["opening_bindings"]), 2)
+        self.assertEqual(data["opening_bindings"][0]["feedback_states"],
+                         {"on": "indication_closed", "off": "indication_open"})
+        self.assertEqual(data["opening_bindings"][1]["feedback_states"],
+                         {"on": "closed", "off": "not_closed"})
+        self.assertTrue(all(b["command_mode"] == "step_by_step" for b in data["opening_bindings"]))
+        self.assertEqual(len(p.before), 1)
+        self.assertEqual(len(p.same_contract), 2)
+        self.assertEqual(len(p.after), 4)
+        self.assertNotIn("binary_sensor.other_contact", " ".join(lines))
+        self.assertIn("APPLY_ELIGIBLE: YES", lines)
+        self.assertEqual(original, {p: p.read_bytes() for p in root.rglob("*") if p.is_file()})
+
+    def test_opening_migration_apply_and_preserve_historical_questions(self):
+        from migrate_opening_bindings import run, perform_apply
+        root, tests, choices = self._opening_migration_fixture()
+        original = tests.read_bytes()
+        lines = []
+        with patch("migrate_opening_bindings.test_paths", return_value=[tests]):
+            token = run(root, choices, emit=lambda _: None)
+            self.assertTrue(perform_apply(root, choices, token, emit=lines.append), lines)
+        backup, = (root / "migration_backups").glob("b4_*")
+        self.assertEqual((backup / "tests/opening.yaml").read_bytes(), original)
+        data = yaml.safe_load(tests.read_text())["tests"]
+        old = yaml.safe_load(original)["tests"]
+        self.assertEqual([x["text"] for x in data], [x["text"] for x in old])
+        self.assertEqual(data[0]["read"]["codes"],
+                         ["HA_OPENING_INDICATION_CLOSED", "HA_OPENING_INDICATION_OPEN"])
+        for case in data[1:3]:
+            self.assertEqual(case["expected"]["action"], "open")
+            self.assertEqual(case["expected"]["status"], "rejected")
+            self.assertEqual(case["expected"]["reason_code"], "OPENING_STEP_BY_STEP")
+            self.assertNotIn("confirmation_required", case["expected"])
+        self.assertEqual(data[3], old[3])
+        self.assertTrue(tests.read_text().startswith("# original comment"))
+        self.assertIn("B3 PRIVATE PASS: 9/9", lines)
+
+    def test_opening_migration_token_and_rollback(self):
+        import os
+        from migrate_opening_bindings import run, perform_apply
+        root, tests, choices = self._opening_migration_fixture()
+        original = {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
+        lines, calls = [], []
+        def fail_second(staged, destination):
+            os.replace(staged, destination)
+            calls.append(destination)
+            if len(calls) == 2:
+                raise OSError("private failure")
+        with patch("migrate_opening_bindings.test_paths", return_value=[tests]):
+            token = run(root, choices, emit=lambda _: None)
+            self.assertFalse(perform_apply(root, choices, "0"*64, emit=lines.append))
+            self.assertIn("PROPOSAL_ID_MISMATCH", " ".join(lines))
+            self.assertFalse(perform_apply(root, choices, token, replace=fail_second, emit=lines.append))
+        self.assertIn("ROLLBACK PASS", lines)
+        self.assertTrue(all(p.read_bytes() == raw for p, raw in original.items()))
+        self.assertFalse((root / ".b3_migration.lock").exists())
+
+    def test_instantaneous_opening_indication_does_not_assert_position(self):
+        from qbo_home_intent.opening_bindings import OpeningBinding
+        from qbo_home_intent.response_builder import format_opening_feedback
+        binding = OpeningBinding("switch.example", "", "step_by_step", "binary_sensor.example",
+                                 {"on": "indication_closed", "off": "indication_open"}, "")
+        for state, code, word in (("on", "HA_OPENING_INDICATION_CLOSED", "fermé"),
+                                  ("off", "HA_OPENING_INDICATION_OPEN", "ouvert")):
+            ok, spoken, actual = format_opening_feedback(binding, state, "{}")
+            self.assertTrue(ok)
+            self.assertEqual(actual, code)
+            self.assertIn("indique " + word + " à cet instant", spoken)
+            self.assertNotIn("l'ouvrant est", spoken)
+        self.assertFalse(format_opening_feedback(binding, "unknown", "{}")[0])
+
     def test_bounded_call_cancels(self):
         cli = Mock()
         future = cli.call_async.return_value

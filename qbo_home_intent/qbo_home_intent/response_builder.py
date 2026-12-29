@@ -98,6 +98,8 @@ _OPENING_STATES = {
     "not_closed": ("l'ouvrant n'est pas en position fermée", "HA_OPENING_NOT_CLOSED"),
     "open": ("l'ouvrant est ouvert", "HA_OPENING_OPEN"),
     "not_open": ("l'ouvrant n'est pas en position ouverte", "HA_OPENING_NOT_OPEN"),
+    "indication_open": ("le retour de position indique ouvert à cet instant", "HA_OPENING_INDICATION_OPEN"),
+    "indication_closed": ("le retour de position indique fermé à cet instant", "HA_OPENING_INDICATION_CLOSED"),
 }
 READ_CODES_BY_CLASS = {
     **{kind: frozenset(code for _, code in states.values()) for kind, states in _STATES.items()},

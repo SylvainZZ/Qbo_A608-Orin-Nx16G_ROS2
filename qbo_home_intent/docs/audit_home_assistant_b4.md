@@ -936,3 +936,48 @@ confirmation indépendante, schéma et revue sans ROS), B1 28/28,
 B3 56/56, B4 LIGHT 20/20 et 11 tests de ressources. La qualification
 des liaisons privées et des codes de lecture attendus reste à faire
 avec l'opérateur. Aucun changement de fichier privé.
+
+### B4.4D — Application des relations à impulsion et indication brute
+
+L'opérateur confirme le pilotage par impulsion pas-à-pas et le sens des
+contacts. Un signal brut susceptible d'alterner pendant un déplacement
+utilise les valeurs `indication_open` / `indication_closed`, et les codes
+`HA_OPENING_INDICATION_OPEN` / `HA_OPENING_INDICATION_CLOSED` : la réponse
+précise qu'il s'agit de l'indication instantanée du retour et ne déduit
+pas une position physique certaine. Le décodage temporel (fréquences,
+stabilité et pertes d'événements) est différé. Pour un contact de fin de
+course fermé, les valeurs restent `closed` / `not_closed`.
+
+Le script `scripts/migrate_opening_bindings.py` accepte des choix explicites
+de la revue Oxx/Fxxx ou un ID exact de binary_sensor confirmé par
+l'opérateur. Un capteur absent du référentiel peut ainsi être ajouté
+avec libellé générique non conversationnel ; son existence et son
+état actuel restent à vérifier en lecture seule. La zone candidate
+doit être vérifiée localement. Toute contradiction est refusée.
+Les modes disponibles sont raw_on_closed/raw_on_open (indication
+instantanée) et contact_on_closed/contact_on_open (fin de course fermé).
+Aucun import ni lecture HA, aucune commande.
+
+Exemple fictif :
+
+```bash
+BINDINGS=(--bind O01=F001,raw_on_closed --bind O02=binary_sensor.example_contact,contact_on_closed)
+python3 -B qbo_home_intent/scripts/migrate_opening_bindings.py --dry-run "${BINDINGS[@]}" --local-details
+# Vérifier les lignes LOCAL, le précontrôle 9/9 et APPLY_ELIGIBLE: YES
+read -r -p "PROPOSAL_ID : " PLAN
+python3 -B qbo_home_intent/scripts/migrate_opening_bindings.py --apply "${BINDINGS[@]}" --expect-plan "$PLAN"
+```
+
+Le dry-run conserve les phrases et cible explicitement les seules
+anciennes assertions d'ouverture qui exigeaient turn_on et confirmation.
+Après qualification d'un pas-à-pas, le contrat correct est une intention
+open, refusée avec OPENING_STEP_BY_STEP. La simulation ne doit pas
+présenter une impulsion comme ouverture confirmable. Le test de lecture
+de retour reçoit des codes de réponse explicites. Le rapport sépare
+le score à contrat historique inchangé et le score après correction
+des seules attentes obsolètes. Aucune autre phrase ou assertion modifiée.
+Le jeton lie les fichiers et les choix ; application avec Home Intent
+arrêté, verrou B3, sauvegarde vérifiée des sept YAML et des tests,
+remplacements atomiques par fichier, contrôle 9/9 et rollback vérifié
+sur erreur interceptée. B4 RUNNER 89/89 (quatre nouveaux tests fictifs
+de migration, sauvegarde, retour arrière et indication instantanée).
