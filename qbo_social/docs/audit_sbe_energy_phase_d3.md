@@ -116,3 +116,37 @@ MINIMAL via l'interface. Respecter les confirmations. Si un marqueur
 d'incertitude existe, réconcilier via la procédure web validée, ne pas
 supprimer le marqueur. L'armement au boot ne sera décidé qu'après
 qualification réelle de ce cycle.
+
+## Résultat réel D3 — bootstrap autorisé (PASS, premier essai)
+
+Retour opérateur du 29 décembre 2026 à 11:19:25 UTC sur Qbo, batterie,
+packages compilés sans symlink-install et trois services actifs.
+Version qualifiée : 222c3ad. Commande :
+
+    ros2 run qbo_social energy_runtime_check --arm-minimal --seconds 60 --expect-minimal
+
+- Les cinq nœuds installés et endpoints de l'exécuteur restreint sont
+  conformes ; heartbeats World Model, manager décisionnel et Behavior Engine
+  présents ; un unique Bringup Manager disponible.
+- Autorisation à usage unique acceptée (120 s), puis une intention autonome
+  et un retour REQUESTED suivi de LAUNCH_CONFIRMED. Le vérificateur n'a
+  envoyé aucun START direct. Le lancement est confirmé mais ce retour ne
+  constitue pas, à lui seul, une qualification matérielle.
+- Fenêtre nominale de 60 s : 121 décisions NORMAL sur 121 et 122
+  comportements NORMAL sur 122, aucun avertissement/proposition énergétique,
+  aucune intention générique exécutable, aucune répétition de bootstrap.
+  Contrats passifs de décision et de comportement conservés.
+- Historique daily actif, même session, aucune perte et écritures en
+  progression ; 16 enregistrements dont 9 échantillons Jetson valides,
+  5 transitions, 10 intervalles et 1 initial. Ensembles de profils observés :
+  vide et MINIMAL. Aucun échantillon inventé, session ouverte lisible sur disque.
+  VDD_IN Jetson min/moyenne d'échantillons/max : 6,8 / 7,1778 / 9,1 W.
+  La moyenne n'est pas pondérée dans le temps ; pas de Wh de démarrage,
+  puissance totale, SOC ou autonomie résiduelle déduits.
+- RESULT PASS. Le SBE reste installé et actif à la fin du contrôle.
+
+Restent à qualifier ensemble : reprise manuelle via HTTPS (STATUS, STOP,
+absence de relance et START), puis autorisation automatique au démarrage
+à froid avec politique de non-relance après STOP manuel. Ne pas confondre
+l'armement explicite déjà validé et le démarrage automatique permanent.
+Pas de modification comportementale ni de fusion dans main à ce stade.
