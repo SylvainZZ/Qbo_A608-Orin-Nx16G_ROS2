@@ -56,6 +56,11 @@ class SocialActionExecutor(Node):
                 self.speech_decision_sub = self.create_subscription(SocialEvent, '/qbo_social/energy_decision', self._on_speech_decision, 10)
                 self.speech_timer = self.create_timer(0.25, self._poll_speech)
                 self.get_logger().info('Action Executor: restricted energy announcements enabled')
+            self.dialogue = None
+            self.declare_parameter('energy_dialogue_enabled', False)
+            if self.get_parameter('energy_announcements_enabled').value and self.get_parameter('energy_dialogue_enabled').value:
+                from qbo_social.dialogue_ros import DialogueExecutor
+                self.dialogue = DialogueExecutor(self)
             self.get_logger().info('Action Executor: restricted authorized profile bootstrap')
             return
 
@@ -224,7 +229,7 @@ class SocialActionExecutor(Node):
                     self._speech_result(ident, kind, 'SUPPRESSED', 'Higher priority announcement waiting')
                     return
                 self._speech_result(old_id, old_kind, 'CANCELED', 'Superseded by newer announcement')
-            self._speech_next = (ident, kind, decision_stamp, time.monotonic() + (130.0 if self._speech_inflight else 30.0))
+            self._speech_next = (ident, kind, decision_stamp, time.monotonic() + (130.0 if self._speech_inflight else 65.0 if self.dialogue is not None and self.dialogue.speaking() else 30.0))
         except (ValueError, TypeError, AttributeError, OverflowError):
             return
 
@@ -249,6 +254,10 @@ class SocialActionExecutor(Node):
                 except Exception as exc:
                     self._speech_result(ident, kind, 'INDETERMINATE', type(exc).__name__)
         if self._speech_next is None:
+            return
+        # The physical TTS queue is shared. D5 takes precedence over all new
+        # dialogue speech; only a previously issued bounded speech can finish.
+        if self.dialogue is not None and self.dialogue.speaking():
             return
         ident, kind, decision_stamp, deadline = self._speech_next
         if now >= deadline:

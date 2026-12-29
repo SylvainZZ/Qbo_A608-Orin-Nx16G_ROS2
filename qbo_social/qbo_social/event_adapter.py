@@ -18,7 +18,13 @@ class SocialEventAdapter(Node):
         if self.get_parameter('energy_observation_only').value:
             self.pub_event = self.create_publisher(SocialEvent, '/qbo_social/events', 10)
             self.diagnostics_adapter = DiagnosticsAdapter(self, energy_only=True)
-            self.get_logger().info('Energy observation only: no social adapters or inspector')
+            self.declare_parameter('energy_dialogue_enabled', False)
+            if self.get_parameter('energy_dialogue_enabled').value:
+                from qbo_social.dialogue_ros import DialogueInput
+                self.dialogue = DialogueInput(self)
+                self.get_logger().info('Qualified energy observations and restricted dialogue input')
+            else:
+                self.get_logger().info('Energy observation only: no social adapters or inspector')
             return
 
         # Legacy path stays unchanged pending separate functional qualification.

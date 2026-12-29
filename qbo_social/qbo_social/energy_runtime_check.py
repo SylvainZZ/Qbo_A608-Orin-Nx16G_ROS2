@@ -25,6 +25,13 @@ PUBLISHERS = {
 SPEECH_PUBLISHERS = {"/qbo_social/energy_announcement_intent": "qbo_social_behavior_engine",
                      "/qbo_social/energy_announcement_result": "qbo_social_action_executor"}
 
+DIALOGUE_PUBLISHERS = {
+    "/qbo_social/dialogue_state": "qbo_social_behavior_engine",
+    "/qbo_social/dialogue_input": "qbo_social_event_adapter",
+    "/qbo_social/dialogue_intent": "qbo_social_behavior_engine",
+    "/qbo_social/dialogue_result": "qbo_social_action_executor",
+}
+
 NOMINAL_SOURCES = {
     "NORMAL": "BATTERY",
     "CHARGING": "EXTERNAL_CHARGE_DECLARED",
@@ -65,6 +72,8 @@ def main():
     parser.add_argument("--expect-voice", action="store_true", help="Qualify exactly MINIMAL and VOICE_OUTPUT plus restricted speech graph")
     parser.add_argument("--expect-dialogue", action="store_true",
                         help="Qualify MINIMAL, VOICE_OUTPUT, VOICE_INPUT and CONVERSATION_ENGINE")
+    parser.add_argument("--expect-dialogue-session", action="store_true",
+                        help="Require the D6.3 restricted exchange endpoints")
     parser.add_argument("--wait-ready", type=int, default=60, help="Startup/nominal wait in seconds (10..300)")
     parser.add_argument("--db", default=DEFAULT_DB)
     parser.add_argument("--arm-minimal", action="store_true",
@@ -99,6 +108,7 @@ def main():
     executor.add_node(node)
     failures = []
     data = {"state": [], "decision": [], "behavior": []}
+    dialogue_states = []
     proposals = []
     trace_count = 0
     boot_intents, boot_results = [], []
@@ -127,12 +137,32 @@ def main():
             speech = any(publishers(topic) for topic in SPEECH_PUBLISHERS)
             if args.expect_voice and not speech:
                 return False
-            expected = {**PUBLISHERS, **(SPEECH_PUBLISHERS if speech else {})}
+            dialogue = any(publishers(topic) for topic in DIALOGUE_PUBLISHERS)
+            if args.expect_dialogue_session and not dialogue:
+                return False
+            if dialogue and not speech:
+                return False
+            expected = {**PUBLISHERS, **(SPEECH_PUBLISHERS if speech else {}),
+                        **(DIALOGUE_PUBLISHERS if dialogue else {})}
             subs = {"/qbo_social/bootstrap_intent"}
             clients = {"/qbo_bringup/manage_profile"}
             if speech:
                 subs |= {"/qbo_social/energy_decision", "/qbo_social/energy_announcement_intent"}
                 clients.add("/qbo_driver/say_to_TTS")
+            if dialogue:
+                adapter = {topic for topic, _ in node.get_subscriber_names_and_types_by_node(
+                    "qbo_social_event_adapter", "/")}
+                behavior = {topic for topic, _ in node.get_subscriber_names_and_types_by_node(
+                    "qbo_social_behavior_engine", "/")}
+                if not {"/listen", "/tts_active", "/qbo_social/dialogue_state"}.issubset(adapter):
+                    return False
+                if not {"/qbo_social/dialogue_input", "/qbo_social/dialogue_result",
+                        "/qbo_social/energy_announcement_result"}.issubset(behavior):
+                    return False
+                if "/listen" in behavior or "/listen" in subs:
+                    return False
+                subs.add("/qbo_social/dialogue_intent")
+                clients.add("/aiml/dialogue_turn")
             return (all(counts[name] == 1 for name in NODES) and no_executable()
                     and all(publishers(topic) == [name] for topic, name in expected.items())
                     and {topic for topic, _ in node.get_subscriber_names_and_types_by_node(EXECUTOR, "/")}
@@ -162,6 +192,17 @@ def main():
                 and (not args.expect_dialogue or dialogue_ready(data["decision"][-1][1]))
                 and nominal_behavior(data["behavior"][-1][1], modes)
                 and data["decision"][-1][1].get("mode") == data["behavior"][-1][1].get("mode"))
+
+    def on_dialogue_state(msg):
+        if msg.source != "behavior_engine" or msg.event_type != "DIALOGUE_STATE":
+            return
+        try:
+            row = json.loads(msg.payload_json)
+            if row.get("action_executed") is not False or row.get("audible_confirmed") is not None:
+                failures.append("Unsafe dialogue state")
+            dialogue_states.append((time.monotonic(), row.get("phase")))
+        except (ValueError, TypeError, AttributeError):
+            failures.append("Malformed dialogue state")
 
     def on_proposal(msg):
         try:
@@ -219,7 +260,7 @@ def main():
             spin(3.0)
             check("No existing SBE nodes", not (NODES | {EXECUTOR}).intersection(node.get_node_names()))
             check("No executable intent publishers", no_executable())
-            check("No existing energy publishers", all(node.count_publishers(t) == 0 for t in set(PUBLISHERS) | set(SPEECH_PUBLISHERS)))
+            check("No existing energy publishers", all(node.count_publishers(t) == 0 for t in set(PUBLISHERS) | set(SPEECH_PUBLISHERS) | set(DIALOGUE_PUBLISHERS)))
         else:
             subscriptions = [
                 node.create_subscription(SocialEvent, "/qbo_social/energy_state",
@@ -235,10 +276,15 @@ def main():
                 node.create_subscription(BehaviorIntent, "/qbo_social/energy_announcement_intent", on_utterance, 10),
                 node.create_subscription(SocialEvent, "/qbo_social/energy_announcement_result", on_speech_result, 10),
             ]
+            if args.expect_dialogue_session:
+                subscriptions.append(node.create_subscription(SocialEvent, "/qbo_social/dialogue_state",
+                                                               on_dialogue_state, 10))
             deadline = time.monotonic() + args.wait_ready
             while time.monotonic() < deadline and not failures:
                 spin(0.5)
-                ready = expected_graph() and all(data[k] for k in data)
+                ready = (expected_graph() and all(data[k] for k in data)
+                         and (not args.expect_dialogue_session or
+                              bool(dialogue_states and dialogue_states[-1][1] == "IDLE")))
                 if ready and (args.arm_minimal or not modes or nominal_ready()):
                     break
             if not check("Five installed SBE nodes / restricted executor endpoints", expected_graph()):
@@ -302,6 +348,7 @@ def main():
                 boot_results.clear()
             for rows in data.values():
                 rows.clear()
+            dialogue_states.clear()
             proposals.clear()
             utterances.clear()
             speech_results.clear()
@@ -315,6 +362,8 @@ def main():
                 for kind, rows in data.items():
                     if time.monotonic() - (rows[-1][0] if rows else started) >= 3.0:
                         failures.append(kind + " heartbeat lost")
+                if args.expect_dialogue_session and time.monotonic() - (dialogue_states[-1][0] if dialogue_states else started) >= 3:
+                    failures.append("Dialogue heartbeat lost")
                 if modes and any(
                         row.get("mode") in ("CRITICAL", "LOW_BATTERY", "ENERGY_SAVING")
                         for _, row in data["decision"][-4:]):
@@ -327,6 +376,9 @@ def main():
             print("Proposals:", [kind for kind, _ in proposals], "traces observed:", trace_count)
             check("Live heartbeats across window", all(len(rows) >= args.seconds for rows in data.values()))
             check("No generic executable intents", no_executable())
+            if args.expect_dialogue_session:
+                check("Dialogue heartbeat and no unsolicited exchange in quiet window",
+                      len(dialogue_states) >= args.seconds and all(phase == "IDLE" for _, phase in dialogue_states))
             check("Decision contract remains passive", bool(decisions) and all(
                 r.get("observation_only") is True and r.get("intent_published") is False
                 and r.get("action_executed") is False for r in decisions))

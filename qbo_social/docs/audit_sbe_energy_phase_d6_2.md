@@ -71,3 +71,19 @@ ne pas réarmer automatiquement. L'arrêt manuel depuis le web reste
 prioritaire ; test de STOP manuel du dernier profil puis absence de
 redémarrage, ensuite START manuel si souhaité. Dialogue session et
 mémoire à 90 jours sont la phase suivante après qualification.
+
+## Résultat réel — 29 décembre 2026
+
+PASS confirmé par l'opérateur. Boot (heure locale Europe/Paris) :
+MINIMAL 15:52:46, VOICE_OUTPUT 15:52:48, VOICE_INPUT 15:53:05,
+CONVERSATION_ENGINE 15:53:12 (consommations d'armements, exactement
+une par profil ; launch RUNNING une seconde plus tard dans chaque cas).
+Test runtime à 14:53:49 UTC : 121 décisions et 121 comportements CHARGING,
+4 profils fonctionnellement prêts sur au moins 95 % des décisions,
+aucune annonce imprévue ni intention générique, historique quotidien
+sans perte. Session af35ae768087482fbfc02c16e8adb0db : 18 échantillons,
+15 Jetson valides, 7,2–14,2 W, moyenne arithmétique 9,26 W sur plusieurs
+jeux de profils (démarrage inclus, ni consommation totale ni régime
+stationnaire des quatre profils). D6.1 à 14:55:04 UTC : 12/12 cas
+synthétiques, diagnostics AIML/Whisper et route qualifiés. Pas encore
+de validation acoustique ni de mémoire d'échange à ce stade.

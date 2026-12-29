@@ -12,13 +12,13 @@ from launch_ros.actions import Node
 
 # Explicit safe path: no arbitrary legacy parameter file passed to nodes.
 NODES = (
-    ("event_adapter", "qbo_social_event_adapter", {"energy_observation_only": True}),
+    ("event_adapter", "qbo_social_event_adapter", {"energy_observation_only": True, "energy_dialogue_enabled": True}),
     ("world_model", "qbo_social_world_model", {"energy_observation_only": True,
                                               "energy_history_enabled": True,
                                               "energy_history_session_kind": "daily"}),
     ("system_mode_manager", "qbo_system_mode_manager", {"energy_decision_only": True}),
-    ("behavior_engine", "qbo_social_behavior_engine", {"energy_behavior_only": True, "energy_announcements_enabled": True}),
-    ("action_executor", "qbo_social_action_executor", {"energy_bootstrap_only": True, "energy_announcements_enabled": True}),
+    ("behavior_engine", "qbo_social_behavior_engine", {"energy_behavior_only": True, "energy_announcements_enabled": True, "energy_dialogue_enabled": True}),
+    ("action_executor", "qbo_social_action_executor", {"energy_bootstrap_only": True, "energy_announcements_enabled": True, "energy_dialogue_enabled": True}),
 )
 
 

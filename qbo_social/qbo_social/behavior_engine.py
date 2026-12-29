@@ -43,6 +43,11 @@ class SocialBehaviorEngine(Node):
                 self.announcement_test = self.create_service(Trigger, '/qbo_social/test_energy_announcement', self._test_announcement)
                 self._announcement_pending = None
                 self._last_test_s = None
+            self.dialogue = None
+            self.declare_parameter('energy_dialogue_enabled', False)
+            if self.announcements_enabled and self.get_parameter('energy_dialogue_enabled').value:
+                from qbo_social.dialogue_ros import DialogueBehavior
+                self.dialogue = DialogueBehavior(self)
             self._last_energy_trace = None
             self._energy_published_s = None
             self.energy_timer = self.create_timer(0.5, self._energy_watchdog)
@@ -236,6 +241,8 @@ class SocialBehaviorEngine(Node):
         msg.payload_json = json.dumps({'announcement_id': announcement_id, 'kind': kind,
                                        'decision_stamp_ns': decision_stamp})
         self.announcement_pub.publish(msg)
+        if self.dialogue is not None:
+            self.dialogue.energy_announced(announcement_id, kind)
         self.get_logger().info(f'Energy announcement proposed: {kind} id={announcement_id}')
         return announcement_id
 

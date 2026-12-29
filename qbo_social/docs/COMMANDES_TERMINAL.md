@@ -309,3 +309,49 @@ Pour désactiver au prochain boot, retirer seulement le drop-in D6 puis
 daemon-reload (ne pas effacer de boot claim). STOP manuel annule les
 admissions en cours et conserve le contrôle web. Ne pas redémarrer
 le manager avec des profils actifs pour tenter de réarmer.
+
+## 13. D6.3 — échanges SBE / AIML
+
+Mettre à jour et compiler uniquement qbo_social, sans symlink-install,
+en gardant qbo_bringup et qbo_interface actifs ainsi que leurs profils.
+Arrêt/redémarrage uniquement de qbo_social_energy.service.
+
+```bash
+cd ~/qbo_ws/src
+git status --short --branch
+git pull --ff-only
+cd ~/qbo_ws
+sudo systemctl stop qbo_social_energy.service
+rm -rf build/qbo_social install/qbo_social
+source /opt/ros/humble/setup.bash
+colcon build --packages-select qbo_social
+source install/setup.bash
+sudo systemctl start qbo_social_energy.service
+systemctl is-active qbo_social_energy qbo_bringup qbo_interface
+```
+
+Si le dépôt est sur la branche feat/sbe-energy-reliability et sans
+modification locale incompatible. La suppression est limitée aux deux
+répertoires générés du package, pas aux sources ni à la base SQLite.
+Ne pas effacer de boot claim, débrancher le chargeur ni relancer Bringup.
+
+Contrôle passif en silence :
+```bash
+ros2 run qbo_social energy_runtime_check --seconds 60 --expect-operating --expect-voice --expect-dialogue --expect-dialogue-session --wait-ready 180
+```
+
+Contrôle vocal groupé, explicitement autorisé :
+```bash
+ros2 param set /qbo_social_behavior_engine dialogue_test_enabled true
+ros2 run qbo_social dialogue_session_check --wait-ready 180
+ros2 param set /qbo_social_behavior_engine dialogue_test_enabled false
+```
+Suivre les instructions du probe, ne pas parler durant la vérification
+d'expiration. Confirmer l'audibilité réelle. Désactiver le test même
+après interruption. Lecture d'état sans contenu parlé :
+```bash
+ros2 topic echo /qbo_social/dialogue_state
+```
+Ctrl+C pour quitter. Ne pas faire d'echo de /listen ni des canaux
+transportant le texte si l'objectif est seulement de diagnostiquer
+l'état. Un état confirmé TTS ne confirme pas une charge ou une action.

@@ -126,6 +126,8 @@ class RuntimeContractTest(unittest.TestCase):
         self.assertIs(options["action_executor"]["energy_bootstrap_only"], True)
         self.assertIs(options["action_executor"]["energy_announcements_enabled"], True)
         self.assertIs(options["behavior_engine"]["energy_announcements_enabled"], True)
+        for name in ("event_adapter", "behavior_engine", "action_executor"):
+            self.assertIs(options[name]["energy_dialogue_enabled"], True)
         self.assertEqual(len(description) - len(nodes), 5)
 
     def test_real_behavior_engine_energy_wiring_and_proposal(self):
