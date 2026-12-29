@@ -93,3 +93,6 @@
     # Seuil minimum de confiance pour accepter une transcription (0.0 a 1.0).
     min_confidence: 0.5
 
+
+    # Confidentialité : ne pas journaliser les paroles transcrites.
+    log_transcripts: false

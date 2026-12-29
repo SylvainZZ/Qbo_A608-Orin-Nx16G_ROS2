@@ -14,6 +14,7 @@ from rclpy.executors import ExternalShutdownException
 from std_msgs.msg import Bool
 from qbo_msgs.msg import ListenResult
 from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus, KeyValue
+from rcl_interfaces.msg import ParameterDescriptor
 from rclpy.qos import QoSProfile, ReliabilityPolicy, DurabilityPolicy
 
 from qbo_driver.listen_segmentation import (
@@ -149,6 +150,7 @@ class ListenNode(Node):
         self.declare_parameter("whisper_model", "small")
         self.declare_parameter("whisper_device", "cuda")
         self.declare_parameter("debug_segment_metrics", False)
+        self.declare_parameter("log_transcripts", False, ParameterDescriptor(read_only=True))
         self.declare_parameter("min_confidence", 0.5)  # 0.0..1.0
 
         sr = int(self.get_parameter("sample_rate").value)
@@ -191,6 +193,7 @@ class ListenNode(Node):
         model_size = self.get_parameter("whisper_model").value
         whisper_device = self.get_parameter("whisper_device").value
         self.debug_segment_metrics = bool(self.get_parameter("debug_segment_metrics").value)
+        self.log_transcripts = bool(self.get_parameter("log_transcripts").value)
         self.min_confidence = float(self.get_parameter("min_confidence").value) # 0.0..1.0
 
         # ---- Blacklist des hallucinations Whisper courantes ----
@@ -300,6 +303,7 @@ class ListenNode(Node):
                 "Frame age s": age, "State": "INHIBITED" if blocked and level != 2 else self.state,
                 "TTS inhibited": blocked, "Queue depth": self.buffer_queue.qsize(),
                 "Dropped frames": self.dropped, "Inhibited frames": self.inhibited,
+                "Transcript logging": self.log_transcripts,
                 "Accepted utterances": self.accepted, "Rejected utterances": self.rejected,
                 "Inference failures": self.inference_failures, "Hard caps": self.hard_caps,
                 "Last confidence": self.last_confidence,
@@ -544,7 +548,8 @@ class ListenNode(Node):
             self.accepted += 1
         if self.context.ok() and not self.stop_evt.is_set():
             self.get_logger().info(
-                f"📝 ({conf:.2f}) {text} [speech_ratio={utterance.speech_ratio:.2f}, "
+                f"📝 ({conf:.2f}) {text if self.log_transcripts else '[texte non journalisé]'} "
+                f"[speech_ratio={utterance.speech_ratio:.2f}, "
                 f"utt_ms={utterance.duration_ms}, inference_s={elapsed:.3f}]")
 
     def destroy_node(self):

@@ -1,0 +1,19 @@
+# D6 v1: linguistic interpretation only. No action authorization or telemetry.
+uint16 version
+string exchange_id
+string turn_id
+string reply_to
+string question_kind
+string text
+---
+uint16 version
+string exchange_id
+string turn_id
+string reply_to
+bool success
+string reply_class
+string intent_id
+string reason
+string response_text
+# -1 = no explicit bounded delay. This is a human request, not remaining runtime.
+int32 defer_seconds

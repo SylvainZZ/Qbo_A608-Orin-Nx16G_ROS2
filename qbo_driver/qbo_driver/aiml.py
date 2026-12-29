@@ -9,12 +9,14 @@ from rclpy.executors import ExternalShutdownException
 from ament_index_python.packages import get_package_share_directory
 from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus, KeyValue
 from rcl_interfaces.msg import ParameterDescriptor
-from qbo_msgs.srv import GenerateText
+from qbo_msgs.srv import GenerateText, DialogueTurn
 from std_srvs.srv import Trigger
 
 # 🔽 Imports internes — AIML conserve uniquement RAG + LLM
 # Les modules intent_engine, parameter_extractors, diagnostics_parser
 # et event_manager sont désormais gérés par le SBE.
+from qbo_driver.qbo_aiml.dialogue_turn import VERSION as DIALOGUE_VERSION, interpret, invalid
+from qbo_driver.qbo_aiml.structured_contract import Utterance
 from qbo_driver.qbo_aiml.index_store import DEFAULT_INDEX_DIR, IndexStore
 from qbo_driver.qbo_aiml.runtime_v2 import (
     RuntimeV2, ShadowEvaluator, MODES, DEFAULT_MODEL_DIR, DEFAULT_MODE,
@@ -173,6 +175,12 @@ class AIMLNode(Node):
                 self.generate_text_callback
             )
 
+            # Separate read-only linguistic boundary. Legacy GenerateText is unchanged.
+            self.dialogue_service = None
+            if self.engine_mode == "v2" and self.runtime is not None:
+                self.dialogue_service = self.create_service(
+                    DialogueTurn, '/aiml/dialogue_turn', self.dialogue_turn_callback)
+
             self.diag_pub = self.create_publisher(DiagnosticArray, '/diagnostics', 10)
             self.diag_timer = self.create_timer(1.0, self.publish_diagnostics)
             self.publish_diagnostics()
@@ -207,6 +215,7 @@ class AIMLNode(Node):
             "Engine": "Multilingual E5 / V2", "Mode": mode,
             "Embedding model": MODEL_ID, "Model revision": REVISION,
             "Ready": ready, "Bank passages": BANK_SIZE if ready else 0,
+            "Dialogue contract version": DIALOGUE_VERSION if self.dialogue_service else 0,
             "Bank SHA256": BANK_HASH if ready else "None",
             "Legacy index active": bool(candidate and self.bundle is not None),
             "Legacy vectorization available": bool(candidate),
@@ -322,6 +331,25 @@ class AIMLNode(Node):
         if mode == "shadow" and self.shadow:
             self.shadow.submit(request.type, request.text, request.context_json,
                                response.success, response.response_text)
+        return response
+
+    def dialogue_turn_callback(self, request, response):
+        # No client supplied facts, no TTS, no profile/HA/actuator calls.
+        response.version = DIALOGUE_VERSION
+        response.exchange_id = request.exchange_id[:32]
+        response.turn_id = request.turn_id[:32]
+        response.reply_to = request.reply_to[:32]
+        result = invalid("RUNTIME_UNAVAILABLE")
+        if self.engine_mode == "v2" and self.runtime is not None:
+            result = interpret(request.version, request.exchange_id, request.turn_id,
+                               request.reply_to, request.question_kind, request.text,
+                               route=lambda text: self.runtime.handle_structured(Utterance(text)))
+        response.success = result.success
+        response.reply_class = result.reply_class
+        response.intent_id = result.intent_id
+        response.reason = result.reason
+        response.response_text = result.response_text
+        response.defer_seconds = result.defer_seconds
         return response
 
     def destroy_node(self):

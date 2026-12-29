@@ -219,3 +219,30 @@ faire `sudo systemctl daemon-reload` et conserver D4 si souhaité.
 Un STOP manuel de VOICE_OUTPUT depuis le web laisse le SBE et les
 diagnostics actifs ; l'alerte vocale devient indisponible jusqu'à
 réactivation manuelle.
+
+## 11. D6.1 — qualification de l'interface dialogue
+
+Le nouveau service `/aiml/dialogue_turn` (qbo_msgs/srv/DialogueTurn)
+est linguistique seulement. L'ancien GenerateText est conservé.
+Ne pas invoquer le service sur des paroles privées dans un terminal
+journalisé. Aucun échange autonome SBE n'est encore activé.
+
+Après compilation de qbo_msgs, qbo_driver et qbo_social et redémarrage
+maîtrisé de Qbo, démarrer manuellement VOICE_INPUT puis CONVERSATION_ENGINE
+depuis le web (MINIMAL et VOICE_OUTPUT doivent déjà fonctionner).
+L'écoute transcrit toujours vers /listen lorsque le micro est actif ;
+le paramètre de démarrage log_transcripts=false empêche le log normal
+du texte. Aucun nouvel abonné vocal ni mémoire de texte n'est créé par D6.1.
+
+```bash
+ros2 run qbo_social dialogue_contract_check --wait-ready 300
+ros2 run qbo_social energy_runtime_check --seconds 120 --expect-operating --expect-voice --expect-dialogue --wait-ready 300
+```
+
+Le premier test utilise des phrases synthétiques transmises au vrai
+service AIML V2. Il ne fait parler ni bouger Qbo. Le second contrôle la
+chaîne énergétique installée avec les quatre profils et l'historique.
+En cas de FAIL, ne pas forcer une relance ni poursuivre avant analyse.
+Arrêt manuel possible par le web. Le démarrage autonome des deux
+nouveaux profils et l'activation d'échanges réels seront qualifiés
+séparément après ce contrôle.

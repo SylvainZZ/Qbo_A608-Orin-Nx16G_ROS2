@@ -57,6 +57,8 @@ def main():
     expectation.add_argument("--expect-operating", action="store_true",
                              help="Qualify NORMAL, CHARGING or EXTERNAL_POWER with MINIMAL only")
     parser.add_argument("--expect-voice", action="store_true", help="Qualify exactly MINIMAL and VOICE_OUTPUT plus restricted speech graph")
+    parser.add_argument("--expect-dialogue", action="store_true",
+                        help="Qualify MINIMAL, VOICE_OUTPUT, VOICE_INPUT and CONVERSATION_ENGINE")
     parser.add_argument("--wait-ready", type=int, default=60, help="Startup/nominal wait in seconds (10..300)")
     parser.add_argument("--db", default=DEFAULT_DB)
     parser.add_argument("--arm-minimal", action="store_true",
@@ -74,7 +76,11 @@ def main():
         parser.error("--arm-minimal requires a nominal expectation and cannot be used with --preflight")
     if args.expect_voice and not modes:
         parser.error("--expect-voice requires a nominal expectation")
+    if args.expect_dialogue and not args.expect_voice:
+        parser.error('--expect-dialogue requires --expect-voice and a nominal expectation')
     expected_profiles = ("MINIMAL", "VOICE_OUTPUT") if args.expect_voice else ("MINIMAL",)
+    if args.expect_dialogue:
+        expected_profiles += ("VOICE_INPUT", "CONVERSATION_ENGINE")
     if args.preflight and modes:
         parser.error("--preflight cannot be used with a nominal expectation")
     import rclpy

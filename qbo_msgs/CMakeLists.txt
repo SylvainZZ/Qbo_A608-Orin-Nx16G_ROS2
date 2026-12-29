@@ -53,6 +53,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "srv/SetFollowerStatus.srv"
   # qbo_driver
   "srv/GenerateText.srv"
+  "srv/DialogueTurn.srv"
   "srv/Text2Speach.srv"
   # qbo_bringup
   "srv/ManageProfile.srv"

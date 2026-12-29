@@ -28,6 +28,15 @@ class RuntimeExpectationTest(unittest.TestCase):
         row["observed"]["active_profiles"].append("VISION")
         self.assertFalse(nominal_decision(row, set(NOMINAL_SOURCES)))
 
+    def test_four_dialogue_profiles(self):
+        row = decision("NORMAL")
+        profiles = ("MINIMAL", "VOICE_OUTPUT", "VOICE_INPUT", "CONVERSATION_ENGINE")
+        row["observed"]["active_profiles"] = list(profiles)
+        self.assertTrue(nominal_decision(row, {"NORMAL"}, profiles))
+        self.assertFalse(nominal_decision(row, {"NORMAL"}))
+        row["observed"]["active_profiles"].append("NAVIGATION")
+        self.assertFalse(nominal_decision(row, {"NORMAL"}, profiles))
+
     def test_confirmation_and_faults_not_nominal(self):
         for key, value in (("confirmation_pending", True), ("missing", ["MISSING"]),
                            ("warnings", ["WARN"]), ("critical", ["CRITICAL"]),
