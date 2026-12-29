@@ -94,6 +94,10 @@ class EnergyModePolicy:
             "remaining_runtime_min": None,
             "minimal_bootstrap": {"state": "UNKNOWN", "arm_id": None, "ready": False},
             "voice_bootstrap": {"state": "UNKNOWN", "arm_id": None, "ready": False},
+            "input_bootstrap": {"state": "UNKNOWN", "arm_id": None, "ready": False},
+            "conversation_bootstrap": {"state": "UNKNOWN", "arm_id": None, "ready": False},
+            "functional_readiness": {name: None for name in
+                                     ("VOICE_OUTPUT", "VOICE_INPUT", "CONVERSATION_ENGINE")},
         }
         missing, conflicts, critical, warning = [], [], [], []
         if self.snapshot is None:
@@ -213,6 +217,27 @@ class EnergyModePolicy:
             token = voice_id if isinstance(voice_id, str) and re.fullmatch(r"[a-f0-9]{32}", voice_id) else None
             result["voice_bootstrap"] = {"state": voice_state, "arm_id": token,
                                          "ready": bool(voice_state == "ARMED" and token and voice_ready)}
+        for prefix, profile, prerequisites in (
+            ("voice", "VOICE_OUTPUT", ("MINIMAL",)),
+            ("input", "VOICE_INPUT", ("MINIMAL", "VOICE_OUTPUT")),
+            ("conversation", "CONVERSATION_ENGINE", ("MINIMAL", "VOICE_OUTPUT", "VOICE_INPUT"))
+        ):
+            result["functional_readiness"][profile] = field(profiles, prefix+"_functional_ready")
+            if prefix == "voice":
+                continue  # preserve D5 admission even with older managers
+            state = field(profiles, prefix+"_bootstrap_state")
+            token = field(profiles, prefix+"_bootstrap_id")
+            if state not in ("DISARMED", "ARMED", "CONSUMED", "CANCELED", "EXPIRED"):
+                continue
+            token = token if isinstance(token, str) and re.fullmatch(r"[a-f0-9]{32}", token) else None
+            ready = (state == "ARMED" and token and field(profiles, prefix+"_bootstrap_ready") is True
+                     and profiles["diagnostic_level"] == 0 and active is not None
+                     and set(active) == set(prerequisites) and count == len(prerequisites)
+                     and errors == [] and set(field(profiles, "tracked_profiles") or []) == set(prerequisites)
+                     and profile in (field(profiles, "available_profiles") or [])
+                     and profile not in (field(profiles, "disabled_profiles") or [])
+                     and "NAVIGATION" in (field(profiles, "disabled_profiles") or []))
+            result[prefix+"_bootstrap"] = {"state": state, "arm_id": token, "ready": bool(ready)}
         if active is None or count is None or errors is None:
             missing.append("PROFILE_CONTEXT_UNAVAILABLE")
         elif count != len(active):
@@ -254,6 +279,13 @@ class EnergyModePolicy:
                 self.pending_stamp = stamp
             if now_s - self.pending_since >= self.confirmation_s and self.distinct >= 2:
                 self.mode, self.pending = candidate, None
+        # Higher-load profiles are voluntary; never request them under
+        # uncertain, weak, critical or changing energy conditions.
+        allowed = (self.mode == candidate and self.pending is None
+                   and self.mode in ("NORMAL", "CHARGING", "EXTERNAL_POWER")
+                   and not (missing or conflicts or critical or warning))
+        for key in ("input_bootstrap", "conversation_bootstrap"):
+            facts[key]["ready"] = facts[key]["ready"] and allowed
         recommendation = RECOMMENDATIONS[self.mode]
         if self.mode == "LOW_BATTERY" and facts["source"] == "EXTERNAL_CHARGE_DECLARED":
             recommendation = "MONITOR_DECLARED_CHARGE"

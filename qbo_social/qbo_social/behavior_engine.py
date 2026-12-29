@@ -33,6 +33,7 @@ class SocialBehaviorEngine(Node):
             self.bootstrap_pub = self.create_publisher(BehaviorIntent, '/qbo_social/bootstrap_intent', 10)
             self._bootstrap_sent = None
             self._voice_bootstrap_sent = None
+            self._dialogue_bootstrap_sent = {}
             self.declare_parameter('energy_announcements_enabled', False)
             self.announcements_enabled = self.get_parameter('energy_announcements_enabled').value
             if self.announcements_enabled:
@@ -136,6 +137,7 @@ class SocialBehaviorEngine(Node):
                 self._consider_minimal_bootstrap(data)
                 if self.announcements_enabled:
                     self._consider_voice_bootstrap(data)
+                    self._consider_dialogue_bootstrap(data)
         except (ValueError, TypeError, OverflowError):
             return
 
@@ -182,6 +184,41 @@ class SocialBehaviorEngine(Node):
         self._voice_bootstrap_sent = arm_id
         self.bootstrap_pub.publish(msg)
         self.get_logger().info('Bootstrap: one authorized VOICE_OUTPUT request proposed')
+
+    def _consider_dialogue_bootstrap(self, decision):
+        # The manager owns admission; SBE owns energy/behavior selection.
+        if (decision.get('mode') not in ('NORMAL', 'CHARGING', 'EXTERNAL_POWER')
+                or decision.get('candidate_mode') != decision.get('mode')
+                or decision.get('confirmation_pending') is not False
+                or any(decision.get(key) != [] for key in ('missing', 'contradictions', 'critical', 'warnings'))):
+            return
+        observed = decision.get('observed', {})
+        for profile, prefix, required in (
+            ('VOICE_INPUT', 'input', {'MINIMAL', 'VOICE_OUTPUT'}),
+            ('CONVERSATION_ENGINE', 'conversation', {'MINIMAL', 'VOICE_OUTPUT', 'VOICE_INPUT'})
+        ):
+            boot = observed.get(prefix+'_bootstrap')
+            if (not isinstance(boot, dict) or boot.get('ready') is not True
+                    or boot.get('state') != 'ARMED'
+                    or set(observed.get('active_profiles') or []) != required):
+                continue
+            arm_id = boot.get('arm_id')
+            if (not isinstance(arm_id, str) or not re.fullmatch(r'[a-f0-9]{32}', arm_id)
+                    or self._dialogue_bootstrap_sent.get(profile) == arm_id
+                    or not self._unique_executor('/qbo_social/bootstrap_intent')):
+                continue
+            msg = BehaviorIntent()
+            stamp = self.get_clock().now().to_msg()
+            msg.header.stamp = msg.stamp = stamp
+            msg.header.frame_id = 'qbo_social'
+            msg.intent_type = 'BOOTSTRAP_PROFILE'
+            msg.priority = 1.0
+            msg.reason = 'AUTHORIZED_DIALOGUE_BOOTSTRAP'
+            msg.payload_json = json.dumps({'profile': profile, 'arm_id': arm_id})
+            self._dialogue_bootstrap_sent[profile] = arm_id
+            self.bootstrap_pub.publish(msg)
+            self.get_logger().info(f'Bootstrap: one authorized {profile} request proposed')
+            break
 
     def _unique_executor(self, topic):
         subscribers = self.get_subscriptions_info_by_topic(topic)

@@ -185,6 +185,47 @@ class RuntimeContractTest(unittest.TestCase):
             self.assertEqual(len(messages), 1)
             self.assertEqual(json.loads(messages[0].payload_json), {"profile": "MINIMAL", "arm_id": "a"*32})
 
+    def test_d6_bootstrap_wiring_qualified_once_and_no_generic_actions(self):
+        import json
+        from test_energy_policy import Replay, LOW
+        fake = modules()
+        fake["rclpy.node"].Node = FakeVoiceNode
+        fake["rclpy.executors"].ExternalShutdownException = RuntimeError
+        for name in ("SocialEvent", "WorldState", "BehaviorIntent", "DecisionTrace"):
+            setattr(fake["qbo_msgs.msg"], name, FakeMessage)
+        fake["qbo_msgs.srv"].ManageProfile = SimpleNamespace(Request=SimpleNamespace)
+        fake["qbo_msgs.srv"].Text2Speach = SimpleNamespace(Request=SimpleNamespace)
+        fake["std_msgs.msg"].Header = SimpleNamespace
+        fake["std_srvs.srv"].Trigger = SimpleNamespace
+        with patch.dict(sys.modules, fake):
+            be = load("test_behavior_d6_bootstrap", ROOT / "qbo_social/behavior_engine.py")
+            ex_mod = load("test_executor_d6_bootstrap", ROOT / "qbo_social/action_executor.py")
+            engine, executor = be.SocialBehaviorEngine(), ex_mod.SocialActionExecutor()
+            for profile, prefix, active, token in (
+                ("VOICE_INPUT", "input", "MINIMAL, VOICE_OUTPUT", "c"*32),
+                ("CONVERSATION_ENGINE", "conversation", "MINIMAL, VOICE_OUTPUT, VOICE_INPUT", "d"*32)
+            ):
+                p = {"active_profiles": active, "tracked_profiles": active,
+                     "active_profiles_count": str(len(active.split(","))),
+                     prefix+"_bootstrap_state": "ARMED", prefix+"_bootstrap_id": token,
+                     prefix+"_bootstrap_ready": "True"}
+                engine._consider_dialogue_bootstrap(Replay().send(0, profile=p, **LOW))
+                before = len(engine.pubs["/qbo_social/bootstrap_intent"])
+                healthy = Replay().stable(profile=p)
+                engine._consider_dialogue_bootstrap(healthy)
+                engine._consider_dialogue_bootstrap(healthy)
+                self.assertEqual(len(engine.pubs["/qbo_social/bootstrap_intent"]), before+1)
+                msg = engine.pubs["/qbo_social/bootstrap_intent"][-1]
+                self.assertEqual(json.loads(msg.payload_json)["profile"], profile)
+                executor._on_bootstrap(msg)
+                executor._poll_bootstrap()
+                executor._on_bootstrap(msg)
+            self.assertEqual([r.profile_name for r in executor.calls], ["VOICE_INPUT", "CONVERSATION_ENGINE"])
+            self.assertEqual([r.action for r in executor.calls],
+                             ["BOOTSTRAP_PROFILE:"+"c"*32, "BOOTSTRAP_PROFILE:"+"d"*32])
+            self.assertNotIn("/qbo_social/intent", executor.subs)
+            self.assertNotIn("/qbo_social/intent_raw", engine.pubs)
+
     def test_real_executor_has_one_client_and_no_generic_actions(self):
         import json
         fake = modules()

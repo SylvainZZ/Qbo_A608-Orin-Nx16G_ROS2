@@ -26,12 +26,15 @@ class ManagerHarness:
     _state_name = QboBringupManager._state_name
     _supervise_dependencies = QboBringupManager._supervise_dependencies
     _publish_diagnostics = QboBringupManager._publish_diagnostics
+    _dependent_ready = QboBringupManager._dependent_ready
 
     def __init__(self):
         self.active_profiles = {}
         self._failed_dependency_stops = set()
         self.bootstrap_gate = BootstrapGate()
-        self.profile_bootstrap_gates = {'VOICE_OUTPUT': BootstrapGate()}
+        self.profile_bootstrap_gates = {p: BootstrapGate() for p in ('VOICE_OUTPUT', 'VOICE_INPUT', 'CONVERSATION_ENGINE')}
+        self.profile_readiness = Mock()
+        self._functional_status = Mock(return_value=(True, 'READY'))
         self.boot_bootstrap_policy = 'DISABLED_THIS_BOOT'
         self.get_logger = Mock(return_value=Mock())
 
@@ -80,6 +83,39 @@ class ManagerPolicyTests(unittest.TestCase):
         self.request('VOICE_OUTPUT', 'STOP')
         self.assertFalse(self.request('VOICE_OUTPUT', 'BOOTSTRAP_PROFILE:' + token).success)
         self.assertEqual(gate.snapshot()[0], 'CANCELED')
+
+    def test_d6_chain_waits_for_functional_and_exact_prefix(self):
+        self.add_profile('MINIMAL')
+        self.add_profile('VOICE_OUTPUT')
+        gate = self.manager.profile_bootstrap_gates['VOICE_INPUT']
+        gate.arm(True, origin='BOOT', ttl_s=300)
+        token = gate.snapshot()[1]
+        (Path(self.manager.launch_dir) / 'voice_input.launch.py').touch()
+        self.manager._functional_status.return_value = (False, 'DIAGNOSTIC_STALE')
+        with patch('qbo_bringup.qbo_bringup_manager.ProfileProcess') as factory:
+            self.assertFalse(self.request('VOICE_INPUT', 'BOOTSTRAP_PROFILE:' + token).success)
+            factory.assert_not_called()
+        self.assertEqual(gate.snapshot()[0], 'CANCELED')
+
+    def test_d6_chain_then_manual_stop_cancels_pending_aiml(self):
+        self.add_profile('MINIMAL')
+        self.add_profile('VOICE_OUTPUT')
+        gate = self.manager.profile_bootstrap_gates['VOICE_INPUT']
+        gate.arm(True, origin='BOOT', ttl_s=300)
+        aiml = self.manager.profile_bootstrap_gates['CONVERSATION_ENGINE']
+        aiml.arm(True, origin='BOOT', ttl_s=420)
+        token, aiml_token = gate.snapshot()[1], aiml.snapshot()[1]
+        (Path(self.manager.launch_dir) / 'voice_input.launch.py').touch()
+        (Path(self.manager.launch_dir) / 'conversation_engine.launch.py').touch()
+        with patch('qbo_bringup.qbo_bringup_manager.ProfileProcess') as factory:
+            factory.return_value.start.return_value = True
+            factory.return_value.get_state.return_value = STATE_RUNNING
+            factory.return_value.stop.return_value = True
+            self.assertTrue(self.request('VOICE_INPUT', 'BOOTSTRAP_PROFILE:' + token).success)
+            self.assertTrue(self.request('VOICE_INPUT', 'STOP').success)
+            self.assertFalse(self.request('CONVERSATION_ENGINE', 'BOOTSTRAP_PROFILE:' + aiml_token).success)
+            factory.assert_called_once()
+        self.assertEqual(aiml.snapshot()[0], 'CANCELED')
 
     def test_boot_origin_uses_same_manual_priority(self):
         self.assertTrue(self.manager.bootstrap_gate.arm(True, origin='BOOT', ttl_s=180))

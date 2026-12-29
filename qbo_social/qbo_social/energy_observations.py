@@ -101,6 +101,13 @@ GROUPS = {
         "minimal_bootstrap_id": Field("minimal_bootstrap_id"),
         "voice_bootstrap_state": Field("voice_bootstrap_state"),
         "voice_bootstrap_id": Field("voice_bootstrap_id"),
+        **{prefix + suffix: (boolean(prefix + suffix) if suffix.endswith("_ready")
+                             else Field(prefix + suffix))
+           for prefix in ("voice", "input", "conversation")
+           for suffix in ("_bootstrap_ready", "_functional_ready", "_functional_reason")},
+        **{prefix + suffix: Field(prefix + suffix)
+           for prefix in ("input", "conversation")
+           for suffix in ("_bootstrap_state", "_bootstrap_id")},
     }),
     "controllers": Group("System", "Arduqbo Status", 3.0, {
         "_Controller " + name: boolean(name.lower() + "_enabled")

@@ -115,11 +115,11 @@ class SocialActionExecutor(Node):
             row = json.loads(intent.payload_json)
             arm_id = row.get('arm_id')
             profile = row.get('profile')
-            expected = 'MINIMAL' if intent.intent_type == 'BOOTSTRAP_MINIMAL' else 'VOICE_OUTPUT'
+            allowed = ('MINIMAL',) if intent.intent_type == 'BOOTSTRAP_MINIMAL' else ('VOICE_OUTPUT', 'VOICE_INPUT', 'CONVERSATION_ENGINE')
             stamp = intent.stamp.sec * 1_000_000_000 + intent.stamp.nanosec
             age = (self.get_clock().now().nanoseconds - stamp) / 1e9
             if (not isinstance(row, dict) or set(row) != {'profile', 'arm_id'}
-                    or profile != expected or profile in self._bootstrap_pending or not isinstance(arm_id, str)
+                    or profile not in allowed or profile in self._bootstrap_pending or not isinstance(arm_id, str)
                     or not re.fullmatch(r'[a-f0-9]{32}', arm_id) or self._bootstrap_attempted.get(profile) == arm_id
                     or stamp <= 0 or not -2.0 <= age < 3.0):
                 return
@@ -133,7 +133,7 @@ class SocialActionExecutor(Node):
                 self._bootstrap_result(profile, arm_id, 'REFUSED', 'Unique Bringup Manager not confirmed')
                 return
             future = (self.bringup_client.request_minimal_bootstrap(arm_id) if profile == 'MINIMAL'
-                      else self.bringup_client.request_voice_bootstrap(arm_id))
+                      else self.bringup_client.request_dependent_bootstrap(profile, arm_id))
             if future is None:
                 self._bootstrap_result(profile, arm_id, 'REFUSED', 'ManageProfile service unavailable')
                 return

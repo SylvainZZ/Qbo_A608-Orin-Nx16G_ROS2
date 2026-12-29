@@ -284,3 +284,28 @@ le service AIML absent :
 ```bash
 journalctl -b -u qbo_bringup.service --no-pager | grep -E 'AIML V2 unavailable|AIML V2 ready|Source changed:|Source witness mismatch' | tail -n 15
 ```
+
+## 12. D6.2 — admission autonome des profils de dialogue
+
+Après compilation de qbo_bringup et qbo_social, conserver les drop-ins
+D4/D5 et ajouter uniquement :
+
+```bash
+sudo install -m 0644 ~/qbo_ws/src/qbo_bringup/systemd/qbo_bringup.service.d/30-dialogue-profiles.conf /etc/systemd/system/qbo_bringup.service.d/30-dialogue-profiles.conf
+sudo systemctl daemon-reload
+sudo reboot
+```
+
+Qualification sans commandes de profil, Qbo immobile :
+```bash
+ros2 run qbo_social energy_runtime_check --seconds 60 --expect-operating --expect-voice --expect-dialogue --wait-ready 300
+python3 ~/qbo_ws/src/qbo_social/qbo_social/dialogue_contract_check.py --wait-ready 180
+journalctl -b -u qbo_bringup.service --no-pager | grep -E 'boot admission|bootstrap authorization consumed|Profile (MINIMAL|VOICE_OUTPUT|VOICE_INPUT|CONVERSATION_ENGINE) launch'
+```
+Les quatre admissions sont one-shot, le test vérifie les capacités en
+plus des processus. Si l'énergie n'est pas cohérente, l'écoute ou
+l'AIML attendent la readiness jusqu'à expiration ; aucun retry.
+Pour désactiver au prochain boot, retirer seulement le drop-in D6 puis
+daemon-reload (ne pas effacer de boot claim). STOP manuel annule les
+admissions en cours et conserve le contrôle web. Ne pas redémarrer
+le manager avec des profils actifs pour tenter de réarmer.

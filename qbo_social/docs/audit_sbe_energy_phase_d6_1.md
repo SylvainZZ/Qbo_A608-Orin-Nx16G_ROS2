@@ -114,3 +114,12 @@ Recompiler qbo_driver uniquement avec les composants concernés arrêtés,
 repartir sur un boot maîtrisé, requalifier les profils manuels et lancer
 le probe source corrigé. Ne pas modifier le Bringup pour masquer
 la distinction entre processus launch et disponibilité des fonctions.
+
+## Qualification réelle finale D6.1
+
+29 décembre 2026 à 14:35:38 UTC : PASS, suite synthétique réelle
+sur service AIML installé, 12/12 classes/corrélations/délais corrects.
+AIML V2 ready, route Whisper et confidentialité confirmées, aucune
+publication d'intention exécutable générique. Ce résultat valide la
+correction des références de sources, pas encore un dialogue parlé ni
+la mémoire d'échange. Autorisation opérateur pour passer au boot D6.2.

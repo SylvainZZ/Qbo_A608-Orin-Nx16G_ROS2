@@ -26,10 +26,15 @@ A3 = {
                       "Jtop State": "Fresh", "Jtop Age s": "0.46"},
     "profiles": {"active_profiles_count": "1", "active_profiles": "MINIMAL",
                  "tracked_profiles": "MINIMAL", "error_profiles": "none",
-                 "available_profiles": "MINIMAL, VISION, VOICE_OUTPUT",
+                 "available_profiles": "MINIMAL, VISION, VOICE_OUTPUT, VOICE_INPUT, CONVERSATION_ENGINE",
                  "disabled_profiles": "NAVIGATION", "minimal_bootstrap_state": "DISARMED",
                  "minimal_bootstrap_id": "none", "voice_bootstrap_state": "DISARMED",
-                 "voice_bootstrap_id": "none"},
+                 "voice_bootstrap_id": "none",
+                 **{prefix + suffix: "False" if suffix.endswith("_ready") else "PROFILE_NOT_RUNNING"
+                    for prefix in ("voice", "input", "conversation")
+                    for suffix in ("_bootstrap_ready", "_functional_ready", "_functional_reason")},
+                 **{prefix + "_bootstrap_state": "DISARMED" for prefix in ("input", "conversation")},
+                 **{prefix + "_bootstrap_id": "none" for prefix in ("input", "conversation")}},
     "controllers": {"_Controller " + name: "Disabled" if name in ("Audio", "Sensors") else "Enabled"
                     for name in ("Battery", "Base", "IMU", "LCD", "Nose", "Mouth", "Audio", "Sensors")},
 }

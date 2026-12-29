@@ -33,11 +33,16 @@ class BringupClient:
         return self.service.call_async(request)
 
     def request_voice_bootstrap(self, arm_id):
+        return self.request_dependent_bootstrap("VOICE_OUTPUT", arm_id)
+
+    def request_dependent_bootstrap(self, profile, arm_id):
         """One restricted dependent-profile request; admission belongs to manager."""
         if not self.service.service_is_ready():
             return None
         request = ManageProfile.Request()
-        request.profile_name = "VOICE_OUTPUT"
+        if profile not in ("VOICE_OUTPUT", "VOICE_INPUT", "CONVERSATION_ENGINE"):
+            return None
+        request.profile_name = profile
         request.action = "BOOTSTRAP_PROFILE:" + arm_id
         request.target_nodes = []
         return self.service.call_async(request)

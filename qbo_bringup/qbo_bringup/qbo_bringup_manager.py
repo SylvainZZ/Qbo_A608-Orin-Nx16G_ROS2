@@ -32,6 +32,7 @@ Usage:
 
 import os
 import sys
+import time
 from typing import Dict
 
 import rclpy
@@ -40,6 +41,7 @@ from rclpy.executors import ExternalShutdownException
 from .manager_lock import ManagerLockError, manager_lock
 from .bootstrap_gate import BootstrapGate
 from .boot_claim import configure_bootstrap
+from .profile_readiness import ProfileReadiness, BOOT_PREFIX, BOOT_ENV, BOOT_TTL, dependent_ready
 from .profile_process import (
     ProfileProcess, STATE_STOPPED, STATE_STARTING, STATE_RUNNING,
     STATE_STOPPING, STATE_ERROR,
@@ -160,15 +162,19 @@ class QboBringupManager(Node):
         if self.boot_bootstrap_policy == 'CLAIM_UNAVAILABLE':
             self.get_logger().warn('Automatic bootstrap inhibited: persistent boot claim unavailable')
 
-        # Dependent boot profiles use the same one-shot admission as MINIMAL.
-        # Only VOICE_OUTPUT has been explicitly qualified for D5; adding
-        # another entry requires separate behavioral and hardware validation.
-        self.profile_bootstrap_gates = {"VOICE_OUTPUT": BootstrapGate()}
-        if (self.boot_bootstrap_policy == "ARMED_THIS_BOOT"
-                and os.environ.get("QBO_VOICE_OUTPUT_ON_BOOT") == "1"
-                and launch_path_for("VOICE_OUTPUT", self.launch_dir) is not None):
-            self.profile_bootstrap_gates["VOICE_OUTPUT"].arm(True, origin="BOOT", ttl_s=300)
-            self.get_logger().info("VOICE_OUTPUT boot admission: ARMED_THIS_BOOT (after MINIMAL)")
+        # A chain of opt-in single-use admissions, claimed at the first
+        # manager start of this Linux boot. Never arm on manager restart.
+        self.profile_bootstrap_gates = {profile: BootstrapGate() for profile in BOOT_PREFIX}
+        chain_admitted = self.boot_bootstrap_policy == "ARMED_THIS_BOOT"
+        for profile, gate in self.profile_bootstrap_gates.items():
+            chain_admitted = (chain_admitted and os.environ.get(BOOT_ENV[profile]) == "1"
+                              and launch_path_for(profile, self.launch_dir) is not None
+                              and gate.arm(True, origin="BOOT", ttl_s=BOOT_TTL[profile]))
+            if chain_admitted:
+                self.get_logger().info(f"{profile} boot admission: ARMED_THIS_BOOT (after {BOOT_PREFIX[profile][-1]})")
+        self.profile_readiness = ProfileReadiness()
+        self.readiness_sub = self.create_subscription(
+            DiagnosticArray, '/diagnostics', self._observe_profile_readiness, 10)
 
         # ===== Service ROS 2 =====
         self.srv = self.create_service(
@@ -207,6 +213,42 @@ class QboBringupManager(Node):
     # SERVICE CALLBACK
     # =========================================================================
 
+    def _observe_profile_readiness(self, msg):
+        self.profile_readiness.ingest(msg, time.monotonic(), self.get_clock().now().nanoseconds)
+
+    def _functional_status(self, profile):
+        if profile not in self.active_profiles or self.active_profiles[profile].get_state() != STATE_RUNNING:
+            return False, "PROFILE_NOT_RUNNING"
+        ready, reason = self.profile_readiness.status(profile, time.monotonic(), self.get_clock().now().nanoseconds)
+        if not ready:
+            return False, reason
+        names = {"VOICE_OUTPUT": "qbo_tts_pico", "VOICE_INPUT": "qbo_listen",
+                 "CONVERSATION_ENGINE": "qbo_aiml"}
+        name = names[profile]
+        try:
+            if [(n, ns) for n, ns in self.get_node_names_and_namespaces() if n == name] != [(name, "/")]:
+                return False, "NODE_NOT_UNIQUE_OR_MISSING"
+            if profile == "VOICE_INPUT":
+                endpoints = self.get_publishers_info_by_topic("/listen")
+                if [(e.node_name, e.node_namespace) for e in endpoints] != [(name, "/")]:
+                    return False, "LISTEN_PUBLISHER_NOT_UNIQUE_OR_MISSING"
+            else:
+                service, service_type = (("/qbo_driver/say_to_TTS", "qbo_msgs/srv/Text2Speach")
+                                         if profile == "VOICE_OUTPUT" else
+                                         ("/aiml/dialogue_turn", "qbo_msgs/srv/DialogueTurn"))
+                if not any(n == service and service_type in types for n, types in
+                           self.get_service_names_and_types_by_node(name, "/")):
+                    return False, "SERVICE_NOT_DISCOVERED"
+        except Exception:
+            return False, "GRAPH_UNAVAILABLE"
+        return True, "READY"
+
+    def _dependent_ready(self, profile):
+        states = {name: proc.get_state() for name, proc in self.active_profiles.items()}
+        capabilities = {name: self._functional_status(name)[0] for name in BOOT_PREFIX.get(profile, ())
+                        if name != "MINIMAL"}
+        return dependent_ready(profile, states, STATE_RUNNING, capabilities)
+
     def _handle_manage_profile(self, request, response):
         """
         Callback du service ManageProfile.
@@ -239,15 +281,15 @@ class QboBringupManager(Node):
             self.bootstrap_gate.cancel()
             for gate in self.profile_bootstrap_gates.values():
                 gate.cancel()
+            self.profile_readiness.reset()
 
         if action.startswith("BOOTSTRAP_PROFILE:"):
             gate = self.profile_bootstrap_gates.get(profile)
             if gate is None or request.target_nodes:
                 return self._refuse_operation(profile, response, "Dependent bootstrap not authorized for this profile")
-            ready = (set(self.active_profiles) == {"MINIMAL"}
-                     and self.active_profiles["MINIMAL"].get_state() == STATE_RUNNING)
+            ready = self._dependent_ready(profile)
             if not gate.consume(action.partition(":")[2].lower(), ready):
-                return self._refuse_operation(profile, response, "Dependent bootstrap not authorized or MINIMAL not ready")
+                return self._refuse_operation(profile, response, "Dependent bootstrap not authorized or prerequisites not ready")
             self.get_logger().info(f"{profile} bootstrap authorization consumed; one start attempt (origin={gate.origin})")
             return self._handle_start(profile, response)
 
@@ -585,9 +627,18 @@ class QboBringupManager(Node):
         manager_status.values.append(KeyValue(key="minimal_bootstrap_origin", value=self.bootstrap_gate.origin))
         manager_status.values.append(KeyValue(key="minimal_bootstrap_boot_policy", value=self.boot_bootstrap_policy))
 
-        voice_state, voice_id = self.profile_bootstrap_gates["VOICE_OUTPUT"].snapshot()
-        manager_status.values.append(KeyValue(key="voice_bootstrap_state", value=voice_state))
-        manager_status.values.append(KeyValue(key="voice_bootstrap_id", value=voice_id))
+        for profile, prefix in (("VOICE_OUTPUT", "voice"), ("VOICE_INPUT", "input"),
+                                ("CONVERSATION_ENGINE", "conversation")):
+            state, arm_id = self.profile_bootstrap_gates[profile].snapshot()
+            functional, reason = self._functional_status(profile)
+            ready = state == "ARMED" and self._dependent_ready(profile)
+            manager_status.values.extend([
+                KeyValue(key=prefix+"_bootstrap_state", value=state),
+                KeyValue(key=prefix+"_bootstrap_id", value=arm_id),
+                KeyValue(key=prefix+"_bootstrap_ready", value=str(ready)),
+                KeyValue(key=prefix+"_functional_ready", value=str(functional)),
+                KeyValue(key=prefix+"_functional_reason", value=reason),
+            ])
 
         msg.status.append(manager_status)
 

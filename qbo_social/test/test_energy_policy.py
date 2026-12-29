@@ -82,6 +82,27 @@ class ModeTest(unittest.TestCase):
             "active_profiles": "none", "tracked_profiles": "none"})
         self.assertFalse(row["observed"]["voice_bootstrap"]["ready"])
 
+    def test_dialogue_bootstrap_requires_stable_energy_and_prefix(self):
+        for prefix, profiles, profile in (
+            ("input", "MINIMAL, VOICE_OUTPUT", "VOICE_INPUT"),
+            ("conversation", "MINIMAL, VOICE_OUTPUT, VOICE_INPUT", "CONVERSATION_ENGINE")
+        ):
+            with self.subTest(profile=profile):
+                p = {"active_profiles": profiles, "tracked_profiles": profiles,
+                     "active_profiles_count": str(len(profiles.split(","))),
+                     prefix+"_bootstrap_state": "ARMED", prefix+"_bootstrap_id": "c"*32,
+                     prefix+"_bootstrap_ready": "True"}
+                r = Replay()
+                self.assertFalse(r.send(0, profile=p)["observed"][prefix+"_bootstrap"]["ready"])
+                self.assertTrue(r.stable(1, profile=p)["observed"][prefix+"_bootstrap"]["ready"])
+                self.assertFalse(r.send(7, profile=p, **LOW)["observed"][prefix+"_bootstrap"]["ready"])
+                self.assertFalse(Replay().stable(profile={**p, prefix+"_bootstrap_ready": "False"})
+                                 ["observed"][prefix+"_bootstrap"]["ready"])
+                self.assertFalse(Replay().stable(profile={**p, "tracked_profiles": profiles+", VISION"})
+                                 ["observed"][prefix+"_bootstrap"]["ready"])
+                self.assertTrue(Replay().stable(profile=p, battery=CHARGE_CC)
+                                ["observed"][prefix+"_bootstrap"]["ready"])
+
     def test_bootstrap_disarmed_or_unqualified_never_ready(self):
         row = Replay().send(0)
         self.assertFalse(row["observed"]["minimal_bootstrap"]["ready"])

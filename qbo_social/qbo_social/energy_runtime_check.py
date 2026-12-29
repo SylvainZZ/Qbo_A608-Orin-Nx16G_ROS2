@@ -42,6 +42,12 @@ def nominal_decision(row, modes, profiles=("MINIMAL",)):
             and not any(row.get(key) for key in ("missing", "contradictions", "critical", "warnings")))
 
 
+def dialogue_ready(row):
+    functional = row.get("observed", {}).get("functional_readiness", {})
+    return isinstance(functional, dict) and all(functional.get(name) is True
+                    for name in ("VOICE_OUTPUT", "VOICE_INPUT", "CONVERSATION_ENGINE"))
+
+
 def nominal_behavior(row, modes):
     return (row.get("mode") in modes and row.get("candidate_mode") == row.get("mode")
             and row.get("decision_fresh") is True)
@@ -153,6 +159,7 @@ def main():
     def nominal_ready():
         return (bool(data["decision"] and data["behavior"])
                 and nominal_decision(data["decision"][-1][1], modes, expected_profiles)
+                and (not args.expect_dialogue or dialogue_ready(data["decision"][-1][1]))
                 and nominal_behavior(data["behavior"][-1][1], modes)
                 and data["decision"][-1][1].get("mode") == data["behavior"][-1][1].get("mode"))
 
@@ -170,7 +177,8 @@ def main():
     def on_bootstrap_intent(msg):
         try:
             row = json.loads(msg.payload_json)
-            if (msg.intent_type, row.get("profile")) not in (("BOOTSTRAP_MINIMAL", "MINIMAL"), ("BOOTSTRAP_PROFILE", "VOICE_OUTPUT")):
+            if (msg.intent_type, row.get("profile")) not in (("BOOTSTRAP_MINIMAL", "MINIMAL"), ("BOOTSTRAP_PROFILE", "VOICE_OUTPUT"),
+                                                              ("BOOTSTRAP_PROFILE", "VOICE_INPUT"), ("BOOTSTRAP_PROFILE", "CONVERSATION_ENGINE")):
                 failures.append("Unexpected bootstrap intent")
             boot_intents.append(row)
         except (ValueError, TypeError, AttributeError):
@@ -181,7 +189,7 @@ def main():
             return
         try:
             row = json.loads(msg.payload_json)
-            if row.get("profile") not in ("MINIMAL", "VOICE_OUTPUT"):
+            if row.get("profile") not in ("MINIMAL", "VOICE_OUTPUT", "VOICE_INPUT", "CONVERSATION_ENGINE"):
                 failures.append("Unexpected bootstrap result")
             boot_results.append(row)
             print("Bootstrap result:", row.get("profile"), row.get("result"), row.get("message"), flush=True)
@@ -329,13 +337,16 @@ def main():
             if modes:
                 check("Qualified nominal >= 95% of decisions and behaviors", all(
                     bool(rows) and sum(predicate(r, modes) for r in rows) >= 0.95 * len(rows)
-                    for rows, predicate in ((decisions, lambda r, m: nominal_decision(r, m, expected_profiles)), (behaviors, nominal_behavior))))
+                    for rows, predicate in ((decisions, lambda r, m: nominal_decision(r, m, expected_profiles) and (not args.expect_dialogue or dialogue_ready(r))), (behaviors, nominal_behavior))))
                 check("No warning proposal during nominal window", not proposals)
                 check("No unexpected speech during nominal window", not utterances and not speech_results)
                 if args.expect_voice:
                     check("Unique Pico TTS node and advertised service",
                           node.get_node_names().count("qbo_tts_pico") == 1
                           and any(name == "/qbo_driver/say_to_TTS" for name, _ in node.get_service_names_and_types()))
+                if args.expect_dialogue:
+                    check("Four profiles functionally ready >=95% of decisions", bool(decisions) and
+                          sum(dialogue_ready(row) for row in decisions) >= 0.95 * len(decisions))
                 check("Expected profiles in nominal decisions", bool(decisions) and all(
                     set(r.get("observed", {}).get("active_profiles") or []) == set(expected_profiles)
                     for r in decisions if r.get("mode") in modes))
