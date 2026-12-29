@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
 
+import json
+import time
+
 import rclpy
 from rclpy.node import Node
 
 from qbo_msgs.msg import SocialEvent, WorldState
 from builtin_interfaces.msg import Time
+from qbo_social.energy_observations import EnergyWorldState
 
 '''
 Le world_model doit :
@@ -23,8 +27,17 @@ Le world_model ne doit pas :
 
 
 class SocialWorldModel(Node):
-    def __init__(self):
-        super().__init__('qbo_social_world_model')
+    def __init__(self, *, parameter_overrides=None):
+        super().__init__('qbo_social_world_model', parameter_overrides=parameter_overrides)
+        self.declare_parameter('energy_observation_only', False)
+        if self.get_parameter('energy_observation_only').value:
+            self.energy_state = EnergyWorldState()
+            self.sub_event = self.create_subscription(
+                SocialEvent, '/qbo_social/events', self._on_energy_observations, 10)
+            self.pub_energy = self.create_publisher(SocialEvent, '/qbo_social/energy_state', 10)
+            self.energy_timer = self.create_timer(0.5, self._publish_energy_state)
+            self.get_logger().info('World Model: energy observation only')
+            return
 
         self.sub_event = self.create_subscription(
             SocialEvent,
@@ -69,6 +82,28 @@ class SocialWorldModel(Node):
         # Pas de timer périodique : publication uniquement sur changements significatifs (événements)
 
         self.get_logger().info('SocialWorldModel started')
+
+    def _on_energy_observations(self, event: SocialEvent):
+        if event.event_type != 'ENERGY_OBSERVATIONS' or event.source != 'diagnostics_adapter':
+            return
+        try:
+            payload = json.loads(event.payload_json)
+            stamp = event.stamp.sec * 1_000_000_000 + event.stamp.nanosec
+            self.energy_state.accept(payload, stamp, time.monotonic(),
+                                     self.get_clock().now().nanoseconds)
+        except (ValueError, TypeError, OverflowError):
+            return
+
+    def _publish_energy_state(self):
+        msg = SocialEvent()
+        stamp = self.get_clock().now().to_msg()
+        msg.header.stamp = stamp
+        msg.header.frame_id = 'qbo_social'
+        msg.stamp = stamp
+        msg.event_type = 'ENERGY_STATE_UPDATED'
+        msg.source = 'world_model'
+        msg.payload_json = json.dumps(self.energy_state.snapshot(time.monotonic()), allow_nan=False)
+        self.pub_energy.publish(msg)
 
     def _parse_payload(self, event: SocialEvent) -> dict:
         """Parse JSON payload from event, returns empty dict on error."""

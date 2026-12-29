@@ -2,6 +2,8 @@ from diagnostic_msgs.msg import DiagnosticArray
 import time
 import json
 
+from qbo_social.energy_observations import EnergyObservations
+
 """ Objectif : Extraire les données depuis /diagnostics selon configuration.
 - Configuration via paramètres ROS (priorité) ou fichier YAML (fallback)
 - Extraire les clés critiques définies (valeurs brutes, sans transformation)
@@ -10,9 +12,16 @@ import json
 
 class DiagnosticsAdapter:
 
-    def __init__(self, node, critical_keys: list = None, monitored_nodes: list = None):
+    def __init__(self, node, critical_keys: list = None, monitored_nodes: list = None,
+                 *, energy_only=False):
 
         self.node = node
+        if energy_only:
+            self.energy_observations = EnergyObservations()
+            self.energy_subscription = self.node.create_subscription(
+                DiagnosticArray, '/diagnostics', self._observe_energy, 50)
+            self.energy_timer = self.node.create_timer(1.0, self._publish_energy)
+            return
 
         self.critical_keys = critical_keys or []
         self.monitored_nodes = monitored_nodes or []
@@ -45,6 +54,17 @@ class DiagnosticsAdapter:
             self._callback,
             10
         )
+
+    def _observe_energy(self, msg):
+        self.energy_observations.ingest(
+            msg, time.monotonic(), self.node.get_clock().now().nanoseconds)
+
+    def _publish_energy(self):
+        # Heartbeat with full qualified observations, even at startup or loss.
+        event = self.node._create_event_msg(
+            event_type='ENERGY_OBSERVATIONS', source='diagnostics_adapter',
+            payload=self.energy_observations.snapshot(time.monotonic()))
+        self.node.pub_event.publish(event)
 
     def safe_level(self, level):
         if isinstance(level, int):

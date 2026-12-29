@@ -2,6 +2,7 @@
 
 Only facts and quality. No health decision, firmware thresholds, or actions.
 """
+from copy import deepcopy
 from dataclasses import dataclass
 import math
 import re
@@ -232,6 +233,33 @@ def _quality(fields):
     return "PARTIAL"
 
 
+def apply_jtop_quality(groups):
+    """Apply the same Jtop dependency checks to any aged observation snapshot."""
+    system = groups["jetson_system"]
+    state = system["fields"]["jtop_state"]
+    age = system["fields"]["jtop_age_s"]
+    if state["quality"] == VALID and age["quality"] == VALID:
+        if state["value"] != "Fresh":
+            jtop_issue = UNAVAILABLE
+        elif age["value"] + max(0.0, system["source_age_s"] or 0.0) >= 3.0:
+            jtop_issue = STALE
+        else:
+            jtop_issue = None
+    else:
+        jtop_issue = STALE if STALE in (state["quality"], age["quality"]) else UNAVAILABLE
+
+    for key, dependent in JTOP_DEPENDENT.items():
+        group = groups[key]
+        issue = jtop_issue
+        if group["source_stamp_ns"] != system["source_stamp_ns"]:
+            issue = UNAVAILABLE
+        for name, reading in group["fields"].items():
+            if issue and reading["quality"] == VALID and (dependent is None or name in dependent):
+                group["fields"][name] = {**reading, "value": None, "quality": issue}
+        group["quality"] = _quality(group["fields"])
+
+
+
 class EnergyObservations:
     """Bounded cache by qualified diagnostic group and observed full name.
 
@@ -337,29 +365,7 @@ class EnergyObservations:
 
     def snapshot(self, now_s):
         groups = {key: self._group_snapshot(key, now_s) for key in GROUPS}
-        system = groups["jetson_system"]
-        state = system["fields"]["jtop_state"]
-        age = system["fields"]["jtop_age_s"]
-        if state["quality"] == VALID and age["quality"] == VALID:
-            if state["value"] != "Fresh":
-                jtop_issue = UNAVAILABLE
-            elif age["value"] + max(0.0, system["source_age_s"] or 0.0) >= 3.0:
-                jtop_issue = STALE
-            else:
-                jtop_issue = None
-        else:
-            jtop_issue = STALE if STALE in (state["quality"], age["quality"]) else UNAVAILABLE
-
-        for key, dependent in JTOP_DEPENDENT.items():
-            group = groups[key]
-            issue = jtop_issue
-            if group["source_stamp_ns"] != system["source_stamp_ns"]:
-                issue = UNAVAILABLE
-            for name, reading in group["fields"].items():
-                if issue and reading["quality"] == VALID and (dependent is None or name in dependent):
-                    group["fields"][name] = {**reading, "value": None, "quality": issue}
-            group["quality"] = _quality(group["fields"])
-
+        apply_jtop_quality(groups)
         return {
             "schema_version": 1,
             "groups": groups,
@@ -370,3 +376,128 @@ class EnergyObservations:
                 "remaining_runtime_min": None,
             },
         }
+
+
+STREAM_TIMEOUT_S = 3.0
+UNMEASURED = ("battery_current_a", "battery_soc_pct", "robot_total_power_w", "remaining_runtime_min")
+FIELD_QUALITIES = {VALID, MISSING, INVALID, STALE, UNAVAILABLE, AMBIGUOUS}
+
+
+def _finite_number(value):
+    try:
+        return type(value) in (int, float) and math.isfinite(value)
+    except OverflowError:
+        return False
+
+
+def _valid_snapshot(payload):
+    """Check the observation schema at the World Model boundary; no decision."""
+    if (not isinstance(payload, dict) or payload.keys() != {"schema_version", "groups", "unmeasured"}
+            or type(payload.get("schema_version")) is not int or payload["schema_version"] != 1):
+        return False
+    groups = payload.get("groups")
+    if not isinstance(groups, dict) or groups.keys() != GROUPS.keys():
+        return False
+    if payload.get("unmeasured") != dict.fromkeys(UNMEASURED):
+        return False
+    for key, spec in GROUPS.items():
+        group = groups[key]
+        if not isinstance(group, dict) or group.get("hardware_id") != spec.hardware or group.get("category") != spec.category:
+            return False
+        if group.keys() != {"hardware_id", "category", "source_name", "source_stamp_ns",
+                            "age_s", "source_age_s", "diagnostic_level", "diagnostic_message",
+                            "quality", "fields"}:
+            return False
+        if group["diagnostic_message"] is not None and not isinstance(group["diagnostic_message"], str):
+            return False
+        source = group.get("source_name")
+        stamp = group.get("source_stamp_ns")
+        if source is not None and identify(spec.hardware, source) != key:
+            return False
+        if stamp is not None and (type(stamp) is not int or stamp <= 0):
+            return False
+        if group.get("diagnostic_level") is not None and diagnostic_level(group["diagnostic_level"]) is None:
+            return False
+        for age_key in ("age_s", "source_age_s"):
+            age = group.get(age_key)
+            if age is not None and (not _finite_number(age) or (age_key == "age_s" and age < 0)):
+                return False
+        fields = group.get("fields")
+        if not isinstance(fields, dict) or fields.keys() != {field.name for field in spec.fields.values()}:
+            return False
+        for field in spec.fields.values():
+            reading = fields[field.name]
+            if not isinstance(reading, dict) or reading.get("unit") != (field.unit or None):
+                return False
+            if reading.keys() != {"quality", "raw", "value", "unit"}:
+                return False
+            quality = reading["quality"]
+            if not isinstance(quality, str) or quality not in FIELD_QUALITIES:
+                return False
+            if reading["raw"] is not None and not isinstance(reading["raw"], str):
+                return False
+            if quality == VALID:
+                parsed = measurement(field, reading["raw"])
+                if (source is None or stamp is None or group.get("age_s") is None
+                        or group.get("source_age_s") is None or group["source_age_s"] < -2.0
+                        or group["diagnostic_level"] not in (0, 1, 2) or parsed["quality"] != VALID
+                        or type(parsed["value"]) is not type(reading["value"])
+                        or parsed["value"] != reading["value"]):
+                    return False
+            elif reading["value"] is not None:
+                return False
+        if group.get("quality") != _quality(fields):
+            return False
+    return True
+
+
+class EnergyWorldState:
+    """World Model's copy of the adapter snapshot, with fail-closed transport age.
+
+    Never recovers invalid data or reinterprets diagnostic severity. Only the
+    validated adapter can supply new observations; a missing adapter ages out.
+    """
+    def __init__(self):
+        self._snapshot = None
+        self._stamp_ns = None
+        self._receive_s = None
+        self._transit_s = None
+
+    def accept(self, payload, event_stamp_ns, received_s, ros_now_ns):
+        if (type(event_stamp_ns) is not int or event_stamp_ns <= 0
+                or not _finite_number(received_s) or type(ros_now_ns) is not int):
+            return False
+        if self._stamp_ns is not None and event_stamp_ns <= self._stamp_ns:
+            return False
+        transit = (ros_now_ns - event_stamp_ns) / 1e9
+        if not -2.0 <= transit < STREAM_TIMEOUT_S or not _valid_snapshot(payload):
+            return False
+        self._snapshot = deepcopy(payload)
+        self._stamp_ns = event_stamp_ns
+        self._receive_s = received_s
+        self._transit_s = max(0.0, transit)
+        return True
+
+    def snapshot(self, now_s):
+        if self._snapshot is None:
+            result = EnergyObservations().snapshot(now_s)
+            result["observation_stream"] = {"quality": MISSING, "age_s": None, "stamp_ns": None}
+        else:
+            result = deepcopy(self._snapshot)
+            elapsed = self._transit_s + max(0.0, now_s - self._receive_s)
+            stream_quality = STALE if elapsed >= STREAM_TIMEOUT_S else VALID
+            for key, group in result["groups"].items():
+                for age in ("age_s", "source_age_s"):
+                    if group[age] is not None:
+                        group[age] += elapsed
+                if (stream_quality == STALE
+                        or any(group[age] is not None and group[age] >= GROUPS[key].timeout_s
+                               for age in ("age_s", "source_age_s"))):
+                    group["fields"] = _invalidate(group["fields"], STALE)
+                    group["quality"] = STALE
+            apply_jtop_quality(result["groups"])
+            result["observation_stream"] = {
+                "quality": stream_quality, "age_s": elapsed, "stamp_ns": self._stamp_ns,
+            }
+        result["observation_only"] = True
+        return result

@@ -7,15 +7,23 @@ from rclpy.node import Node
 
 from qbo_msgs.msg import SocialEvent
 from qbo_social.adapters.diagnostics_adapter import DiagnosticsAdapter
-from qbo_social.adapters.diagnostics_inspector import DiagnosticsInspector
-from qbo_social.adapters.face_adapter import FaceAdapter
-from qbo_social.adapters.listen_adapter import ListenAdapter
 
 
 class SocialEventAdapter(Node):
 
-    def __init__(self):
-        super().__init__('qbo_social_event_adapter')
+    def __init__(self, *, parameter_overrides=None):
+        super().__init__('qbo_social_event_adapter', parameter_overrides=parameter_overrides)
+        self.declare_parameter('energy_observation_only', False)
+        if self.get_parameter('energy_observation_only').value:
+            self.pub_event = self.create_publisher(SocialEvent, '/qbo_social/events', 10)
+            self.diagnostics_adapter = DiagnosticsAdapter(self, energy_only=True)
+            self.get_logger().info('Energy observation only: no social adapters or inspector')
+            return
+
+        # Legacy path stays unchanged pending separate functional qualification.
+        from qbo_social.adapters.diagnostics_inspector import DiagnosticsInspector
+        from qbo_social.adapters.face_adapter import FaceAdapter
+        from qbo_social.adapters.listen_adapter import ListenAdapter
 
         # ===== Params =====
         # --- Face tracking ---
