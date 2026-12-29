@@ -158,3 +158,36 @@ VOICE_INPUT et CONVERSATION_ENGINE, revoir les interfaces écoute → SBE
 → AIML V2 → SBE → TTS et les priorités/cooldowns de conversation,
 avec mesure de consommation des combinaisons de profils. Les demandes
 énergétiques urgentes restent qualifiées et indépendantes de l'AIML.
+
+## Résultat Qbo — D5, démarrage et essai audible (PASS)
+
+29 décembre 2026, robot réel après reboot, sur batterie. Le journal CET
+confirme MINIMAL et VOICE_OUTPUT armés à 14:13:11, puis consommation
+unique origin=BOOT de MINIMAL à 14:13:22 et de VOICE_OUTPUT à 14:13:24,
+dans cet ordre. Les deux profils sont constatés par l'opérateur.
+Contrôle passif 13:15:16 UTC sur 60 s :
+
+- 121 décisions NORMAL, 122 comportements NORMAL, 100 % nominal.
+- Aucun intent générique, aucune proposition/annonce imprévue ni
+  nouvelle demande de bootstrap. Unique Pico TTS et service annoncé.
+- Mémoire daily ouverte, sans perte, 22 échantillons dont 19 VDD_IN
+  valides ; min/moyenne d'échantillons/max 6,8/7,9947/12,4 W.
+  Combinaisons vide, MINIMAL, MINIMAL + VOICE_OUTPUT observées.
+  15 intervalles, 6 transitions, 1 initial ; zéro donnée inventée.
+  Les chiffres n'isolent pas encore la consommation propre du TTS.
+- RESULT PASS.
+
+Première interrogation ROS du paramètre block_on_call : Node not found,
+puis node présent, paramètre listé et Boolean True. Découverte momentanée
+du graphe/CLI ; pas de défaut TTS durable observé. Test explicitement
+autorisé à 13:19:06 UTC : un unique TEST, REQUESTED puis TTS_CONFIRMED
+pour le même identifiant ; RESULT PASS. Le paramètre de test a été
+remis à false. L'opérateur confirme avoir entendu Qbo. Les états faible
+et critique restent qualifiés par rejeu isolé, sans injection de
+diagnostics ni décharge réelle.
+
+D5 validée pour le boot vocal, passage de l'intention au TTS et parole
+physiquement entendue. L'opérateur souhaite maintenant une interaction
+bilatérale avec contexte de question et mémoire locale des échanges :
+AIML V2 doit interpréter les réponses et proposer une formulation, tandis
+que le SBE conserve l'état du dialogue et l'autorité matérielle.
