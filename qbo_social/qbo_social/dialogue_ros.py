@@ -271,7 +271,7 @@ class DialogueBehavior:
             self._memory_operations[(ident, turn, action)] = (kind, reply, time.monotonic() + 180)
             self.remember(ident, kind, "AIML_INTENT" if action == "INTERPRET" else "SPEECH_INTENT",
                           turn_id=turn, reply_to=reply, event_stamp_ns=fresh_stamp(self.node, msg),
-                          **({"text": command["text"]} if action == "SPEAK" else {}))
+                          text=command["text"])
         self.tick()
 
     def on_input(self, msg):

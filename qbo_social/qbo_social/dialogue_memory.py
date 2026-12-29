@@ -22,7 +22,7 @@ SCHEMA_VERSION = 1
 KINDS = set(CLASSES) | {"BATTERY_CRITICAL", "THERMAL_CRITICAL", "ENERGY_TEST"}
 EVENTS = {"OPEN", "WAKE_ACCEPTED", "HUMAN_RECOGNIZED", "AIML_INTENT", "AIML_RESULT",
           "SPEECH_INTENT", "SPEECH_REQUESTED", "SPEECH_RESULT", "WINDOW_OPEN", "CLOSE"}
-TEXT_EVENTS = {"WAKE_ACCEPTED", "HUMAN_RECOGNIZED", "SPEECH_INTENT"}
+TEXT_EVENTS = {"WAKE_ACCEPTED", "HUMAN_RECOGNIZED", "SPEECH_INTENT", "AIML_INTENT"}
 CODE = re.compile(r"[A-Z0-9_]{1,128}")
 PROFILE = re.compile(r"[A-Z0-9_]{1,64}")
 SOURCE = {"UNKNOWN", "BATTERY", "EXTERNAL_CHARGE_DECLARED", "EXTERNAL_FULL_DECLARED"}
@@ -81,7 +81,7 @@ def event_row(exchange_id, kind, event_type, *, utc_ns=None, turn_id=None, reply
             raise ValueError("Invalid turn identity")
     if turn_id is not None and turn_id == reply_to:
         raise ValueError("Self-correlated turn")
-    if event_type in TEXT_EVENTS:
+    if event_type in TEXT_EVENTS and not (event_type == "AIML_INTENT" and text is None):
         limit = 240 if event_type == "SPEECH_INTENT" else 400
         if not isinstance(text, str) or not 0 < len(text) <= limit or not text.isprintable():
             raise ValueError("Invalid recorded utterance")

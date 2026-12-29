@@ -266,7 +266,7 @@ class RosWiringTest(unittest.TestCase):
         from qbo_social.dialogue_session_check import qualified_exchange
         self.with_memory()
         self.say("unaddressed private ambient text")
-        self.say("Qbo, quel est ton état énergétique ?")
+        self.say("Cubéo, quel est ton état énergétique ?")
         ident = self.behavior.session.exchange_id
         self.poll()
         self.poll()
@@ -281,7 +281,9 @@ class RosWiringTest(unittest.TestCase):
         private = exchange_events(self.db, ident, show_text=True)
         self.assertNotIn("ambient", str(private))
         self.assertEqual([r["text"] for r in private if r["event_type"] == "HUMAN_RECOGNIZED"],
-                         ["Qbo, quel est ton état énergétique ?"])
+                         ["Cubéo, quel est ton état énergétique ?"])
+        self.assertEqual([r["text"] for r in private if r["event_type"] == "AIML_INTENT"],
+                         ["quel est ton état énergétique ?"])
 
     def test_journal_hearing_question_and_answer(self):
         from qbo_social.dialogue_memory import exchange_events

@@ -53,10 +53,35 @@ NUMBERS = {"une": 1, "un": 1, "deux": 2, "trois": 3, "quatre": 4,
            "cinq": 5, "six": 6, "sept": 7, "huit": 8, "neuf": 9,
            "dix": 10, "quinze": 15, "trente": 30}
 DELAY = re.compile(r"(?:oui )?dans ([0-9]{1,3}|[a-z]+) (seconde[s]?|minute[s]?)")
-ENERGY_QUERIES = frozenset(("quel est ton etat energetique", "comment va ta batterie",
-                            "quel est ton niveau de batterie", "quelle est ta tension",
-                            "combien de batterie te reste t il", "quelle est ton autonomie",
-                            "combien de temps peux tu encore fonctionner"))
+# Closed whole-utterance read aliases, never an action or a general rewrite.
+READ_QUERIES = {
+    "quel est ton etat energetique": "energy.status",
+    "comment va ta batterie": "energy.battery_status",
+    "quelle est ta tension": "energy.voltage",
+    "quelle est la tension de la batterie": "energy.voltage",
+    "quelle est la tension de ta batterie": "energy.voltage",
+    "quel est ton niveau de batterie": "energy.soc",
+    "combien de batterie te reste t il": "energy.soc",
+    "quel est ton pourcentage de batterie": "energy.soc",
+    "quelle est ton autonomie": "energy.autonomy",
+    "combien de temps peux tu encore fonctionner": "energy.autonomy",
+    "combien consomme ton jetson": "energy.jetson_power",
+    "quelle est la puissance de ton jetson": "energy.jetson_power",
+    "est ce que tu m entends bien": "dialogue.reception",
+    "tu m entends bien": "dialogue.reception",
+}
+# One limited acoustic ambiguity in a complete read question. No correction
+# of ambiguous action verbs, negation, amounts, or recharge confirmations.
+ASR_READ_QUERIES = {
+    "quelle est l attention de la batterie": "energy.voltage",
+    "quelle est l attention de ta batterie": "energy.voltage",
+}
+# Reuse V2's existing identity answer and variation policy. No new bank,
+# answer, private knowledge or permission is introduced here.
+DIALOGUE_ALIASES = {
+    "a quoi sers tu": "qui es-tu",
+    "a quoi serre tu": "qui es-tu",
+}
 
 
 def invalid(reason):
@@ -94,12 +119,17 @@ def interpret(version, exchange_id, turn_id, reply_to, kind, text, *, route=None
                     return Interpretation(True, "DEFER", kind, "EXPLICIT_DELAY",
                                           defer_seconds=seconds)
         return Interpretation(True, "CLARIFY", kind, "CONTEXT_UNRECOGNIZED")
-    if phrase in ENERGY_QUERIES:
-        return Interpretation(True, "READ_REQUEST", "energy.status", "ENERGY_READ_REQUIRED")
+    if phrase in READ_QUERIES:
+        intent = READ_QUERIES[phrase]
+        return Interpretation(True, "READ_REQUEST", intent,
+                              "ENERGY_READ_REQUIRED" if intent.startswith("energy.") else "DIALOGUE_READ_REQUIRED")
+    if phrase in ASR_READ_QUERIES:
+        return Interpretation(True, "READ_REQUEST", ASR_READ_QUERIES[phrase], "ASR_VARIANT_READ_REQUIRED")
     if route is None:
         return invalid("RUNTIME_UNAVAILABLE")
     try:
-        result = route(text)
+        canonical = DIALOGUE_ALIASES.get(phrase)
+        result = route(canonical or text)
         if result.authorized is not False or result.executed is not False:
             return invalid("INVALID_ROUTE")
         if not result.success:
@@ -114,8 +144,10 @@ def interpret(version, exchange_id, turn_id, reply_to, kind, text, *, route=None
             if (isinstance(answer, str) and 0 < len(answer) <= MAX_REPLY
                     and answer.strip() and answer.isprintable()
                     and "{" not in answer and "}" not in answer):
-                return Interpretation(True, "ANSWER", intent, "V2_CONVERSATION", answer)
+                return Interpretation(True, "ANSWER", intent,
+                                      "V2_REPHRASED_QUERY" if canonical else "V2_CONVERSATION", answer)
             return invalid("INVALID_RESPONSE")
         return Interpretation(True, "CLARIFY", reason="V2_ABSTENTION")
     except Exception:
         return invalid("RUNTIME_FAILURE")
+

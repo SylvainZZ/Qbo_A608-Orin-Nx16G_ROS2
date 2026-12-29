@@ -41,8 +41,13 @@ def main():
                           "energy session:", context.get("energy_history_session_id"))
                 else:
                     print("  Context: unavailable (not restored from disk)")
+                if row["confidence"] is not None:
+                    print("  ASR confidence:", format(row["confidence"], ".3f"))
+                if row["event_type"] == "AIML_RESULT":
+                    print("  AIML intent:", row["intent_id"] or "-", "reason:", row["aiml_reason"] or "-")
                 if row["has_text"]:
-                    print("  Text:", row["text"] if args.show_text else "[private]")
+                    label = "AIML input (not speech)" if row["event_type"] == "AIML_INTENT" else "Text"
+                    print("  " + label + ":", row["text"] if args.show_text else "[private]")
             print("No physical audibility or electrical action inferred.")
         else:
             rows = recent_exchanges(args.db, args.limit)

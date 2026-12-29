@@ -5,6 +5,17 @@ import time
 import uuid
 from qbo_social.clients.dialogue_client import DialogueClient, Turn, validate_reply
 
+READ_CASES = {
+    "Quelle est la tension de ta batterie ?": "energy.voltage",
+    "Quelle est l'attention de la batterie ?": "energy.voltage",
+    "Comment va ta batterie ?": "energy.battery_status",
+    "Quel est ton pourcentage de batterie ?": "energy.soc",
+    "Quelle est ton autonomie ?": "energy.autonomy",
+    "Combien consomme ton Jetson ?": "energy.jetson_power",
+    "Est-ce que tu m'entends bien ?": "dialogue.reception",
+}
+
+
 def cases():
     exchange, question = uuid.uuid4().hex, uuid.uuid4().hex
     for text, label, delay in (
@@ -22,6 +33,9 @@ def cases():
     yield Turn.new("USER_QUERY", "Quel est ton état énergétique ?"), "READ_REQUEST", -1
     yield Turn.new("USER_QUERY", "Quel prénom portes-tu ?"), "ANSWER", -1
     yield Turn.new("USER_QUERY", "mets le nez en jaune"), "BLOCKED", -1
+    for text in READ_CASES:
+        yield Turn.new("USER_QUERY", text), "READ_REQUEST", -1
+    yield Turn.new("USER_QUERY", "à quoi serre-tu ?"), "ANSWER", -1
 
 
 
@@ -171,12 +185,15 @@ def main():
             try:
                 reply = validate_reply(turn, pending.result())
                 passed = reply.reply_class == label and reply.defer_seconds == delay
+                expected_intent = READ_CASES.get(turn.text)
+                if expected_intent is not None:
+                    passed = passed and reply.intent_id == expected_intent
                 print(f"Case {index} class={reply.reply_class}; requested_delay_s={reply.defer_seconds}")
             except Exception as exc:
                 print(f"Case {index} invalid response: {type(exc).__name__}")
                 passed = False
             pending = None
-            if not check(f"Case {index}: correlation/class/delay", passed):
+            if not check(f"Case {index}: correlation/class/delay/intent", passed):
                 break
             completed += 1
         check("All synthetic AIML cases completed", completed == len(tests))
@@ -211,3 +228,4 @@ def main():
 
 if __name__ == "__main__":
     raise SystemExit(main())
+

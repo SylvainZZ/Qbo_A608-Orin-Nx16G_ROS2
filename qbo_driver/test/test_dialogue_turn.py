@@ -50,6 +50,38 @@ class DialogueTurnTest(unittest.TestCase):
         self.assertEqual((out.reply_class, out.intent_id, out.response_text),
                          ("READ_REQUEST", "energy.status", ""))
 
+    def test_specific_live_reads_and_exact_asr_alias(self):
+        for phrase, intent in (
+            ("Quelle est la tension de ta batterie ?", "energy.voltage"),
+            ("Quelle est l'attention de la batterie ?", "energy.voltage"),
+            ("Comment va ta batterie ?", "energy.battery_status"),
+            ("Quel est ton pourcentage de batterie ?", "energy.soc"),
+            ("Quelle est ton autonomie ?", "energy.autonomy"),
+            ("Combien consomme ton Jetson ?", "energy.jetson_power"),
+            ("Est-ce que tu m'entends bien ?", "dialogue.reception"),
+        ):
+            out = run(phrase, "USER_QUERY", reply_to="")
+            self.assertEqual((out.reply_class, out.intent_id, out.response_text),
+                             ("READ_REQUEST", intent, ""))
+        self.assertEqual(run("Quelle est l'attention de la batterie ?", "USER_QUERY").reason,
+                         "ASR_VARIANT_READ_REQUIRED")
+        self.assertEqual(run("Quelle est l'attention de la batterie ?", "RECHARGE_REQUEST").reply_class,
+                         "CLARIFY")
+
+    def test_rephrase_only_closed_identity_alias(self):
+        sent = []
+        def route(text):
+            sent.append(text)
+            return SimpleNamespace(success=True, authorized=False, executed=False,
+                family="conversation" if text == "qui es-tu" else None,
+                reason="matched", intent_id="identity", response_text="Je suis Qbo.")
+        out = run("à quoi serre-tu ?", "USER_QUERY", route=route)
+        self.assertEqual((out.reply_class, out.reason), ("ANSWER", "V2_REPHRASED_QUERY"))
+        for phrase in ("ne me dis pas ta tension", "quel prénom pour te tuer",
+                       "charge la batterie", "quelle est l'attention de la maison"):
+            self.assertEqual(run(phrase, "USER_QUERY", route=route).reply_class, "CLARIFY")
+            self.assertEqual(sent[-1], phrase)
+
     def test_structured_v2_routing(self):
         def reply(family="conversation", reason="matched", authorized=False, text="Bonjour !"):
             return SimpleNamespace(success=True, authorized=authorized, executed=False,
@@ -68,3 +100,4 @@ class DialogueTurnTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+

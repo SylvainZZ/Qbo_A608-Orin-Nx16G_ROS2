@@ -52,7 +52,7 @@ source, tension, puissance partielle Jetson, températures, profils,
 modes, raisons, horodatage décision/World Model/observation et session
 énergétique lorsque connue. L'identifiant de session et le timestamp
 facilitent le rapprochement avec les mesures sur disque ; la cadence
-de dix secondes des échantillons ne garantit pas une mesure SQLite pour
+décennale des échantillons ne garantit pas une mesure SQLite pour
 chaque événement. Pas d'estimation SOC, courant, puissance totale
 ou autonomie. En cas de décision périmée, contexte explicitement
 indisponible ; jamais de restauration à partir du passé.
@@ -101,3 +101,13 @@ retarder une alerte critique. Étape suivante après validation : suivi
 d'une demande de recharge en attente, constat physique, rappel borné
 sur état toujours faible. Pas d'action HA, mouvement, profil ou
 recharge et aucun essai de décharge provoquée.
+
+## Résultat Qbo — 29 décembre 2026
+
+Qualification D6.4 réelle PASS : fenêtre calme de 60 s sans écriture
+de dialogue ; deux échanges vocaux corrélés (8 et 10 événements),
+18 événements écrits, aucune perte, liens énergétiques présents.
+L'opérateur confirme le dialogue audible. Après redémarrage du SBE,
+les deux échanges de qualification et quatre échanges ordinaires sont
+toujours visibles, avec le run précédent CLOSED. Ceci valide la
+persistance, pas la justesse de chaque transcription ou réponse.

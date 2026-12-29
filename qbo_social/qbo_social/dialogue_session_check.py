@@ -30,7 +30,7 @@ def qualified_exchange(rows, run_id, kind):
             or len(phrases) != (2 if is_test else 1) or len(outcomes) != len(phrases) or len(windows) != 1):
         return False
     h, a, r = humans[0], aiml[0], replies[0]
-    if (not h["has_text"] or not 0.65 <= h["confidence"] <= 1
+    if (not h["has_text"] or not a["has_text"] or not 0.65 <= h["confidence"] <= 1
             or h["turn_id"] != a["turn_id"] or a["turn_id"] != r["turn_id"]
             or not h["event_id"] < a["event_id"] < r["event_id"]
             or r["reply_class"] != ("ACCEPT" if is_test else "READ_REQUEST")
@@ -180,7 +180,7 @@ def main():
                     raise RuntimeError("Durable correlation failed for " + kind + " id=" + exchange)
                 print("Durable", kind, exchange, "events:", len(rows), ": PASS", flush=True)
             print("Energy decision/world/observation/session links: PASS")
-            print("Private text stored only in admitted human/robot utterance records; not printed.")
+            print("Private text stored only in admitted human/robot utterances and AIML input; not printed.")
             print("Memory run:", run_id, "written:", final["memory"]["written"])
     except (KeyboardInterrupt, ExternalShutdownException):
         failure = "Interrupted; qualification incomplete"

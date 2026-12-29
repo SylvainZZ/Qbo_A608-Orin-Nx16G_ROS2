@@ -396,3 +396,37 @@ profils demeurent actifs et aucune question n'est rejouée. Pour
 diagnostiquer l'état de mémoire, topic echo /qbo_social/dialogue_state
 (en JSON metadata seulement). Si FAILED, consulter permissions et
 codes d'erreur, ne pas effacer de base. 90 jours, aucun audio.
+
+### D6.4bis — lecture du dialogue et amélioration ciblée
+
+Les changements concernent qbo_driver et qbo_social. Sur robot
+stationnaire sous surveillance, de préférence alimenté par son
+chargeur, arrêter le SBE et le Bringup pour ne pas modifier
+l'installation pendant l'utilisation des packages. Compiler sans
+symlink, redémarrer Qbo après compilation réussie pour réarmer
+les admissions de boot déjà validées. L'interface reste indépendante.
+Ne pas supprimer les bases ni les fichiers privés.
+
+```bash
+cd ~/qbo_ws
+sudo systemctl stop qbo_social_energy.service qbo_bringup.service
+colcon build --packages-select qbo_driver qbo_social
+# Après succès seulement :
+sudo reboot
+```
+
+Après démarrage :
+
+```bash
+cd ~/qbo_ws
+source install/setup.bash
+systemctl is-active qbo_social_energy qbo_bringup qbo_interface
+ros2 run qbo_social dialogue_contract_check --wait-ready 180
+ros2 run qbo_social energy_runtime_check --seconds 60 --expect-operating --expect-voice --expect-dialogue --expect-dialogue-session --expect-dialogue-memory --wait-ready 180
+ros2 run qbo_social dialogue_history_report --limit 10
+```
+
+Lecture locale d'un identifiant réel fourni par le rapport :
+`ros2 run qbo_social dialogue_history_report --exchange ID_REEL --show-text`.
+Le rapport distingue confiance ASR, texte reconnu, entrée AIML,
+intent/raison et demande TTS. Les anciennes lignes restent lisibles.

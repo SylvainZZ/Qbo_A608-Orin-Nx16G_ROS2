@@ -54,7 +54,7 @@ class ProbeTest(unittest.TestCase):
                 patch.object(sys, "argv", ["probe", "--wait-ready", "10"]), contextlib.redirect_stdout(output):
             result = probe.main()
         self.assertEqual(result, 130)
-        self.assertIn("Synthetic cases passed: 0/12", output.getvalue())
+        self.assertIn(f"Synthetic cases passed: 0/{len(tuple(probe.cases()))}", output.getvalue())
         self.assertIn("===== RESULT =====\nFAIL", output.getvalue())
         self.assertIn("Interrupted", output.getvalue())
         self.assertNotIn("===== RESULT =====\nPASS", output.getvalue())
@@ -63,3 +63,4 @@ class ProbeTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+

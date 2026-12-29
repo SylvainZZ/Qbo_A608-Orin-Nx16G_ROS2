@@ -2,7 +2,7 @@
 import unittest
 from qbo_social.dialogue_session import (
     DialogueSession, admitted_text, split_wake, operational, ready, energy_answer,
-    contextual_answer, PROFILES, MAX_ROUNDS, GUARD_S, WINDOW_S,
+    contextual_answer, targeted_read, PROFILES, MAX_ROUNDS, GUARD_S, WINDOW_S,
 )
 from qbo_social.clients.dialogue_client import Result
 from test_energy_policy import Replay, LOW, EMPTY, CHARGE_CC
@@ -29,6 +29,28 @@ class SessionTest(unittest.TestCase):
             self.assertFalse(admitted_text(phrase, .9, "IDLE"))
         self.assertTrue(admitted_text("QBO, quelle heure est-il ?", .9, "IDLE"))
         self.assertEqual(split_wake("Qbo, Où es-tu ?"), (True, "Où es-tu ?"))
+
+    def test_limited_wake_variants(self):
+        for phrase in ("Cubéo, qui es-tu ?", "Qubéo, salut", "Cubeo, bonjour"):
+            self.assertTrue(admitted_text(phrase, .65, "IDLE"))
+            self.assertFalse(admitted_text(phrase, .649, "IDLE"))
+        for phrase in ("Cubéo", "Qubéo", "Kudéo, salut", "QDO, salut",
+                       "Pubéo, salut", "bonjour Cubéo", "Cubéobot salut"):
+            self.assertFalse(admitted_text(phrase, .99, "IDLE"))
+        turn = self.s.utterance("Cubéo, comment va ta batterie ?", .82, "", 0)
+        self.assertEqual(turn["text"], "comment va ta batterie ?")
+        self.assertEqual(split_wake("Qubéo, qui es-tu ?"), (True, "qui es-tu ?"))
+
+    def test_read_specific_and_missing(self):
+        self.assertIn("volts", targeted_read("energy.voltage", self.normal))
+        self.assertNotIn("autonomie", targeted_read("energy.voltage", self.normal))
+        self.assertIn("batterie", targeted_read("energy.battery_status", self.normal))
+        self.assertIn("consommation totale", targeted_read("energy.jetson_power", self.normal))
+        self.assertIn("pourcentage", targeted_read("energy.soc", self.normal))
+        self.assertIn("n'est pas mesuré", targeted_read("energy.autonomy", self.normal))
+        self.assertIn("qualité du son", targeted_read("dialogue.reception", self.normal))
+        self.assertIn("suffisamment fiables", targeted_read("energy.voltage", None))
+        self.assertIn("lecture qualifiée", targeted_read("unknown", self.normal))
 
     def test_bad_text_and_confidence(self):
         for c in (0.64, -1, 2, float("nan"), True, "0.9"):
@@ -149,16 +171,19 @@ class SessionTest(unittest.TestCase):
 
     def test_round_bound(self):
         now = 0
+        answers = []
         for n in range(MAX_ROUNDS):
             command = self.s.utterance("Qbo test" if n == 0 else "test", .9,
                                       "" if n == 0 else self.s.exchange_id, now)
             self.assertIsNotNone(command)
-            self.s.interpreted(result("CLARIFY"), self.normal, now+1)
+            answers.append(self.s.interpreted(result("CLARIFY"), self.normal, now+1)["text"])
             self.s.spoken(now+2)
             now += 4
             self.s.tick(now)
         self.assertEqual(self.s.phase, "IDLE")
         self.assertEqual(self.s.rounds, MAX_ROUNDS)
+        self.assertEqual(self.s.outcome, "TURN_LIMIT_UNRESOLVED")
+        self.assertEqual(len(set(answers)), MAX_ROUNDS)
 
     def test_preemption_invalidates_late_result(self):
         command = self.s.start_hearing(0)
