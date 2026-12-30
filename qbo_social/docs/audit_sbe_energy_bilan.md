@@ -128,9 +128,22 @@ abonnement aux transcriptions. Il s'arrête sur la première erreur ;
 un PASS n'établit pas à lui seul l'inhibition physique. Le document
 et les tests de clôture seuls ne nécessitent pas de reconstruction.
 
-**Statut :** D6.5 qualifiée en réel le 29 décembre. Contrôle de
-clôture sur Qbo et fusion sur main en attente de validation de
-l'opérateur. Aucun changement de comportement supplémentaire.
+**Première clôture sur Qbo, le 30 décembre à 06:08:52 UTC
+(`f404c83`) :** services actifs, sources propres, SBE 184/184 PASS ;
+Bringup 71/73, deux erreurs de doublure dans
+`test_manager_process_policy`. Les deux appels de refus tentaient
+de remplir le champ ROS `profile_state` (int32) avec le Mock non
+configuré de `get_state()`. Les états ERROR après échec et RUNNING
+après START manuel sont désormais explicitement simulés et vérifiés.
+Les tests vérifient également l'absence de nouvelle tentative ou
+d'arrêt. Le défaut a été reproduit hors robot avec une doublure
+stricte du champ int32 ; aucune modification du manager ni du
+code d'exploitation. La première exécution est FAIL ; les étapes
+suivantes n'ont pas été exécutées.
+
+**Statut :** D6.5 qualifiée en réel le 29 décembre. Relance intégrale
+du contrôle de clôture sur Qbo et fusion sur main en attente de
+validation de l'opérateur. Aucun changement de comportement supplémentaire.
 
 ## Suite (hors périmètre de cet audit)
 

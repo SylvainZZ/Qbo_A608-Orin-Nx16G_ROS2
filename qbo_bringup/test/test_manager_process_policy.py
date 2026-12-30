@@ -130,11 +130,19 @@ class ManagerPolicyTests(unittest.TestCase):
         self.assertTrue(arm.success)
         token = self.manager.bootstrap_gate.snapshot()[1]
         with patch('qbo_bringup.qbo_bringup_manager.ProfileProcess') as factory:
-            factory.return_value.start.return_value = False
+            proc = factory.return_value
+            proc.start.return_value = False
+            proc.get_state.return_value = STATE_ERROR
             first = self.request('MINIMAL', 'BOOTSTRAP_MINIMAL:' + token)
             self.assertFalse(first.success)
-            self.assertFalse(self.request('MINIMAL', 'BOOTSTRAP_MINIMAL:' + token).success)
+            self.assertEqual(first.profile_state, STATE_ERROR)
+            refused = self.request('MINIMAL', 'BOOTSTRAP_MINIMAL:' + token)
+            self.assertFalse(refused.success)
+            self.assertEqual(refused.profile_state, STATE_ERROR)
+            self.assertIs(self.manager.active_profiles['MINIMAL'], proc)
             factory.assert_called_once()
+            proc.start.assert_called_once()
+            proc.stop.assert_not_called()
 
     def test_bootstrap_rejected_without_arm_or_manual_stop_first(self):
         with patch('qbo_bringup.qbo_bringup_manager.ProfileProcess') as factory:
@@ -151,10 +159,19 @@ class ManagerPolicyTests(unittest.TestCase):
         token = self.manager.bootstrap_gate.snapshot()[1]
         self.assertFalse(self.request('VISION', 'BOOTSTRAP_MINIMAL:' + token).success)
         with patch('qbo_bringup.qbo_bringup_manager.ProfileProcess') as factory:
-            factory.return_value.start.return_value = True
-            self.assertTrue(self.request('MINIMAL', 'START').success)
-            self.assertFalse(self.request('MINIMAL', 'BOOTSTRAP_MINIMAL:' + token).success)
+            proc = factory.return_value
+            proc.start.return_value = True
+            proc.get_state.return_value = STATE_RUNNING
+            manual = self.request('MINIMAL', 'START')
+            self.assertTrue(manual.success)
+            self.assertEqual(manual.profile_state, STATE_RUNNING)
+            refused = self.request('MINIMAL', 'BOOTSTRAP_MINIMAL:' + token)
+            self.assertFalse(refused.success)
+            self.assertEqual(refused.profile_state, STATE_RUNNING)
+            self.assertIs(self.manager.active_profiles['MINIMAL'], proc)
             factory.assert_called_once()
+            proc.start.assert_called_once()
+            proc.stop.assert_not_called()
 
     def test_bootstrap_success_and_manual_stop_no_restart(self):
         self.assertTrue(self.request('MINIMAL', 'ARM_MINIMAL_BOOTSTRAP').success)
