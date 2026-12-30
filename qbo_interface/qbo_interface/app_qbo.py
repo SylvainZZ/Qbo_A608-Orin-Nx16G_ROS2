@@ -26,6 +26,7 @@ from qbo_msgs.msg import WorldState, SocialEvent, BehaviorIntent, DecisionTrace
 from qbo_msgs.srv import ManageProfile
 
 from .diagnostics import DiagnosticCache
+from .journal import LiveJournal
 from .command_marker import CommandMarker
 from .network import LanConfig, SESSION_SECONDS
 from .maintenance import MaintenanceAuthorization, read_key_digest
@@ -49,6 +50,7 @@ class QboDashboardNode(Node):
             self.get_parameter('diagnostic_stale_after_s').value
         )
         self.snapshot_sink = None
+        self.journal = LiveJournal()
         # No waiting for a service at startup and no automatic STATUS calls.
         status_client = self.create_client(ManageProfile, SERVICE_NAME)
         self.profile_status = ProfileStatusBridge(status_client, ManageProfile.Request,
@@ -113,6 +115,7 @@ class QboDashboardNode(Node):
         self.create_subscription(BehaviorIntent, '/qbo_social/intent_raw', self._on_raw, 10)
         self.create_subscription(DecisionTrace, '/qbo_social/decision_trace', self._on_trace, 10)
         self.create_subscription(DiagnosticArray, '/diagnostics', self._on_diag, 10)
+        self.create_subscription(SocialEvent, '/qbo_social/energy_decision', self.journal.decision, 10)
 
         self.create_timer(1.0, self._publish_snapshot)
 
@@ -144,6 +147,8 @@ class QboDashboardNode(Node):
 
     def _get_full_state(self) -> dict:
         """Retourne l'état complet en format JSON-friendly."""
+        diagnostics = self.diagnostics.snapshot()
+        self.journal.observe_diagnostics(diagnostics['diagnostics']['entries'])
         return deepcopy({
             'timestamp': datetime.now().isoformat(),
             'type': 'snapshot',
@@ -153,7 +158,8 @@ class QboDashboardNode(Node):
             'mode': self.state['mode'],
             'profile': self.state['profile'],
             'missing_nodes': self.state['missing_nodes'],
-            **self.diagnostics.snapshot(),
+            **diagnostics,
+            'journal_live': self.journal.snapshot(),
             'manage_profile_service': self.profile_status.snapshot(),
             'profile_control': self.profile_status.control_snapshot(),
             'world': {

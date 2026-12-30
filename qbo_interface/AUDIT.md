@@ -1297,3 +1297,39 @@ liée à ces demandes. Dernière étape restante : systemd des deux
 composants, après lecture de l'état réel et accord opérateur,
 manager IDLE et sans profil automatique, SBE distinct. Aucun
 service activé ni main modifié.
+
+## Réactivation ciblée du journal — 2026-12-30 (candidature)
+
+Base `a71016c` (audit SBE clôturé). L'ancien panneau log est alimenté
+par les topics historiques `/qbo_social/events`, `intent` et
+`decision_trace` ; le dialogue D6 n'y fournit pas la chronologie complète.
+Le journal réutilise le panneau, le cache diagnostic existant, le topic
+de décision énergétique facultatif et la mémoire privée QBOD v1 du SBE.
+Aucune dépendance d'import à qbo_social, aucune écoute ASR brute, aucune
+commande ajoutée, aucune nouvelle table ou base. Un seul worker de lecture
+par serveur, lectures bornées, origine exacte et session HTTPS vérifiée
+avant et après lecture ; déconnexion/expiration écartent la réponse privée.
+Le WebSocket ne transporte que les transitions techniques projetées du
+nouveau journal. Le texte de la mémoire n'est jamais poussé par WebSocket.
+Les autres observations historiques, le pilotage et les diagnostics
+existants sont inchangés.
+
+Qualification hors robot : **118/118** tests Python, **26/26** tests JS.
+Cas couverts : transitions/dédoublonnage, péremption, autonomie de
+l'interface, absence de base, permissions et schema v1, lecture pendant
+écritures WAL, limitation et ordre des événements, date non qualifiée,
+non-divulgation par défaut, texte sur requête corrélée uniquement,
+origine/authentification/révocation, sélection et copie explicite,
+neutralisation du HTML et rejet des réponses privées obsolètes.
+Essai complémentaire du writer de dialogue existant sur base temporaire :
+lecture pendant activité et après fermeture, absence de texte par défaut
+et texte demandé pour un seul échange, PASS. Pas d'essai matériel
+ni de navigateur PC dans cette préparation.
+
+Le probe real HTTPS `scripts/probe_journal.py` est sans publication,
+commande, ou demande de texte privé. Qualifier les vrais événements,
+le texte volontaire et le presse-papiers depuis le navigateur, puis
+consigner les résultats et valider avant fusion. Les transitions natives
+sont une chronologie courte de réception, pas un journal exhaustif des
+processus ni une qualification de l'authenticité DDS. Le défaut d'horloge
+relevé dans l'audit SBE reste à traiter indépendamment.

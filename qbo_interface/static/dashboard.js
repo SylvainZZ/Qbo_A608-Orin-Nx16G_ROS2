@@ -66,11 +66,13 @@ function connect() {
         document.getElementById('statusMsg').textContent = 'Erreur connexion';
         markDiagnosticsOffline('Erreur de connexion — dernières données connues.');
         markBringupOffline('Erreur de connexion.');
+        window.qboJournal?.offline();
     };
     ws.onclose = () => {
         document.getElementById('statusMsg').textContent = 'Déconnecté — dernières données affichées';
         markDiagnosticsOffline('Déconnecté — derniers diagnostics connus, non actualisés.');
         markBringupOffline('Déconnecté — données non actualisées.');
+        window.qboJournal?.offline();
         reconnectTimeout = setTimeout(connect, 3000);
     };
 }
@@ -163,7 +165,8 @@ function updateDashboard(data) {
     updatePosition(data.face_position, data.world.person_name);
 
     // Log
-    updateLog(data.log);
+    if (window.qboJournal) window.qboJournal.update(data.journal_live || []);
+    else updateLog(data.log || []);
 }
 
 function updateBar(elementId, ratio) {

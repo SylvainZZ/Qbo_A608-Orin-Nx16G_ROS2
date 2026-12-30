@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Qbo Interface</title>
-    <link rel="stylesheet" href="/static/style.css?v=9">
+    <link rel="stylesheet" href="/static/style.css?v=10">
 </head>
 <body>
     <div class="container">
@@ -261,21 +261,6 @@
                                     <span class="stat-value" id="intentReason">--</span>
                                 </div>
                             </div>
-                            <!-- Log SBE historique -->
-                            <div class="panel">
-                                <h2>📋 LOG (14 derniers événements)</h2>
-                                <div style="margin-bottom: 10px;">
-                                    <span class="stat-label">
-                                        Events: <span id="eventCount">0</span> |
-                                        Intents: <span id="intentCount">0</span> |
-                                        Bloqués: <span id="blockedCount">0</span>
-                                    </span>
-                                </div>
-                                <div class="log-container" id="logContainer">
-                                    <div class="status-dim">En attente d'événements...</div>
-                                </div>
-                            </div>
-
                         </div>
                     </details>
                 </div>
@@ -288,6 +273,37 @@
                     </div>
                 </div>
             </div>
+            <!-- Existing journal panel, independent of collapsed legacy SBE -->
+            <section class="panel journal-panel" aria-label="Journal de Qbo">
+                <h2>📋 JOURNAL DE QBO</h2>
+                <div class="journal-controls">
+                    <label>Filtre
+                        <select id="journalFilter">
+                            <option value="ALL">Tous</option>
+                            <option value="LISTEN">Listen</option>
+                            <option value="AIML">AIML</option>
+                            <option value="SBE">SBE</option>
+                            <option value="ENERGY">Énergie</option>
+                            <option value="TTS">Synthèse vocale</option>
+                        </select>
+                    </label>
+                    <label>Échange
+                        <select id="journalExchange"><option value="">Événements récents</option></select>
+                    </label>
+                    <button id="journalRefresh" type="button">Actualiser</button>
+                    <button id="journalReveal" type="button" disabled>Afficher le texte</button>
+                    <button id="journalCopy" type="button" disabled>Copier la trace</button>
+                    <button id="journalClear" type="button" disabled>Annuler la sélection</button>
+                </div>
+                <p id="journalNotice" class="diag-notice" role="status">En attente du serveur. Texte masqué par défaut.</p>
+                <p class="journal-hint">Coche les événements à copier, ou copie la vue filtrée. Les traces de synthèse vocale ne prouvent pas que le son a été entendu.</p>
+                <div class="log-container" id="logContainer">
+                    <div class="status-dim">En attente d'événements...</div>
+                </div>
+                <div class="journal-legacy-counts">Compteurs SBE historiques :
+                    Events <span id="eventCount">0</span> · Intents <span id="intentCount">0</span> · Bloqués <span id="blockedCount">0</span>
+                </div>
+            </section>
         </div>
         <!-- Fin onglet Dashboard -->
 
@@ -511,7 +527,8 @@
 
     <script src="/static/diagnostic_panels.js?v=7"></script>
     <script src="/static/bringup_panel.js?v=7"></script>
-    <script src="/static/dashboard.js?v=9"></script>
+    <script src="/static/journal.js?v=1"></script>
+    <script src="/static/dashboard.js?v=10"></script>
     <script src="/static/maintenance.js?v=9"></script>
 </body>
 </html>

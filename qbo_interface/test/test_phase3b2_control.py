@@ -17,6 +17,7 @@ from qbo_interface.maintenance import MaintenanceAuthorization
 from qbo_interface.network import private_interface, password_hash
 from qbo_interface.web_server import DashboardWeb, COOKIE
 from test_phase3a_status import FakeClient, FakeClock, reply
+from test_journal import make_db, sample, EXCHANGE, PRIVATE
 
 STATIC = Path(__file__).resolve().parents[1] / 'static'
 
@@ -207,6 +208,44 @@ class TestHTTPS(unittest.IsolatedAsyncioTestCase):
             message = await ws.receive(timeout=4)
             self.assertIn(message.type.name, ('CLOSE','CLOSED','CLOSING'))
         self.assertEqual((await self.client.get('/static/dashboard.js')).status, 401)
+
+    async def test_journal_authenticated_metadata_and_explicit_text(self):
+        self.dashboard.journal_db = make_db(Path(self.tmp.name) / 'private' / 'dialogue.sqlite3')
+        sample(self.dashboard.journal_db)
+        url = '/api/journal/read'
+        payload = {'exchange_id': EXCHANGE, 'show_text': True}
+        h = {'Origin': self.origin}
+        self.assertEqual((await self.client.post(url, json=payload, headers=h)).status, 401)
+        token = await self.login()
+        self.assertEqual((await self.client.post(url, json=payload)).status, 403)
+        self.assertEqual((await self.client.post(url, json=payload, headers={'Origin': 'https://other.invalid'})).status, 403)
+        for invalid in ({'recent': True, 'show_text': True}, {'exchange_id': '../secret', 'show_text': True},
+                        {'exchange_id': EXCHANGE, 'show_text': 'true'}, {'path': '/tmp/test'}):
+            self.assertEqual((await self.client.post(url, json=invalid, headers=h)).status, 400)
+        for body in ({'recent': True}, {'exchange_id': EXCHANGE, 'show_text': False}):
+            r = await self.client.post(url, json=body, headers=h)
+            self.assertEqual(r.status, 200)
+            self.assertEqual(r.headers['Cache-Control'], 'no-store')
+            data = await r.json()
+            self.assertTrue(all('text' not in e for e in data['events']))
+        r = await self.client.post(url, json=payload, headers=h)
+        self.assertEqual(r.status, 200)
+        data = await r.json()
+        self.assertEqual(data['events'][0]['text'], PRIVATE)
+        self.assertNotIn('Different private conversation', str(data))
+        async with self.client.ws_connect('/ws', headers=h) as ws:
+            self.assertNotIn(PRIVATE, str(await ws.receive_json()))
+        self.assertEqual(self.ros.calls, [])
+        self.assertTrue(self.auth.lock(token))
+        self.assertEqual((await self.client.post(url, json=payload, headers=h)).status, 401)
+
+    async def test_journal_missing_memory_does_not_block_dashboard(self):
+        await self.login()
+        self.dashboard.journal_db = Path(self.tmp.name) / 'missing.sqlite3'
+        r = await self.client.post('/api/journal/read', json={'recent': True}, headers={'Origin': self.origin})
+        self.assertEqual(r.status, 503)
+        self.assertFalse(self.dashboard.journal_db.exists())
+        self.assertEqual((await self.client.get('/')).status, 200)
 
     async def test_command_http_confirm_and_native_reply(self):
         await self.login()

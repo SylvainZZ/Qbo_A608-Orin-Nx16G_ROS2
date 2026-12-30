@@ -703,3 +703,30 @@ header {
 #profileStart:not(:disabled) { background: #166534; }
 #profileStop:not(:disabled) { background: #991b1b; }
 #profileRestart:not(:disabled), #profileReconcile:not(:disabled) { background: #854d0e; }
+
+/* Read-only journal; reuse the existing dashboard styling. */
+.journal-panel { margin-top: 20px; }
+.journal-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin: 12px 0; }
+.journal-controls label { display: flex; flex-direction: column; gap: 5px; font-size: .85em; color: #a7b6cc; }
+.journal-controls select, .journal-controls button {
+    background: #334155; color: #e2e8f0; border: 1px solid #475569;
+    border-radius: 5px; padding: 8px; font: inherit; font-size: .85em;
+}
+.journal-controls select { max-width: min(340px, 85vw); }
+.journal-controls button { cursor: pointer; }
+.journal-controls button:disabled { opacity: .46; cursor: default; }
+.journal-controls button:not(:disabled):hover { background: #475569; }
+#journalCopy:not(:disabled) { background: #2563b8; }
+.journal-hint, .journal-legacy-counts { color: #94a3b8; font-size: .8em; margin: 8px 0; }
+.journal-panel .log-container { max-height: 480px; }
+.journal-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 9px; padding: 8px 0; border-bottom: 1px solid #1e293b; }
+.journal-row input { align-self: start; margin-top: 3px; }
+.journal-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+.journal-tag { color: #93c5fd; font-size: .83em; font-weight: bold; }
+.journal-detail { color: #b6c4d5; margin-top: 4px; font-size: .85em; overflow-wrap: anywhere; }
+.journal-private { color: #f1f5f9; margin-top: 5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.journal-time { color: #94a3b8; font-size: .82em; }
+.journal-error { color: #fca5a5; }
+
+.journal-row button { margin: 4px 6px 0 0; border: 1px solid #475569; border-radius: 4px; background: #1e293b; padding: 3px 6px; cursor: pointer; }
+.journal-row button:hover { background: #334155; }

@@ -1034,3 +1034,89 @@ Les tests HTTP/WebSocket utilisent aiohttp et des données synthétiques, sans
 ROS ni matériel. Ils ne constituent pas une qualification du robot.
 Les tests de phase 1 ne valident pas encore la supervision des diagnostics,
 l'authentification réseau, le pilotage des profils ni systemd.
+
+## Journal Qbo — candidature du 30 décembre 2026
+
+Le panneau historique de 14 événements est remplacé au bas du Dashboard
+par le journal filtrable Listen, AIML, SBE, Énergie, Synthèse vocale.
+Les compteurs historiques restent distincts. Aucune refonte de
+Bringup, des diagnostics natifs ni de leurs commandes.
+
+- Direct : jusqu'à 120 transitions techniques reçues depuis le démarrage
+  de l'interface (cache existant de diagnostics, plus décision énergie
+  SBE facultative, sans texte). Aucun heartbeat répété ; perte de décision
+  après 3 s de réception. Ces événements sont des observations de
+  l'interface, pas une preuve de l'état physique ou de l'identité DDS.
+- Mémoire : les 120 derniers événements de dialogue écrits par le SBE
+  dans `~/.local/share/qbo/dialogue/dialogue.sqlite3`, schéma QBOD v1.
+  Actualisation des métadonnées toutes les 5 s environ en vue récente
+  lorsque la page est visible, ou manuellement. Choisir un échange pour
+  relire jusqu'à 256 événements par ordre d'insertion (fenêtre bornée
+  signalée). Le journal récent est ordonné selon les dates UTC qualifiées ;
+  une date non qualifiée est signalée, jamais convertie en 1970 plausible.
+  Le contexte énergie est celui enregistré pendant l'échange, pas l'état
+  actuel. Le délai AIML demandé est distinct du délai planifié attesté
+  par le suivi de recharge corrélé ; les épisodes et réponses liés
+  sont consultables via leurs identifiants. TTS confirmé ne prouve pas
+  l'audibilité physique.
+- Confidentialité : métadonnées seules par défaut, aucune colonne de
+  transcription lue dans cette vue. « Afficher le texte » est une demande
+  explicite pour **un échange**. « Masquer le texte », changement
+  d'échange, déconnexion ou perte de connexion effacent le texte de la
+  vue. La copie nécessite un clic : sélectionner les lignes à copier
+  ou copier la vue filtrée (Tous pour l'échange entier). Les données
+  privées affichées seront incluses dans cette copie ; masquer le texte
+  avant de partager une trace anonymisée. Les IDs de corrélation sont
+  conservés dans la trace, à retirer si non nécessaires au diagnostic.
+- Aucun stockage d'interface ajouté, aucun abonnement à /listen ou
+  /rosout, aucun audio ni texte ambiant, aucune publication ou commande
+  supplémentaire. Lecture SQLite mode=ro/query_only, propriétaire et
+  permissions privées vérifiés, schéma incompatible ou fichier absent
+  signalé sans tentative de migration, chemins non fournis par HTTP.
+  Le SBE peut être arrêté : la mémoire déjà écrite reste consultable
+  et le journal natif continue si les diagnostics sont présents.
+  La mémoire est réservée à l'accès HTTPS LAN authentifié existant
+  (session, origine exacte, no-store). HTTP loopback conserve uniquement
+  la chronologie technique. Les délais de rétention restent ceux du SBE.
+
+### Installation ciblée sur Qbo et qualification
+
+Robot immobilisé ; ne pas relancer Bringup ni SBE, ne pas changer les profils.
+Sur la branche candidate, compiler uniquement l'interface sans symlink-install :
+
+```bash
+cd ~/qbo_ws
+colcon build --packages-select qbo_interface
+source install/setup.bash
+sudo systemctl restart qbo_interface.service
+systemctl is-active qbo_interface qbo_bringup qbo_social_energy
+cd ~/qbo_ws/src/qbo_interface
+python3 scripts/probe_journal.py
+```
+
+Le probe HTTPS utilise la CA et le mot de passe existants, remplace
+l'unique session web, puis se déconnecte. Aucune mutation de profil
+ni demande de texte privé ; 12 contrôles PASS attendus si un échange
+est présent. Reconnecter ensuite le navigateur (Ctrl+F5 si nécessaire).
+
+1. Faire un échange habituel (« Qbo, quel est ton état énergétique ? »).
+   Attendre l'écriture mémoire et la prochaine actualisation ; vérifier
+   Listen, AIML, SBE, énergie et TTS sans texte affiché.
+2. Choisir l'échange, sélectionner Tous, vérifier les identifiants
+   et le déroulement. Consulter un épisode de recharge déjà enregistré
+   pour comparer délai demandé et délai planifié (sans provoquer
+   une batterie faible). Afficher volontairement le texte, masquer,
+   vérifier qu'un autre échange n'affiche aucun texte automatiquement.
+3. Copier une sélection puis l'échange filtré avec le texte masqué.
+   Vérifier localement le presse-papiers ; ne transmettre aucun texte
+   privé, identifiant ou information personnelle non nécessaire.
+4. Vérifier les panneaux diagnostics et Bringup, les profils déjà
+   actifs et l'absence de nouvelles commandes. Ne pas arrêter les
+   profils pour cette qualification ; absence du SBE et de la mémoire
+   déjà testées hors robot.
+
+Tests locaux : 118/118 Python (dont vrais échanges HTTP/HTTPS avec
+base et ROS simulés), 26/26 JavaScript (DOM/clipboard simulés), interface
+lectrice testée avec le véritable writer SBE source en SQLite temporaire
+pendant et après sa fermeture. La compilation colcon, la réception ROS
+sur Qbo et le navigateur réel restent à qualifier avant fusion.

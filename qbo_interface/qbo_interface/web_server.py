@@ -14,6 +14,7 @@ from .maintenance import MaintenanceAuthorization
 from .profile_status import (HTTP_TIMEOUT_S, COMMAND_HTTP_TIMEOUT_S, MUTATIONS,
                              status_error, valid_profile)
 from .network import SESSION_SECONDS
+from .journal import DEFAULT_DB, JournalUnavailable, identifier, read_journal
 
 
 LOG = logging.getLogger(__name__)
@@ -36,7 +37,7 @@ class DashboardWeb:
     """Owns the snapshots and sockets exclusively on the asyncio loop."""
 
     def __init__(self, static_dir: Path, initial_state: dict, profile_status=None,
-                 maintenance=None, commands_enabled=False, network=None):
+                 maintenance=None, commands_enabled=False, network=None, journal_db=DEFAULT_DB):
         self.static_dir = Path(static_dir).resolve()
         self.profile_status = profile_status
         self.maintenance = maintenance if maintenance is not None else MaintenanceAuthorization()
@@ -45,6 +46,8 @@ class DashboardWeb:
         self.control = None
         self.last_snapshot = 0.0
         self.login_busy = False
+        self.journal_db = journal_db
+        self.journal_busy = False
         self.ws_tokens = {}
         self.latest = None
         self.set_snapshot(initial_state)
@@ -53,6 +56,7 @@ class DashboardWeb:
         self.app = web.Application(middlewares=[self.lan_only if network is not None else local_only], client_max_size=1024)
         self.app.router.add_get('/', self.index)
         self.app.router.add_get('/ws', self.websocket)
+        self.app.router.add_post('/api/journal/read', self.journal_read)
         self.app.router.add_post('/api/profiles/status', self.status)
         self.app.router.add_get('/api/maintenance/status', self.maintenance_status, allow_head=False)
         if network is None:
@@ -156,6 +160,42 @@ maxlength="128" autocomplete="current-password"><button>Se connecter</button></f
 
     async def index(self, request):
         return web.FileResponse(self.static_dir / 'index.html')
+
+    async def journal_read(self, request):
+        """Read only, single worker; private text only for one explicit exchange."""
+        # Keep persisted dialogue behind the existing authenticated HTTPS
+        # session; standalone loopback HTTP still provides live metadata.
+        token = self.session_token(request)
+        if self.network is None or not self.maintenance.authorized(token):
+            return self.maintenance_reply({'outcome': 'unauthorized'}, 401)
+        payload = await self.maintenance_payload(request)
+        if request.query or type(payload) is not dict:
+            return self.maintenance_reply({'outcome': 'invalid'}, 400)
+        exchange = payload.get('exchange_id')
+        reveal = payload.get('show_text', False)
+        if (set(payload) not in ({'recent'}, {'exchange_id', 'show_text'})
+                or ('recent' in payload and payload['recent'] is not True)
+                or ('exchange_id' in payload and (not identifier(exchange) or type(reveal) is not bool))):
+            return self.maintenance_reply({'outcome': 'invalid'}, 400)
+        if self.journal_busy:
+            return self.maintenance_reply({'outcome': 'busy'}, 409)
+        self.journal_busy = True
+        # Keep the slot until the real worker ends, even on client disconnect.
+        worker = asyncio.create_task(asyncio.to_thread(read_journal, self.journal_db, exchange, reveal))
+        def release(task):
+            self.journal_busy = False
+            if not task.cancelled():
+                task.exception()
+        worker.add_done_callback(release)
+        try:
+            data = await asyncio.shield(worker)
+        except JournalUnavailable:
+            return self.maintenance_reply({'outcome': 'unavailable'}, 503)
+        except Exception:
+            return self.maintenance_reply({'outcome': 'unavailable'}, 503)
+        if not self.maintenance.authorized(token):
+            return self.maintenance_reply({'outcome': 'unauthorized'}, 401)
+        return self.maintenance_reply({'outcome': 'ok', **data})
 
     async def status(self, request):
         """Read-only POST; no browser-supplied action or target_nodes."""
