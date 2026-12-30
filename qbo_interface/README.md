@@ -1035,7 +1035,7 @@ ROS ni matériel. Ils ne constituent pas une qualification du robot.
 Les tests de phase 1 ne valident pas encore la supervision des diagnostics,
 l'authentification réseau, le pilotage des profils ni systemd.
 
-## Journal Qbo — candidature du 30 décembre 2026
+## Journal Qbo — qualification du 30 décembre 2026
 
 Le panneau historique de 14 événements est remplacé au bas du Dashboard
 par le journal filtrable Listen, AIML, SBE, Énergie, Synthèse vocale.
@@ -1066,7 +1066,8 @@ Bringup, des diagnostics natifs ni de leurs commandes.
   vue. La copie nécessite un clic : sélectionner les lignes à copier
   ou copier la vue filtrée (Tous pour l'échange entier). Les données
   privées affichées seront incluses dans cette copie ; masquer le texte
-  avant de partager une trace anonymisée. Les IDs de corrélation sont
+  avant de partager une trace ; le masquage n'est pas une anonymisation.
+  Les IDs de corrélation sont
   conservés dans la trace, à retirer si non nécessaires au diagnostic.
 - Aucun stockage d'interface ajouté, aucun abonnement à /listen ou
   /rosout, aucun audio ni texte ambiant, aucune publication ou commande
@@ -1082,7 +1083,8 @@ Bringup, des diagnostics natifs ni de leurs commandes.
 ### Installation ciblée sur Qbo et qualification
 
 Robot immobilisé ; ne pas relancer Bringup ni SBE, ne pas changer les profils.
-Sur la branche candidate, compiler uniquement l'interface sans symlink-install :
+Pour déployer cette évolution ou reproduire la qualification, compiler
+uniquement l'interface sans symlink-install :
 
 ```bash
 cd ~/qbo_ws
@@ -1118,5 +1120,12 @@ est présent. Reconnecter ensuite le navigateur (Ctrl+F5 si nécessaire).
 Tests locaux : 118/118 Python (dont vrais échanges HTTP/HTTPS avec
 base et ROS simulés), 26/26 JavaScript (DOM/clipboard simulés), interface
 lectrice testée avec le véritable writer SBE source en SQLite temporaire
-pendant et après sa fermeture. La compilation colcon, la réception ROS
-sur Qbo et le navigateur réel restent à qualifier avant fusion.
+pendant et après sa fermeture.
+
+**Qualification réelle du 30 décembre 2026 sur `d5b0ef8` : PASS.**
+Compilation réussie, trois services actifs, probe HTTPS 12/12,
+journal fonctionnel dans le navigateur confirmé par l'opérateur.
+Les affichages de texte privé et la copie ne sont pas exercés par le
+probe ; leur contrôle détaillé sur navigateur réel n'est pas fourni
+séparément. Les ajustements ergonomiques seront traités ultérieurement.
+Fusion sur main autorisée par l'opérateur ; voir [AUDIT.md](AUDIT.md).

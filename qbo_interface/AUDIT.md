@@ -1298,7 +1298,7 @@ composants, après lecture de l'état réel et accord opérateur,
 manager IDLE et sans profil automatique, SBE distinct. Aucun
 service activé ni main modifié.
 
-## Réactivation ciblée du journal — 2026-12-30 (candidature)
+## Réactivation ciblée du journal — 2026-12-30
 
 Base `a71016c` (audit SBE clôturé). L'ancien panneau log est alimenté
 par les topics historiques `/qbo_social/events`, `intent` et
@@ -1333,3 +1333,38 @@ consigner les résultats et valider avant fusion. Les transitions natives
 sont une chronologie courte de réception, pas un journal exhaustif des
 processus ni une qualification de l'authenticité DDS. Le défaut d'horloge
 relevé dans l'audit SBE reste à traiter indépendamment.
+
+### Clôture et qualification réelle sur Qbo — 2026-12-30
+
+Version de code qualifiée : `d5b0ef8` (`feat/interface-journal`).
+Compilation colcon ciblée réussie ; services `qbo_interface`,
+`qbo_bringup` et `qbo_social_energy` actifs selon le retour opérateur.
+Le journal est confirmé fonctionnel dans le navigateur. Le probe
+`scripts/probe_journal.py` en HTTPS réel est **PASS 12/12** :
+
+- accès anonyme et origine absente refusés, connexion HTTPS existante
+  acceptée, contrôles du tableau de bord et du journal présents ;
+- demande de texte en masse refusée, transitions techniques dans le
+  snapshot passif sans texte ; catégories observées AIML, ENERGY,
+  LISTEN, TTS ; diagnostics natifs et Bringup toujours présents ;
+- lecture de la mémoire existante sans texte, au moins un échange
+  disponible, sélection corrélée de 8 événements couvrant AIML,
+  LISTEN, SBE et TTS ;
+- révocation de session confirmée et accès au journal refusé ensuite.
+
+Les tests hors robot (118/118 Python, 26/26 JS) restent applicables
+sans modification du code d'exploitation. La qualification réelle
+ne sollicite pas le texte privé ni le presse-papiers ; le fonctionnement
+global du panneau est confirmé par l'opérateur, mais les résultats
+détaillés d'affichage volontaire du texte, de masquage, de sélection et
+de copie dans le navigateur ne sont pas fournis séparément. Ne pas
+transformer le PASS du probe en validation individuelle de ces gestes.
+Aucun texte reconnu, identifiant d'échange, secret ou trace privée
+ajouté à la documentation. Aucun test de déplacement, de recharge
+ou de mutation de profil demandé. Les ajustements ergonomiques
+restent à traiter séparément, sans rouvrir les diagnostics ou Bringup.
+
+**Statut :** qualification nominale du journal validée par l'opérateur
+le 30 décembre 2026 ; fusion fast-forward sur main autorisée.
+Ce dernier commit ne modifie que la documentation ; aucune
+reconstruction ni relance des services nécessaire.
