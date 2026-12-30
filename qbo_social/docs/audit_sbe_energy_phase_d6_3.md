@@ -95,20 +95,19 @@ dans SQLite par D6.3 ; mémoire énergétique existante inchangée.
 
 ## Résultat réel — 29 décembre 2026
 
-PASS confirmé par Sylvain, Qbo sur chargeur et immobile. Check passif
+PASS confirmé par l’opérateur, Qbo sur chargeur et immobile. Check passif
 15:16:58 UTC, 122 décisions + 122 comportements CHARGING, quatre
 profils fonctionnellement prêts >=95 %, aucun échange spontané, aucun
-intention générique ; historique quotidien sans perte (session
-1e80eec558da4153812102edd6db239f). Sept échantillons Jetson valides
+intention générique ; historique quotidien sans perte (session de qualification locale). Sept échantillons Jetson valides
 7,2–10,9 W, moyenne arithmétique 8,23 W (non totale, durée courte).
 
 Probe vocal 15:18:15 UTC :
-- USER_QUERY 97ad4938ff244e1b876ef8e2b17226ae : question énergie reconnue,
+- USER_QUERY : question énergie reconnue,
   READ_REQUEST 15:18:23.689, service Pico confirmé 15:18:34.287 ;
   fenêtre ouverte 15:18:35.213, expiration 15:18:55.464.
-- HEARING_TEST 0d0f158179844ee491601ec411dfa605 : question Pico
+- HEARING_TEST : question Pico
   confirmée 15:18:59.486 ; réponse sans mot d'adresse classée ACCEPT
   15:19:03.288, acquittement TTS et COMPLETED 15:19:08.286.
 - Opérateur confirme la parole réellement entendue et le dialogue.
-  Les identifiants sont traces de qualification D6.3, non des
-  enregistrements persistants. Aucun texte prononcé n'est ajouté ici.
+  Les identifiants de qualification ne sont pas publiés. Aucun texte
+  prononcé n'est ajouté ici.

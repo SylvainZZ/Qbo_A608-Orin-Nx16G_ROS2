@@ -25,6 +25,8 @@ def load_node():
         "rclpy": Mock(), "rclpy.node": types.SimpleNamespace(Node=object),
         "rclpy.executors": types.SimpleNamespace(ExternalShutdownException=RuntimeError),
         "rclpy.qos": Mock(), "std_msgs": Mock(),
+        "rcl_interfaces": Mock(),
+        "rcl_interfaces.msg": types.SimpleNamespace(ParameterDescriptor=types.SimpleNamespace),
         "std_msgs.msg": types.SimpleNamespace(Bool=Message),
         "qbo_msgs": Mock(), "qbo_msgs.msg": types.SimpleNamespace(ListenResult=Message),
         "diagnostic_msgs": Mock(),
@@ -49,11 +51,13 @@ class NodeContractTests(unittest.TestCase):
         n.stop_evt = threading.Event()
         n.context = types.SimpleNamespace(ok=lambda: True)
         n.result_pub = Mock()
-        n.get_logger = lambda: Mock()
+        self.logger = Mock()
+        n.get_logger = lambda: self.logger
         n.voice_model = Mock()
         n.lang = "fr"
         n.min_confidence = 0.5
         n.debug_segment_metrics = False
+        n.log_transcripts = False
         n.whisper_hallucinations = set()
         n.accepted = n.rejected = n.inference_failures = 0
         n.inference_error = ""
@@ -77,6 +81,9 @@ class NodeContractTests(unittest.TestCase):
         self.node.result_pub.publish.assert_called_once()
         self.assertEqual(self.node.result_pub.publish.call_args.args[0].sentence, "Bonjour Qbo")
         self.assertEqual(self.node.accepted, 1)
+        self.logger.info.assert_called_once()
+        self.assertIn("[texte non journalisé]", self.logger.info.call_args.args[0])
+        self.assertNotIn("Bonjour Qbo", self.logger.info.call_args.args[0])
 
     def test_tts_cycle_during_inference_rejects(self):
         def segments():

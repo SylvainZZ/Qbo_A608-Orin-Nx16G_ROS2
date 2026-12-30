@@ -550,3 +550,22 @@ Le log local identifie le caractère provoqué, les seuils et les IDs de
 l'échange ; ne pas le publier sur Git ni classer cet épisode comme
 une batterie faible naturelle. Aucun délai complet/état critique
 n'est provoqué.
+
+### Clôture de l'audit SBE (30 décembre 2026)
+
+Sur chargeur, robot immobilisé, quatre profils disponibles. Après
+livraison documentaire + tests de clôture seulement, sans rebuild :
+
+```bash
+cd ~/qbo_ws/src
+git pull --ff-only
+source ~/qbo_ws/install/setup.bash
+bash qbo_social/scripts/audit_sbe_final_check.sh
+```
+
+Ce contrôle groupé est lecture seule sur le robot (les tests source
+utilisent des fixtures temporaires et le checker AIML des textes
+synthétiques). Ne pas parler à Qbo durant la fenêtre calme. Aucun
+nouvel override WARN ni test vocal réel ; les deux essais D6.5 ont
+déjà été qualifiés. Première cause d'échec explicite, aucun retry
+automatique. Consulter [le bilan](audit_sbe_energy_bilan.md).

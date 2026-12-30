@@ -194,3 +194,36 @@ en supposant le délai voulu. Préférer une phrase complète et vérifier
 les transcriptions privées via dialogue_history_report ; l'amélioration
 Whisper et une possibilité de rectification en dialogue restent à
 qualifier séparément.
+
+## Qualification D6.5 réelle — 29 décembre 2026, correctif 9e93251
+
+Deux essais complets sur Qbo immobile, avec avertissement logiciel
+provoqué par relèvement temporaire du seuil WARN, puis restauration.
+Mesures, diagnostics, parole, service AIML, échéance et écritures
+SQLite réels. Pas de décharge volontaire jusqu'au seuil naturel.
+
+| Vérification | 60 s (17:39–17:41 UTC) | 300 s (17:41–17:42 UTC) |
+|---|---|---|
+| Tension au moment de l'override | 13,27 V | 13,26 V |
+| Seuil WARN temporaire | 13,50 V | 13,50 V |
+| Seuil WARN de démarrage / critique | 12,20 / 11,50 V | 12,20 / 11,50 V |
+| Demande / réponse TTS et DEFER corrélé | PASS | PASS |
+| Délai demandé / planifié | 60 / 60 s | 300 / 300 s |
+| Compte à rebours en baisse | PASS | PASS |
+| Retour de la déclaration extérieure et clôture | PASS | PASS |
+| Pas de nouvelle demande avant clôture | PASS | PASS |
+| Mémoire corrélée (7 événements suivi, 11 échange) | PASS | PASS |
+| Restauration du WARN constatée | PASS | PASS |
+| Résultat global | PASS | PASS |
+
+Dans les deux cas, dès la déclaration extérieure cohérente, l'épisode
+est suspendu puis clôturé après confirmation du mode CHARGING (environ
+5 s). Aucun rappel imprévu ni action électrique. La confirmation TTS
+est une réponse de service, non une mesure acoustique. Les traces
+complètes et leurs identifiants restent sur le robot/chez l'opérateur.
+
+La chaîne réelle D6.5 est donc qualifiée pour WARNING logiciel provoqué,
+réponse contextuelle et rebranchement déclaré. Batterie faible naturelle,
+rappel à échéance et criticité restent qualifiés par simulation, pas
+par décharge prolongée. Le courant de charge et l'autonomie demeurent
+inconnus. La qualité ASR n'est pas garantie par deux échanges réussis.

@@ -45,7 +45,7 @@ def load_node_module(node_class=object):
         "rcl_interfaces": _module("rcl_interfaces"),
         "rcl_interfaces.msg": _module("rcl_interfaces.msg", ParameterDescriptor=NS),
         "qbo_msgs": _module("qbo_msgs"),
-        "qbo_msgs.srv": _module("qbo_msgs.srv", GenerateText=object),
+        "qbo_msgs.srv": _module("qbo_msgs.srv", GenerateText=object, DialogueTurn=object),
         "std_srvs": _module("std_srvs"),
         "std_srvs.srv": _module("std_srvs.srv", Trigger=object),
         "qbo_driver.qbo_aiml.llm_engine": _module("qbo_driver.qbo_aiml.llm_engine", LLMEngine=object),

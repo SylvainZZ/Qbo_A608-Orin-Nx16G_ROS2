@@ -78,7 +78,8 @@ class OperationalTests(unittest.TestCase):
         self.assertIsNone(node.store)
         self.assertIsNone(node.bundle)
         self.assertIsNone(node.qa_loader)
-        self.assertEqual(set(node.services), {"/aiml/generate_text", "/aiml/vectorize_index"})
+        self.assertEqual(set(node.services), {"/aiml/generate_text", "/aiml/vectorize_index",
+                                             "/aiml/dialogue_turn"})
 
     def test_ready_single_status_and_no_legacy_fields(self):
         node = self.start()
@@ -87,6 +88,7 @@ class OperationalTests(unittest.TestCase):
         v = values(status)
         self.assertEqual(v["State"], "READY")
         self.assertEqual(v["Bank passages"], "688")
+        self.assertEqual(v["Dialogue contract version"], "1")
         self.assertEqual(v["Legacy index active"], "False")
         self.assertEqual(v["Legacy vectorization available"], "False")
         for key in ("Index ready", "Index directory", "Generation", "Main variants", "Diagnostic variants"):
@@ -98,12 +100,34 @@ class OperationalTests(unittest.TestCase):
         self.assertEqual(status.level,b"\x02")
         self.assertEqual(values(status)["State"],"UNAVAILABLE")
         self.assertEqual(values(status)["Bank passages"],"0")
+        self.assertEqual(values(status)["Dialogue contract version"], "0")
+        self.assertNotIn("/aiml/dialogue_turn", node.services)
         self.assertIn("missing model",values(status)["Last startup error"])
         req = NS(type="conversation",text="Qui es-tu ?",context_json="{}")
         response = node.services["/aiml/generate_text"](req,NS())
         self.assertEqual((response.success,response.response_text),(False,""))
         response = node.services["/aiml/vectorize_index"](None,NS())
         self.assertFalse(response.success)
+
+    def test_typed_recharge_service_correlation_and_delays(self):
+        node = self.start()
+        callback = node.services["/aiml/dialogue_turn"]
+        for phrase, delay in (("Oui, dans une minute.", 60), ("Oui, dans cinq minutes.", 300)):
+            req = NS(version=1, exchange_id="a"*32, turn_id="b"*32, reply_to="c"*32,
+                     question_kind="RECHARGE_REQUEST", text=phrase)
+            response = callback(req, NS())
+            self.assertTrue(response.success)
+            self.assertEqual((response.version, response.exchange_id, response.turn_id, response.reply_to),
+                             (1, req.exchange_id, req.turn_id, req.reply_to))
+            self.assertEqual((response.reply_class, response.intent_id, response.defer_seconds),
+                             ("DEFER", "RECHARGE_REQUEST", delay))
+            self.assertEqual(response.response_text, "")
+        # This contextual interpretation does not invoke the semantic V2 router.
+        self.runtime.handle_structured.assert_not_called()
+        req.version = 2
+        self.assertFalse(callback(req, NS()).success)
+        node.runtime = None
+        self.assertFalse(callback(req, NS()).success)
 
     def test_failure_and_recovery_primary_diagnostic(self):
         node = self.start()
@@ -160,6 +184,7 @@ class OperationalTests(unittest.TestCase):
         FakeNode.__init__(node,"test")
         node.engine_mode = "shadow"
         node.runtime = None
+        node.dialogue_service = None
         node.shadow = None
         node.v2_error = "missing model"
         node.v2_metrics = {}

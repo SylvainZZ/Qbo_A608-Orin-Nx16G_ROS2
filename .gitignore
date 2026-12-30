@@ -52,3 +52,9 @@ htmlcov/
 /qbo_home_intent/knowledge/virtual_objects.yaml
 /qbo_home_intent/knowledge/ha_entities.json
 /qbo_home_intent/tests/*.yaml
+
+# Memoires locales SQLite, journaux WAL et fichiers de verrouillage
+*.sqlite3
+*.sqlite3-*
+*.sqlite
+*.sqlite-*

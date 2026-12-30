@@ -28,7 +28,7 @@ MINIMAL puis VOICE_OUTPUT démarrent de manière autonome, un seul essai par pro
 
 IDLE -> QUESTION_PENDING (phrase soumise) -> WAITING_REPLY (TTS terminé + garde) -> INTERPRETING -> RESPONDING -> WAITING_REPLY ou CLOSED. Échec, délai, arrêt manuel, interruption et alerte prioritaire peuvent fermer l'échange. Au redémarrage, ne pas réexécuter des actions anciennes ni rouvrir silencieusement les questions passées. Enregistrer l'interruption.
 
-Deux origines : l'humain initie une question adressée à Qbo ; Qbo initie une demande en fonction d'un état vérifié. Choix validé par Sylvain : adresse « Qbo » pour ouvrir un nouvel échange humain, puis fenêtre courte. Durant une question Qbo déjà ouverte, la réponse humaine peut être brève et sans mot d'adresse. Les délais seront configurables et qualifiés sur le robot, en tenant compte de la latence ASR/AIML. Une réponse après expiration ne peut pas être rattachée arbitrairement à l'ancienne question.
+Deux origines : l'humain initie une question adressée à Qbo ; Qbo initie une demande en fonction d'un état vérifié. Choix validé par l’opérateur : adresse « Qbo » pour ouvrir un nouvel échange humain, puis fenêtre courte. Durant une question Qbo déjà ouverte, la réponse humaine peut être brève et sans mot d'adresse. Les délais seront configurables et qualifiés sur le robot, en tenant compte de la latence ASR/AIML. Une réponse après expiration ne peut pas être rattachée arbitrairement à l'ancienne question.
 
 Exemple RECHARGE_REQUEST :
 - « Oui, je m'en occupe » -> ACCEPT ; ne confirme pas une charge.
@@ -49,7 +49,7 @@ Schéma minimal à valider :
 - turns/events : event_id, exchange_id, turn_id, reply_to, utc_ns, elapsed_ms (monotone dans la session), actor, stage, text nullable, confidence nullable, intent_id/reply_class nullable, reason nullable, result nullable.
 - Les stades distinguent question proposée, TTS_REQUESTED, TTS_CONFIRMED (audibilité non déduite), transcription acceptée, classification AIML, réponse, état énergétique observé, expiration. Une confirmation de l'opérateur peut compléter un essai réel.
 
-Pas d'audio brut ni de verbatim d'ambiance dans cette mémoire. Ne pas enregistrer un texte simplement parce que Whisper l'a transcrit. Vérifier également les logs des nodes ; une transcription technique en mémoire vive n'est pas un échange accepté. Aucun fichier privé dans Git, export local explicite, rétention des textes de 90 jours (choix validé par Sylvain, mesure énergétique inchangée à 90 j). Le stockage d'un échange ne constitue ni une identification biométrique ni une autorisation d'agir. L'état de la conversation est volatil ; les anciennes lignes ne sont pas automatiquement rejouées ni apprises comme des règles. Défaillance du stockage signalée, surveillance énergétique et alertes de secours maintenues.
+Pas d'audio brut ni de verbatim d'ambiance dans cette mémoire. Ne pas enregistrer un texte simplement parce que Whisper l'a transcrit. Vérifier également les logs des nodes ; une transcription technique en mémoire vive n'est pas un échange accepté. Aucun fichier privé dans Git, export local explicite, rétention des textes de 90 jours (choix validé par l’opérateur, mesure énergétique inchangée à 90 j). Le stockage d'un échange ne constitue ni une identification biométrique ni une autorisation d'agir. L'état de la conversation est volatil ; les anciennes lignes ne sont pas automatiquement rejouées ni apprises comme des règles. Défaillance du stockage signalée, surveillance énergétique et alertes de secours maintenues.
 
 ## Qualification par étapes courtes
 

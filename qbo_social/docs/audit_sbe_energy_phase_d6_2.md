@@ -81,7 +81,7 @@ une par profil ; launch RUNNING une seconde plus tard dans chaque cas).
 Test runtime à 14:53:49 UTC : 121 décisions et 121 comportements CHARGING,
 4 profils fonctionnellement prêts sur au moins 95 % des décisions,
 aucune annonce imprévue ni intention générique, historique quotidien
-sans perte. Session af35ae768087482fbfc02c16e8adb0db : 18 échantillons,
+sans perte. Session de qualification : 18 échantillons,
 15 Jetson valides, 7,2–14,2 W, moyenne arithmétique 9,26 W sur plusieurs
 jeux de profils (démarrage inclus, ni consommation totale ni régime
 stationnaire des quatre profils). D6.1 à 14:55:04 UTC : 12/12 cas
