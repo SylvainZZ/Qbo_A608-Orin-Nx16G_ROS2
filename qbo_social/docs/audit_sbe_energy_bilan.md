@@ -141,9 +141,72 @@ stricte du champ int32 ; aucune modification du manager ni du
 code d'exploitation. La première exécution est FAIL ; les étapes
 suivantes n'ont pas été exécutées.
 
-**Statut :** D6.5 qualifiée en réel le 29 décembre. Relance intégrale
-du contrôle de clôture sur Qbo et fusion sur main en attente de
-validation de l'opérateur. Aucun changement de comportement supplémentaire.
+### Résultat final sur Qbo — PASS (30 décembre 2026)
+
+Contrôle intégral relancé sur `05de0c8`, validé par l'opérateur.
+Contrat AIML à 06:24:05 UTC ; observation runtime à 06:24:08 UTC.
+Sources suivies propres (sous-modules exclus), aucun chemin
+non suivi et non ignoré. Les trois services systemd
+`qbo_social_energy`, `qbo_bringup` et `qbo_interface` sont actifs
+avant et après le contrôle.
+
+| Contrôle | Résultat sur Qbo |
+|---|---|
+| SBE, rejeu source | 184/184 |
+| Bringup, processus et politique, interfaces ROS réelles dans les fixtures | 73/73 |
+| Driver, provenance AIML, contrat et ASR | 49/49 |
+| Interface, verrou des profils (fixtures) | 11/11 |
+| Total tests source ciblés | 317/317 |
+| Service AIML réel, textes synthétiques | 24/24 (classes, délais 60/300 s, corrélation, intention) |
+| Route Whisper, disponibilité et confidentialité | PASS |
+| Fenêtre d'observation calme, 60 s | PASS |
+
+Les 122 décisions et 122 sorties comportementales sont NORMAL ;
+245 observations du dialogue sont IDLE. Les quatre profils attendus
+sont disponibles ; les trois profils vocaux/dialogue sont READY
+sur les 122 échantillons de décision. Aucun avertissement, parole
+imprévue, demande de bootstrap, demande de recharge ou intention
+générique exécutable. Le mode NORMAL constaté ne constitue pas
+une confirmation physique de charge ou de branchement.
+
+Mémoire de dialogue : aucun nouvel événement, file vide, zéro perte,
+rétention configurée 90 jours. Mémoire énergétique : écriture active,
+session inchangée et lisible sur disque, 192 échantillons dont 185
+valides pour la puissance Jetson, zéro échantillon inventé, zéro
+échantillon stale/null et zéro perte déclarée par le writer.
+La puissance observée sur l'ensemble de cette session (incluant
+les transitions de profils) varie de 7,1 à 14,1 W ; moyenne des
+échantillons 8,72 W, non pondérée en temps. Ce n'est ni la consommation
+totale du robot ni une estimation d'autonomie.
+
+**Limite d'horodatage relevée :** le résumé de cette session
+contient `started_utc_ns=51179787904` (environ 51 s après l'époque
+Unix 1970), incohérent avec la date de qualification. Le writer
+utilise l'horloge système UTC au démarrage ; un démarrage avant
+synchronisation est une hypothèse à vérifier, pas une cause prouvée.
+Le PASS confirme la persistance et la progression des écritures,
+pas l'intégrité chronologique de toute la session. Vérifier la
+synchronisation au démarrage et le traitement des premières
+mesures/session non datables avant toute exploitation quantitative
+de l'historique (tri, rétention, durée/Wh). Aucun horodatage ni
+historique privé modifié pour la clôture.
+
+Vérifications finales sur les paramètres effectifs :
+WARN 12,2 V, ERROR 11,5 V, tests d'annonce et de dialogue désactivés,
+`log_transcripts=false`, `block_on_call=true` ; tous PASS.
+Les vrais échanges vocaux et la mémoire corrélée restent qualifiés
+par D6.3–D6.5 et non par les 24 textes synthétiques du dernier test.
+Pas de batterie faible naturelle provoquée, de rappel réel à
+échéance, de courant de charge mesuré ni de preuve d'inhibition
+physique par ce contrôle.
+
+**Statut :** audit SBE clôturé le 30 décembre 2026 après PASS global
+et validation explicite de l'opérateur. Le code d'exploitation
+qualifié reste celui de `9e93251` ; le présent bilan constitue
+une mise à jour documentaire après `05de0c8`. Fusion fast-forward
+sur main validée par l'opérateur, branche de travail conservée.
+La limite d'horodatage reste un point de suivi identifié ; aucun
+changement de comportement supplémentaire dans cette clôture.
 
 ## Suite (hors périmètre de cet audit)
 
